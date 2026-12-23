@@ -48,11 +48,9 @@ DAGSTER_SRC = ROOT / "packages" / "kor-travel-map-dagster" / "src" / "kortravelm
 #: (`ops-c7-update-request-write`).
 _EXPECTED_C7_SPECS = (
     "e2e/live/ops-c7-read-auth.live.spec.ts",
-    "e2e/live/ops-c7-schedule-write.live.spec.ts",
     "e2e/live/ops-c7-update-request-write.live.spec.ts",
 )
 _UPDATE_REQUEST_SPEC = "ops-c7-update-request-write.live.spec.ts"
-_EXPECTED_SAFE_SCHEDULE = "__no_approved_schedule__"
 _EXPECTED_SAFE_UPDATE_OPERATION = "__no_approved_operation__"
 
 
@@ -192,7 +190,6 @@ def test_previous_journal_is_validated_before_non_overwriting_merge() -> None:
 def test_route_handlers_have_settlement_barriers() -> None:
     live_browser = _read(LIVE_DIR / "_ops-live-browser.ts")
     read_auth = _read(LIVE_DIR / "ops-c7-read-auth.live.spec.ts")
-    schedule = _read(LIVE_DIR / "ops-c7-schedule-write.live.spec.ts")
 
     # 복구-leg 핸들러(expired-recovery)의 재연결 leg는 route.fetch() passthrough(Playwright가
     # Sec-Fetch-Site 미전달 -> BFF 403) 대신 route.continue()로 실제 브라우저 요청을 그대로
@@ -207,17 +204,6 @@ def test_route_handlers_have_settlement_barriers() -> None:
         assert route_action < settled < unroute
         cursor = unroute + 1
 
-    schedule_mutation = _section(
-        schedule,
-        "async function submitUiMutation(",
-        "function safeFutureCron(",
-    )
-    _assert_in_order(
-        schedule_mutation,
-        "await route.fetch()",
-        "waitForRouteHandlers()",
-        ".unroute(routeMatcher, routeHandler)",
-    )
     # logout 시험은 어떤 요청도 붙잡지 않는다. 앱은 성공 응답 뒤 `close(1000)`하고 곧바로
     # /login으로 가므로(acde3726) logout 응답을 붙잡으면 교착하고(t1120c), /login 문서 이동을
     # 붙잡으면 page 평가가 막힌다(t1121a). 관측점은 init script의 `close()` 호출 기록이고,
@@ -238,7 +224,6 @@ def test_route_handlers_have_settlement_barriers() -> None:
 
 def test_all_c7_journals_fsync_before_and_after_atomic_rename() -> None:
     helper = _read(LIVE_DIR / "_ops-c7-admin-api.ts")
-    schedule = _read(LIVE_DIR / "ops-c7-schedule-write.live.spec.ts")
     poi = _read(LIVE_DIR / "poi-cache-targets-write.live.spec.ts")
 
     helper_write = _section(
@@ -246,17 +231,12 @@ def test_all_c7_journals_fsync_before_and_after_atomic_rename() -> None:
         "async function writeDurableJournal(",
         "/**\n * 브라우저 인증 세션",
     )
-    schedule_write = _section(
-        schedule,
-        "async function persistRecoveryState(",
-        "async function persistMutationState(",
-    )
     poi_write = _section(
         poi,
         "async function writePoiJournal(",
         "function apiPath(",
     )
-    for source in (helper_write, schedule_write, poi_write):
+    for source in (helper_write, poi_write):
         _assert_in_order(
             source,
             "await writeFile(",
@@ -541,7 +521,6 @@ _C7_ENV = {
     "NEXT_PUBLIC_KOR_TRAVEL_MAP_API": "https://api.example.test",
     "E2E_DAGSTER_URL": "https://dagster.example.test/graphql",
     "E2E_ADMIN_PASSWORD": "redacted",
-    "E2E_C7_SCHEDULE": _EXPECTED_SAFE_SCHEDULE,
     "E2E_C7_EXPECTED_GIT_COMMIT": "a" * 40,
     "E2E_C7_PLAYWRIGHT_IMAGE": "sha256:" + "3" * 64,
     "E2E_C7_EXPECTED_UI_ORIGIN_SHA256": "1" * 64,
@@ -557,7 +536,6 @@ _C7_ENV = {
     "E2E_LIVE_ALLOW_PROD": "1",
     "E2E_ADMIN_WRITE": "1",
     "E2E_C7_READ_AUTH_WRITE": "1",
-    "E2E_DAGSTER_WRITE": "1",
     "E2E_C7_UPDATE_REQUEST_WRITE": "1",
     "E2E_C7_UPDATE_REQUEST_OPERATION": _EXPECTED_SAFE_UPDATE_OPERATION,
 }
@@ -617,21 +595,6 @@ def test_runner_env_contract_still_rejects_each_kept_identity(name: str) -> None
     rejected = _run_c7_environment_validation(env)
     assert rejected.returncode == 1
     assert f"required env is missing: {name}" in rejected.stderr
-    assert "ENV_OK" not in rejected.stdout
-
-
-@pytest.mark.parametrize(
-    "schedule",
-    [
-        # 2026-09-09에 사라진 옛 KMA schedule — 러너가 이것을 다시 받으면 안 된다.
-        "feature_weather_kma_short_forecast_hourly_schedule",
-        "__no_approved_schedule___typo",
-    ],
-)
-def test_runner_env_contract_rejects_a_non_allowlisted_schedule(schedule: str) -> None:
-    rejected = _run_c7_environment_validation({**_C7_ENV, "E2E_C7_SCHEDULE": schedule})
-    assert rejected.returncode == 1
-    assert "not the allowlisted zero-upstream schedule" in rejected.stderr
     assert "ENV_OK" not in rejected.stdout
 
 
@@ -872,40 +835,27 @@ def test_no_approved_c7_writes_even_with_explicit_opt_in() -> None:
     runner = _read(RUNNER)
     message = "C7 writes blocked: no approved zero-upstream target"
     before_tools = runner.split("require_command python3", 1)[0]
-    guard = before_tools[before_tools.index('[[ "$SAFE_SCHEDULE" !=') :]
+    guard = before_tools[before_tools.index('[[ "$SAFE_UPDATE_OPERATION" !=') :]
     assert message in guard
-    for name, value, spec, gate in (
-        (
-            "SAFE_SCHEDULE",
-            "__no_approved_schedule__",
-            "ops-c7-schedule-write.live.spec.ts",
-            "requireScheduleGates",
-        ),
-        (
-            "SAFE_UPDATE_OPERATION",
-            "__no_approved_operation__",
-            _UPDATE_REQUEST_SPEC,
-            "requireUpdateRequestGates",
-        ),
-    ):
-        assert f'readonly {name}="{value}"' in before_tools
-        source = _read(LIVE_DIR / spec)
-        assert re.search(rf'const {name} =\s*"{value}"', source)
-        _assert_in_order(
-            source,
-            f"function {gate}",
-            f'String({name}) === "{value}"',
-            f'throw new Error("{message}")',
-            f"{gate}(testInfo);",
-        )
-        # 다른 하나를 바꿔도 승인 전이면 docker 검사 이전 거부한다.
-        cmd = _bash_function(runner, "die") + guard
-        result = subprocess.run(
-            ["bash", "-c", cmd],
-            env={"SAFE_SCHEDULE": "other", "SAFE_UPDATE_OPERATION": "other", name: value},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert result.returncode == 1
-        assert message in result.stderr
+    assert f'readonly SAFE_UPDATE_OPERATION="{_EXPECTED_SAFE_UPDATE_OPERATION}"' in before_tools
+    source = _read(LIVE_DIR / _UPDATE_REQUEST_SPEC)
+    assert re.search(
+        rf'const SAFE_UPDATE_OPERATION =\s*"{_EXPECTED_SAFE_UPDATE_OPERATION}"', source
+    )
+    _assert_in_order(
+        source,
+        "function requireUpdateRequestGates",
+        f'String(SAFE_UPDATE_OPERATION) === "{_EXPECTED_SAFE_UPDATE_OPERATION}"',
+        f'throw new Error("{message}")',
+        "requireUpdateRequestGates(testInfo);",
+    )
+    # 승인 전이면 docker 검사 이전에 거부한다.
+    result = subprocess.run(
+        ["bash", "-c", _bash_function(runner, "die") + guard],
+        env={"SAFE_UPDATE_OPERATION": _EXPECTED_SAFE_UPDATE_OPERATION},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert message in result.stderr

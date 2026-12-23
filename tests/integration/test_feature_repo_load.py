@@ -17,7 +17,6 @@ UUIDv7 상수를 쓴다.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -43,6 +42,7 @@ from kortravelmap.providers.kor_travel_concierge import (
     kor_travel_concierge_inactive_entity_ids,
     kor_travel_concierge_items_to_bundles,
 )
+from tests.integration._area_bundle import area_bundle
 from tests.integration._subtype_seed import seed_feature_subtype
 from tests.integration._tourapi_festival import festival_bundles, festival_item
 
@@ -1435,26 +1435,14 @@ async def test_retire_geometryless_area_features_by_source(
 
 async def test_area_feature_geom_persists(migrated_session: AsyncSession) -> None:
     """route/area Feature.geom(WKT)이 features.geom으로 적재되는지 (ADR-012)."""
-    from kortravelmap.providers.knps import knps_geometry_records_to_bundles
-
-    @dataclass(frozen=True)
-    class _GRec:
-        source_id: str
-        name: str
-        geom_wkt: str
-        raw: dict
-
-    rec = _GRec(
+    bundle = area_bundle(
         "10932",
-        "북한산",
+        "북한산 국립공원",
         "POLYGON((126.9 37.6, 127.0 37.6, 127.0 37.7, 126.9 37.7, 126.9 37.6))",
-        {"WDPA_PID": "10932.0", "ORIG_NAME": "북한산", "DESIG_ENG": "National Park"},
+        area_kind="national_park",
+        category="01020101",
+        fetched_at=_FETCHED,
     )
-    bundle = (
-        await knps_geometry_records_to_bundles(
-            [rec], dataset_key="knps_protected_areas", fetched_at=_FETCHED
-        )
-    )[0]
 
     await feature_repo.load_bundle(migrated_session, bundle)
     await migrated_session.flush()

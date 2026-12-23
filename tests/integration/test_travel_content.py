@@ -45,10 +45,10 @@ async def travel_runtime(dagster_runtime_engine: AsyncEngine) -> AsyncIterator[A
         )
         parents = text("""
             SELECT collection_key, row_revision, updated_at, xmin FROM feature.curation_collections
-            WHERE collection_key IN ('forest-top-100','visiting-breweries') ORDER BY collection_key
+            WHERE collection_key = 'visiting-breweries'
         """)
         before = (await session.execute(parents)).all()
-        assert len(before) == 2
+        assert len(before) == 1
         yield session
         assert (await session.execute(parents)).all() == before
 
@@ -99,87 +99,9 @@ async def test_travel_catalog(migrated_session: AsyncSession) -> None:
         WHERE collection_key IN ('forest-top-100','visiting-breweries')
         AND status='published' AND visibility='public'""")
         )
-    ).all()
-    assert len(rows) == 2
-
-
-async def test_representative_course_membership(travel_runtime: AsyncSession) -> None:
-    from dataclasses import replace
-    from datetime import UTC, datetime, timedelta
-
-    from krmount import Point, Track
-
-    from kortravelmap.infra.feature_repo import load_bundles
-    from kortravelmap.infra.travel_collections import seed_travel_items
-    from kortravelmap.providers.travel_content import mountain_route
-
-    courses = []
-    tracks = []
-    for n in [1, 2]:
-        member = f"100대명산/가리산/가리산_{n}.gpx"
-        track = Track(
-            member + "#1",
-            f"가리산 {n}코스",
-            member,
-            ((Point(127.1, 37.2, None), Point(127.2, 37.2, None)),),
-        )
-        tracks.append(track)
-        courses.append(mountain_route("15098177", track, fetched_at=datetime.now(UTC)))
-    cid = await travel_runtime.scalar(
-        text(
-            "SELECT collection_id::text FROM feature.curation_collections "
-            "WHERE collection_key='forest-top-100'"
-        )
-    )
-    assert cid
-    page = await _snapshot(travel_runtime, cid)
-    assert page.item_count == 0
-    await load_bundles(travel_runtime, courses)
-    await seed_travel_items(travel_runtime, courses)
-    first = await _snapshot(travel_runtime, cid)
-    assert first.row_revision > page.row_revision
-    await load_bundles(travel_runtime, courses)
-    await seed_travel_items(travel_runtime, courses)
-    page = await _snapshot(travel_runtime, cid)
-    assert page == first
-    assert page.item_count == 1
-    [item] = page.items
-    assert item.feature_kind == "route"
-    assert item.item_title == "가리산"
-    changed = mountain_route(
-        "15098177",
-        replace(tracks[0], name="새 코스명"),
-        fetched_at=datetime.now(UTC) + timedelta(seconds=1),
-    )
-    # 같은 산의 다른 코스가 먼저 와도 원래 대표 코스를 갱신한다.
-    reordered = [courses[1], changed]
-    await load_bundles(travel_runtime, reordered)
-    await seed_travel_items(travel_runtime, reordered)
-    page = await _snapshot(travel_runtime, cid)
-    [updated] = page.items
-    assert updated.curation_item_id == item.curation_item_id
-    assert updated.feature_uuid == item.feature_uuid
-    assert updated.source_record_key == changed.source_record.source_record_key
-    assert updated.source_record_key != item.source_record_key
-    assert updated.row_revision > item.row_revision
-    assert page.row_revision > first.row_revision
-    await load_bundles(travel_runtime, reordered)
-    await seed_travel_items(travel_runtime, reordered)
-    assert await _snapshot(travel_runtime, cid) == page
-    assert page.item_set_hash != first.item_set_hash
-    await travel_runtime.execute(
-        text(
-            "UPDATE feature.curation_items SET status='rejected', row_revision=row_revision+1 "
-            "WHERE collection_id=CAST(:cid AS uuid)"
-        ),
-        {"cid": cid},
-    )
-    rejected = await _snapshot(travel_runtime, cid)
-    assert rejected.row_revision > page.row_revision
-    assert rejected.item_count == 0
-    await seed_travel_items(travel_runtime, courses[::-1])
-    page = await _snapshot(travel_runtime, cid)
-    assert page == rejected
+    ).scalars()
+    # 100대 명산 명단은 forest로 옮겼다(487).
+    assert list(rows) == ["visiting-breweries"]
 
 
 @pytest.fixture

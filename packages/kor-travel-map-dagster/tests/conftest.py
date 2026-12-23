@@ -6,6 +6,7 @@ import os
 from collections.abc import Iterator
 
 import pytest
+from kortravelcommon.provider_keys import ProviderKeys
 from kortravelmap.infra import provider_credentials
 
 # ADR-090 이후 ``KorTravelMapSettings.pg_dsn``에는 기본값이 없다 — 운영 process는
@@ -16,7 +17,7 @@ from kortravelmap.infra import provider_credentials
 #
 # 도달 불가 주소를 쓴다 — 실수로라도 실 DB에 붙지 않는다. ``setdefault``라 명시적으로
 # DSN을 준 실행(통합 테스트 등)은 그대로 우선한다. DSN **부재** 자체를 검증하는
-# 테스트는 루트 ``tests/``에 있어 이 conftest의 영향을 받지 않는다.
+# 테스트는 루트 ``tests/``에 있고, 함께 돌려도 되도록 이 변수를 스스로 지운다.
 os.environ.setdefault(
     "KOR_TRAVEL_MAP_PG_DSN",
     "postgresql+asyncpg://placeholder:placeholder@127.0.0.1:1/placeholder",
@@ -30,7 +31,15 @@ def empty_credential_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     위 placeholder 주소에는 붙을 수 없어 DB에서 행을 읽는 함수만 바꾼다. 저장한 키가 있거나 읽지
     못하는 경우는 그 시험이 이 함수를 다시 바꾼다.
     """
-    monkeypatch.setattr(provider_credentials, "_read_rows_sync", lambda _dsn: [])
-    provider_credentials.credential_cache.clear()
+    monkeypatch.setattr(ProviderKeys, "_read", lambda _keys: {})
+    provider_credentials.reset_provider_keys()
     yield
-    provider_credentials.credential_cache.clear()
+    provider_credentials.reset_provider_keys()
+
+
+@pytest.fixture(autouse=True)
+def every_refresh_policy_is_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """일정 평가가 DB의 갱신 정책을 읽지 않게 한다. 정책 검사는 전용 시험이 본다."""
+    from kortravelmap.dagster.collection_settings import SCHEDULE_SETTINGS
+
+    monkeypatch.setattr(SCHEDULE_SETTINGS, "collection_block", None)

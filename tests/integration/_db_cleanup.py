@@ -101,12 +101,12 @@ async def truncate_committed_test_rows(
         # 즉시 origin으로 복원한다.
         await session.execute(text("SET LOCAL session_replication_role = replica"))
         await session.execute(text(_CURATION_RESET_SQL))
-        # 481이 발행한 두 컬렉션은 세션 공용이다. 컬렉션을 참조하는 이력은
+        # 481이 발행한 양조장 컬렉션은 세션 공용이다. 컬렉션을 참조하는 이력은
         # 위에서 함께 비우고, 테스트가 만든 컬렉션만 삭제한다.
         await session.execute(
             text(
                 "DELETE FROM feature.curation_collections "
-                "WHERE collection_key NOT IN ('forest-top-100', 'visiting-breweries')"
+                "WHERE collection_key <> 'visiting-breweries'"
             )
         )
         await session.execute(text(statement))

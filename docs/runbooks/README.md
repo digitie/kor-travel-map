@@ -16,6 +16,7 @@ Codex / Google Antigravity 가 **같은 파일을 공유**한다 — 내용은 �
 | [agent-workflow.md](./agent-workflow.md) | 표준 1-PR 작업 흐름 (worktree → 브랜치 → Linux/WSL 편집·검증 → PR → CI green → 머지 → 동기화) + 갱신 필수 문서 |
 | [agent-failure-patterns.md](./agent-failure-patterns.md) | 본 repo에서 반복된 **실패 패턴**과 회피·복구법 (CI/로컬 괴리, 자연키, upstream drift, 테스트 격리 등) |
 | [provider-credentials.md](./provider-credentials.md) | 관리 화면에서 저장하는 외부 서비스 API 키 — 대상, 우선순위, 암호화 키 보관·교체, 484 되돌리기 |
+| [access-keys.md](./access-keys.md) | 외부에 발급한 키와 서버 키 — 발급·한도·사용량, 멈추지 않고 바꾸기, 489 되돌리기 |
 | [branch-protection.md](./branch-protection.md) | GitHub `main` branch protection 운영자 설정. PR 필수, required checks, force-push 차단 |
 | [docker-app.md](./docker-app.md) | 독립 Docker app 기동/중지/스모크. 고정 포트: API 12701, admin UI 12705, Dagster 12702 |
 | [c7-prod-live-e2e.md](./c7-prod-live-e2e.md) | C6c 뒤 n150 production 파괴적 C7 live E2E의 image/schema/job attestation, 실행, evidence, `BLOCKED.json` 복구 |
@@ -29,6 +30,7 @@ Codex / Google Antigravity 가 **같은 파일을 공유**한다 — 내용은 �
 | [wikipedia-supplements.md](./wikipedia-supplements.md) | 위키백과 보조 안내(ADR-131) — 수동 실행·표본 감사·관리자 차단 SQL·kill switch·schedule 켜기 조건 |
 | [cache-target-generation-outbox.md](./cache-target-generation-outbox.md) | ADR-081 cache target restore fence, pull/ACK/NACK, dead replay, fixed snapshot Merkle와 paired live 절차 |
 | [dedup-review-rescore.md](./dedup-review-rescore.md) | dedup 검토 큐 재채점(alembic 468)·정합성 F1/F4/F7 2026-11-30 정의 — 채점 판정 배지·필터·진입 규칙, 배포 뒤 기대값, 기존 F7 32건 처리 지침(북카페 병합·다시서점·더샵갤러리 거절), 점검 질의 |
+| [parking-identity.md](./parking-identity.md) | 공영주차장을 저장된 장소와 대조해 싣기 — 반영 순서, 저장된 여행 세기, 적재 결과 읽기, 적재가 멈췄을 때, 되돌리기 |
 | [mois-authority-identity.md](./mois-authority-identity.md) | 인허가 식별값의 기관 코드(migration 486) — 반영 순서, 이전 버전으로 되돌리기, 행정구역 개편으로 적재가 멈췄을 때 식별값 옮기기 |
 | [mois-lodging-first.md](./mois-lodging-first.md) | MOIS 숙박 우선 적재(T-MOIS-LODGING-FIRST) — 숙박만 수동 적재·통칭 검색 확인·MCST 검토 큐 MOIS master 병합·이어 달리기 사슬(geo 불가 정지 자동 재개) 봉인까지 |
 | [representative-source-base.md](./representative-source-base.md) | ADR-133 다중 원천 Feature — "왜 이 field가 안 바뀌나": 대표 판정·base 출처·보조 관측·재투영 대기열(실패·보류)·notice 종료 시각 미반영 추적 질의 |

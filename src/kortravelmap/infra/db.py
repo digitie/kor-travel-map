@@ -32,7 +32,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, cast
 
-from sqlalchemy import text
+from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -40,11 +40,13 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from kortravelmap.infra.application_schema_head import application_schema_head
 
 if TYPE_CHECKING:
     from pydantic import SecretStr
+    from sqlalchemy import Engine
     from sqlalchemy.pool import Pool
 
     from kortravelmap.settings import KorTravelMapSettings
@@ -53,6 +55,7 @@ __all__ = [
     "RuntimeDbPrivilegeBoundaryError",
     "assert_runtime_db_privilege_boundary",
     "make_async_engine",
+    "make_sync_engine",
     "make_async_session_factory",
     "make_connection_session_factory",
     "normalize_async_dsn",
@@ -943,10 +946,32 @@ def make_async_engine(
         pool_size=pool_size,
         max_overflow=max_overflow,
         pool_pre_ping=pool_pre_ping,
+        # 오류 문장은 기록에 남는다. 검색어 같은 조회 값은 싣지 않는다.
+        hide_parameters=True,
         connect_args=(
             {"server_settings": dict(server_settings)} if server_settings is not None else {}
         ),
         **pool_options,
+    )
+
+
+def make_sync_engine(dsn: str | SecretStr, *, statement_seconds: int | None = None) -> Engine:
+    """동기 엔진(psycopg). 이벤트 루프 밖에서 가끔 짧게 읽고 쓰는 자리에만 쓴다.
+
+    쓸 때만 연결하고 바로 닫는다. 수집 프로세스마다 놀고 있는 연결을 남기지 않으려는 것이다. 업무 쿼리는 :func:`make_async_engine`을 쓴다. 연결이 안 되면 5초 뒤에 실패하고 오류에 값을
+    싣지 않는다.
+    """
+    url = make_url(dsn if isinstance(dsn, str) else dsn.get_secret_value())
+    options = (
+        {}
+        if statement_seconds is None
+        else {"options": f"-c statement_timeout={statement_seconds * 1000}"}
+    )
+    return create_engine(
+        url.set(drivername="postgresql+psycopg"),
+        poolclass=NullPool,
+        connect_args={"connect_timeout": 5, **options},
+        hide_parameters=True,
     )
 
 

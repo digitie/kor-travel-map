@@ -17,7 +17,7 @@
 | 매칭(`gallery-title-region-v1`) | `core/gallery_match.py` `match_gallery_photos` |
 | 표 교체(한 transaction, advisory lock, 급감 가드) | `infra/place_gallery_repo.py` `replace_place_gallery_images` |
 | 공개 투영·ETag·읽기 kill switch | `api/routers/features.py` `_visitor_info_with_gallery`·`_gallery_digest`·`_gallery_images_public` |
-| asset·job·schedule | `dagster/tourapi_photo_gallery.py` (`tourapi_photo_gallery_images_job`, 월 06:15 KST, 기본 STOPPED) |
+| asset·job·schedule | `dagster/tourapi_photo_gallery.py` (`tourapi_photo_gallery_images_job`, 화 03:10 KST, 기본 STOPPED) |
 
 ## 매칭 규칙 `gallery-title-region-v1` (모호하면 담지 않음)
 

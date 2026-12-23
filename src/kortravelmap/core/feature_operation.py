@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Literal
@@ -54,8 +55,6 @@ FEATURE_LOAD_JOB_OPERATION_KEYS: frozenset[str] = frozenset(
     {
         "feature_event_krheritage_events_job",
         "feature_event_visitkorea_festivals_job",
-        "feature_geometry_knps_records_job",
-        "feature_notice_krforest_landslide_forecast_issues_job",
         "feature_place_datagokr_ansan_world_restaurants_job",
         "feature_place_datagokr_gyeonggi_muslim_friendly_restaurants_job",
         "feature_place_datagokr_jeju_local_restaurants_job",
@@ -63,8 +62,6 @@ FEATURE_LOAD_JOB_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_khoa_beaches_job",
         "feature_place_knps_points_job",
         "feature_place_kor_travel_concierge_youtube_job",
-        "feature_place_krforest_arboretums_job",
-        "feature_place_krforest_recreation_forests_job",
         "feature_place_krheritage_items_job",
         "feature_place_mcst_culture_job",
         "feature_place_mois_licenses_job",
@@ -77,14 +74,8 @@ FEATURE_LOAD_JOB_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_standard_rural_experience_villages_job",
         "feature_place_tourapi_gocamping_job",
         "feature_place_visitkorea_tourist_attractions_job",
-        "feature_route_krforest_dulle_trails_job",
-        "feature_place_krforest_welfare_job",
-        "feature_place_knps_geosites_job",
         "feature_place_datagokr_river_museums_job",
         "feature_place_datagokr_visiting_breweries_job",
-        "feature_place_krmount_points_job",
-        "feature_route_krmount_courses_job",
-        "feature_route_krforest_mountain_trails_job",
         "feature_route_tourapi_durunubi_courses_job",
     }
 )
@@ -98,7 +89,6 @@ GEO_DEPENDENT_OPERATION_KEYS: frozenset[str] = frozenset(
     {
         "feature_event_krheritage_events_job",
         "feature_event_visitkorea_festivals_job",
-        "feature_geometry_knps_records_job",
         "feature_place_datagokr_ansan_world_restaurants_job",
         "feature_place_datagokr_gyeonggi_muslim_friendly_restaurants_job",
         "feature_place_datagokr_jeju_local_restaurants_job",
@@ -106,8 +96,6 @@ GEO_DEPENDENT_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_khoa_beaches_job",
         "feature_place_knps_points_job",
         "feature_place_kor_travel_concierge_youtube_job",
-        "feature_place_krforest_arboretums_job",
-        "feature_place_krforest_recreation_forests_job",
         "feature_place_krheritage_items_job",
         "feature_place_mcst_culture_job",
         "feature_place_mois_licenses_job",
@@ -120,14 +108,8 @@ GEO_DEPENDENT_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_standard_rural_experience_villages_job",
         "feature_place_tourapi_gocamping_job",
         "feature_place_visitkorea_tourist_attractions_job",
-        "feature_route_krforest_dulle_trails_job",
-        "feature_place_krforest_welfare_job",
-        "feature_place_knps_geosites_job",
         "feature_place_datagokr_river_museums_job",
         "feature_place_datagokr_visiting_breweries_job",
-        "feature_place_krmount_points_job",
-        "feature_route_krmount_courses_job",
-        "feature_route_krforest_mountain_trails_job",
         "feature_route_tourapi_durunubi_courses_job",
     }
 )
@@ -152,8 +134,6 @@ Dagster 정의(schedule·job tag)가 싣고 run guard가 읽는다. admin "지�
 tag로 그 schedule이 고른 dataset을 다시 만든다(#1450)."""
 
 DATASET_CONFIGURED_OPERATION_RESOURCES: dict[str, tuple[str, ...]] = {
-    "feature_place_knps_points_job": ("knps_point_dataset_key", "knps_point_records"),
-    "feature_geometry_knps_records_job": ("knps_geometry_dataset_key", "knps_geometry_records"),
     "feature_place_datagokr_seoul_bookstores_job": (
         "datagokr_file_data_dataset_key",
         "datagokr_file_data_records",
@@ -173,8 +153,7 @@ DATASET_CONFIGURED_OPERATION_RESOURCES: dict[str, tuple[str, ...]] = {
 }
 """dataset을 run_config로 고르는 operation → ``{"config": {"dataset_key": …}}``를 받는 resource들.
 
-KNPS는 job 하나에 dataset 다섯이 결박돼 있어 dataset마다 run이 하나씩이다(``knps_schedule_binding``
-꼴). datagokr fileData job은 job마다 dataset 하나지만 run_config가 없으면 resource가 기본값을 쓴다.
+datagokr fileData job은 job마다 dataset 하나지만 run_config가 없으면 resource가 기본값을 쓴다.
 dagster 패키지 테스트가 schedule spec의 run_config resource 이름과 같음을 고정한다."""
 
 REPLAY_RECORDS_RESOURCES: dict[str, str] = {
@@ -379,6 +358,8 @@ class FeatureOperationInvariantConflict(RuntimeError):
 
 
 __all__ = [
+    "schedule_policy_disabled",
+    "single_declared_dataset_key",
     "DEDICATED_JOB_ONLY_OPERATION_KEYS",
     "DEDICATED_JOB_ONLY_SKIP_REASON",
     "DAGSTER_FEATURE_ACTIVE_STATUS_VALUES",
@@ -406,3 +387,37 @@ __all__ = [
     "ProviderDatasetOperationMembership",
     "TriggerKind",
 ]
+
+
+def single_declared_dataset_key(execution_scopes_tag: str | None) -> str | None:
+    """실행 manifest tag가 dataset 정확히 하나를 선언하면 그 key, 아니면 None."""
+    if execution_scopes_tag is None:
+        return None
+    try:
+        scopes = json.loads(execution_scopes_tag)
+    except ValueError:
+        return None
+    if not isinstance(scopes, list) or len(scopes) != 1 or not isinstance(scopes[0], dict):
+        return None
+    dataset_key = scopes[0].get("dataset_key")
+    if not isinstance(dataset_key, str) or not dataset_key or dataset_key != dataset_key.strip():
+        return None
+    return dataset_key
+
+
+def schedule_policy_disabled(
+    states: dict[str, dict[str, bool]],
+    *,
+    job_name: str | None,
+    execution_scopes_tag: str | None,
+) -> bool:
+    """schedule이 싣는 자료의 갱신 정책이 모두 꺼졌는지.
+
+    job 하나를 자료별 schedule이 나눠 쓰면 schedule tag가 선언한 자료만 본다. 여러 자료를
+    한 번에 싣는 job은 하나라도 켜져 있으면 돌린다.
+    """
+    members = states.get(job_name or "", {})
+    dataset_key = single_declared_dataset_key(execution_scopes_tag)
+    if dataset_key in members:
+        return not members[dataset_key]
+    return bool(members) and not any(members.values())

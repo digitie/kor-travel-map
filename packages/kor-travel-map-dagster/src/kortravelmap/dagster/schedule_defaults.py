@@ -14,12 +14,11 @@ RUNNING 행)를 정본으로 삼았다 — 그래서 ``reset``(저장 행 삭제
 기본값에 수렴한다(``scripts/n150/dagster-freeze.py`` unfreeze).
 
 이전 감사 목록에서 일별 요약·Weather·교통 적재와 forest로 옮기는 숲·산 적재 일정을 제외한 기본
-RUNNING은 21개다. 대조는 ``tests/test_schedule_defaults.py``.
+RUNNING은 20개다. 대조는 ``tests/test_schedule_defaults.py``.
 
 **여기 없는 것**: sensor(기본값은 각 정의가 갖는다 — MOIS continuation sensor는 캠페인 동안만 켜는
-기본 STOPPED), prod에서 아직 켜지 않은
-schedule(도시공원·농촌체험마을·고캠핑·두루누비·위키백과·사진 갤러리 — 첫 적재 확인 대기),
-forest 이관이 끝날 때까지 멈춘 숲·산 schedule 12개(갱신 정책도 꺼져 있다, migration 485),
+기본 STOPPED), 첫 적재를 확인하기 전인
+schedule(도시공원·농촌체험마을·고캠핑·두루누비·위키백과·사진 갤러리),
 ``DISABLED_FEATURE_LOAD_SCHEDULES``(정의 자체가 없다).
 
 **비운영 스택 gate**: ``KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES``가 ``stopped``이면 목록과 상관없이
@@ -52,7 +51,6 @@ RUNNING_BY_DEFAULT_SCHEDULES: Final[frozenset[str]] = frozenset(
         # (그중 6개는 2026-11-24 소유자 결정, 감사 §4 #11)
         "feature_event_krheritage_events_monthly_schedule",
         "feature_event_visitkorea_festivals_daily_schedule",
-        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
         "feature_place_datagokr_seoul_bookstores_monthly_schedule",
         "feature_place_khoa_beaches_monthly_schedule",
         "feature_place_knps_points_cultural_resources_monthly_schedule",

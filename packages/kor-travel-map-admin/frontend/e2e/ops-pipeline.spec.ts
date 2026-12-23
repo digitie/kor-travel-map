@@ -753,42 +753,6 @@ test.describe("/ops/pipeline 스케줄", () => {
     expect(state.posts[0]?.body).toMatchObject({ action: "job.launch", target: { kind: "schedule", id: SCHEDULE_NAME } });
   });
 
-  test("cron 변경은 지연 반영 안내와 지금 cron을 초깃값으로 보이고, 형식이 틀리면 막는다", async ({ page }) => {
-    const state = await openPipeline(page, `${PIPELINE}?tab=schedules`);
-    await scheduleRow(page).getByRole("button", { name: "cron 변경" }).click();
-    const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("바로 적용되지 않을 수 있습니다");
-    await expect(dialog.getByLabel("cron 식")).toHaveValue("0 * * * *");
-    await dialog.getByLabel("cron 식").fill("not a cron");
-    await dialog.getByLabel(/사유/).fill("e2e cron 형식 검사");
-    await expect(confirmButton(page)).toBeDisabled();
-    await dialog.getByLabel("cron 식").fill("15 * * * *");
-    await confirmButton(page).click();
-    await expect.poll(() => state.posts.length).toBe(1);
-    expect(state.posts[0]?.body).toMatchObject({
-      action: "schedule.set_cron",
-      params: { cron: "15 * * * *" },
-      reason: "e2e cron 형식 검사",
-    });
-  });
-
-  test("cron override 해제는 schedule.clear_cron으로 보내고 override 상태를 보인다", async ({ page }) => {
-    const state = await openPipeline(page, `${PIPELINE}?tab=schedules`, {
-      schedules: () => ok({
-        items: [scheduleItem({
-          cron: "15 * * * *", override_cron: "15 * * * *", override_effective: false, flags: { override: true, overdue: false },
-          allowed_actions: [{ action: "schedule.clear_cron", tier: 2, dry_run: false }],
-        })],
-      }),
-    });
-    await expect(scheduleRow(page).locator('[data-slot="schedule-board-override-mismatch"]')).toBeVisible();
-    await scheduleRow(page).getByRole("button", { name: "cron 기본값으로 되돌리기" }).click();
-    await page.getByRole("alertdialog").getByLabel(/사유/).fill("기본 cron 복귀");
-    await confirmButton(page).click();
-    await expect.poll(() => state.posts.length).toBe(1);
-    expect(state.posts[0]?.body).toMatchObject({ action: "schedule.clear_cron", target: { kind: "schedule", id: SCHEDULE_NAME } });
-  });
-
   test("스케줄 명령 502는 호출 실패로 알리고 같은 키로만 다시 보낸다", async ({ page }) => {
     let failures = 1;
     const state = await openPipeline(page, `${PIPELINE}?tab=schedules`, {

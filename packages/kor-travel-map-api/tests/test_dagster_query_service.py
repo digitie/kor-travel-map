@@ -98,7 +98,6 @@ async def test_summary_service_parses_repository_and_run_payload(
         response = await service.get_summary(
             settings=_SETTINGS,
             client=client,
-            overrides={},
             page_size=3,
         )
 
@@ -248,7 +247,6 @@ async def test_summary_reports_a_missing_code_location_as_an_error(
         response = await service.get_summary(
             settings=_SETTINGS,
             client=client,
-            overrides={},
             page_size=3,
         )
 
@@ -333,14 +331,3 @@ def test_runs_filter_keeps_caller_fields_and_ands_the_repository_tag() -> None:
         "pipelineName": "job",
         "tags": [own_tag, extra_tag],
     }
-
-
-@pytest.mark.unit
-def test_schedule_catalog_has_no_weather_defaults() -> None:
-    """운영 화면은 없어진 일정의 초기화 기준을 제공하지 않는다."""
-    defaults = dagster_graphql._DEFAULT_SCHEDULE_CRONS
-    assert not any(name.startswith("weather_state_") for name in defaults)
-    assert not any("transport_" in name for name in defaults)
-    assert dagster_graphql.default_cron_for_schedule(
-        "feature_place_krforest_arboretums_monthly_schedule", None
-    ) == "15 4 4 * *"

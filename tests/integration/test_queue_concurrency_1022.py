@@ -1,4 +1,4 @@
-"""10-22 재현 — 긴 큐 적재가 도는 동안 다른 큐 요청 12건이 끝까지 가는가.
+"""10-22 재현 — 긴 큐 적재가 도는 동안 다른 큐 요청이 끝까지 가는가.
 
 2026-10-22 prod: 큐 요청 13건(KNPS·국가유산·산림청·표준데이터·축제 provider_dataset)을 한꺼번에
 넣었다. 그중 하나(산림청 등산로)가 refresh transaction을 76분 열었고, 그동안 claim한 8건이 lock
@@ -7,12 +7,12 @@ timeout으로 실패했다. 첫 대기 지점(전역 event clock 행)은 alembic
 
 재현 방식.
 
-- 긴 요청: ``knps_trails`` geometry를 **실제 asset**(``run_feature_geometry_knps_records``)으로
-  적재한다. 역지오코딩(변환 단계, executor transaction 안)에서 멈춰 transaction을 연 채 다른
+- 긴 요청: 국립공원 문화자원을 **실제 asset**(``run_feature_place_knps_points``)으로 적재한다.
+  역지오코딩(변환 단계, executor transaction 안)에서 멈춰 transaction을 연 채 다른
   요청이 다 끝날 때까지 기다린다. ADR-113 뒤 provider 적재는 받기·변환을 쓰기 전에
   끝내므로(fence는 쓰기에서 잡는다), 76분 동안 열린 transaction이 실제로 쥔 것은 이 단계의
   잠금이다.
-- 다른 요청 12건: KNPS point 5·geometry 4, 국가유산 item·행사를 ``provider_dataset``으로, 축제
+- 다른 요청 7건: 공공데이터 파일 4종, 국가유산 item·행사를 ``provider_dataset``으로, 축제
   dataset을 ``cache_target_keys``(PinVi 경로, ``poi_cache_targets`` 갱신 → ``dataset_projection``
   topic)로 넣고 실제 asset으로 적재한다.
 - 모든 요청은 Dagster runtime LOGIN(``ktm_feature_service``)과 Dagster 엔진과 같은 ``lock_timeout``
@@ -46,7 +46,7 @@ from kortravelmap.dagster import assets as dagster_assets
 from kortravelmap.dagster.assets import (
     run_feature_event_krheritage_events,
     run_feature_event_visitkorea_festivals,
-    run_feature_geometry_knps_records,
+    run_feature_place_datagokr_file_data,
     run_feature_place_knps_points,
     run_feature_place_krheritage_items,
 )
@@ -70,6 +70,10 @@ from kortravelmap.infra.poi_cache_target_repo import (
     upsert_poi_cache_target,
 )
 from kortravelmap.infra.provider_refresh_policy_repo import upsert_provider_refresh_policy
+from kortravelmap.providers.datagokr_file_data import (
+    DATAGOKR_FILEDATA_DATASETS,
+    DATAGOKR_FILEDATA_PROVIDER_NAME,
+)
 from kortravelmap.providers.feature_operation_registry import (
     resolve_feature_operation_handler,
 )
@@ -78,7 +82,6 @@ from tests.integration._application_300_bootstrap import (
     _TEST_RUNTIME_PASSWORD,
     upgrade_head_with_application_300_bootstrap,
 )
-from tests.integration._refresh_policy import refresh_policies_enabled
 from tests.integration._tourapi_festival import (
     FESTIVAL_DATASET_KEY,
     FESTIVAL_PROVIDER,
@@ -89,7 +92,6 @@ from tests.integration.test_dagster_feature_etl import (
     _HeritageEvent,
     _HeritageItem,
     _HeritageKey,
-    _KnpsGeometry,
     _KnpsPoint,
     _ReverseGeocoder,
 )
@@ -101,32 +103,8 @@ _KST: Final = timezone(timedelta(hours=9))
 _FETCHED: Final = datetime(2026, 10, 22, 11, 43, tzinfo=_KST)
 #: Dagster 엔진은 30초다. 시험은 10배 줄인다 — 기다림이 있으면 3초 뒤 55P03으로 드러난다.
 _LOCK_TIMEOUT_MS: Final = "3000"
-_LONG_DATASET: Final = "knps_trails"
+_LONG_DATASET: Final = "knps_cultural_resources"
 _KNPS: Final = "python-knps-api"
-_KNPS_POINTS: Final = (
-    "knps_visitor_centers",
-    "knps_restrooms",
-    "knps_campgrounds",
-    "knps_shelters",
-    "knps_cultural_resources",
-)
-_KNPS_GEOMETRY: Final = (
-    "knps_linear_facilities",
-    "knps_park_boundaries",
-    "knps_hazard_zones",
-    "knps_protected_areas",
-)
-#: 485가 정책을 끈 자료. 켜지 않으면 요청이 적재하지 않고 바로 끝나 경합을 재현하지 못한다.
-_PAUSED_DATASETS: Final = (
-    _LONG_DATASET,
-    "knps_visitor_centers",
-    "knps_restrooms",
-    "knps_campgrounds",
-    "knps_shelters",
-    "knps_protected_areas",
-)
-_POLYGON: Final = "POLYGON((126.98 37.65, 126.99 37.65, 126.99 37.66, 126.98 37.66, 126.98 37.65))"
-_LINE: Final = "LINESTRING(126.98 37.65, 126.99 37.66, 127.0 37.67)"
 
 _LOOKUP_MEMBERSHIP_SQL: Final = """
 SELECT scope.provider_dataset_id, scope.sync_scope, scope.operation_key
@@ -224,8 +202,7 @@ async def queue_db(pg_container: object) -> AsyncIterator[tuple[AsyncEngine, Asy
             pool_size=40,
             server_settings={"statement_timeout": "600000", "lock_timeout": _LOCK_TIMEOUT_MS},
         )
-        async with refresh_policies_enabled(superuser, _PAUSED_DATASETS):
-            yield superuser, runtime
+        yield superuser, runtime
     finally:
         if runtime is not None:
             await runtime.dispose()
@@ -242,35 +219,28 @@ async def _no_tourapi_details(
 
 def _records_for(scope: ProviderDatasetRefreshScope) -> dict[str, object]:
     key = scope.dataset_key
-    if key in _KNPS_POINTS:
+    if key == _LONG_DATASET:
         return {
-            "knps_point_dataset_key": key,
-            "knps_point_records": [
+            "knps_cultural_resources": [
                 _KnpsPoint(
                     source_id=f"Q1022-{key}",
-                    name=f"{key} 시설",
+                    name="큐 재현 사찰",
                     longitude=Decimal("126.9876"),
                     latitude=Decimal("37.6584"),
                     raw={"MNG_NO": f"Q1022-{key}", "CTGRY_NM": "사찰"},
                 )
             ],
         }
-    if key == _LONG_DATASET or key in _KNPS_GEOMETRY:
-        wkt = _LINE if key in {_LONG_DATASET, "knps_linear_facilities"} else _POLYGON
+    if key in DATAGOKR_FILEDATA_DATASETS:
         return {
-            "knps_geometry_dataset_key": key,
-            "knps_geometry_records": [
-                _KnpsGeometry(
-                    source_id=f"Q1022-{key}",
-                    name=f"{key} 구역",
-                    geom_wkt=wkt,
-                    # 보호지역은 싣는 지정 종류여야 bundle이 나온다(0건이면 은퇴 전 실패).
-                    raw=(
-                        {"DESIG_ENG": "Provincial Park", "MARINE": "0"}
-                        if key == "knps_protected_areas"
-                        else {}
-                    ),
-                )
+            "datagokr_file_data_dataset_key": key,
+            "datagokr_file_data_records": [
+                {
+                    "상호": f"큐 재현 {key}",
+                    "주소": "서울특별시 종로구 세종대로 1",
+                    "경도": "126.9700",
+                    "위도": "37.5700",
+                }
             ],
         }
     if key == "krheritage_heritage_features":
@@ -320,7 +290,10 @@ def _records_for(scope: ProviderDatasetRefreshScope) -> dict[str, object]:
 
 _RUNS: Final = {
     "feature_place_knps_points_job": run_feature_place_knps_points,
-    "feature_geometry_knps_records_job": run_feature_geometry_knps_records,
+    **{
+        f"feature_place_{key}_job": run_feature_place_datagokr_file_data
+        for key in DATAGOKR_FILEDATA_DATASETS
+    },
     "feature_place_krheritage_items_job": run_feature_place_krheritage_items,
     "feature_event_krheritage_events_job": run_feature_event_krheritage_events,
 }
@@ -582,8 +555,7 @@ async def test_queue_requests_proceed_while_a_long_load_holds_its_transaction(
     monkeypatch.setattr(dagster_assets, "fetch_visitkorea_attraction_details", _no_tourapi_details)
 
     others = [
-        *((_KNPS, key) for key in _KNPS_POINTS),
-        *((_KNPS, key) for key in _KNPS_GEOMETRY),
+        *((DATAGOKR_FILEDATA_PROVIDER_NAME, key) for key in DATAGOKR_FILEDATA_DATASETS),
         ("python-krheritage-api", "krheritage_heritage_features"),
         ("python-krheritage-api", "krheritage_event_list"),
     ]

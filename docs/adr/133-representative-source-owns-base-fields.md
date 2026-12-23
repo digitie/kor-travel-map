@@ -33,8 +33,8 @@ loser에 남아, 그 원천을 다시 적재하면 관측이 loser에만 쌓이�
 - **적재는 관측을 그 원천이 primary로 붙은 다른 Feature에도 보낸다.** 병합으로 연결이 옮겨진 원천의 갱신이 master에
   닿는다 — 받는 Feature에서 대표면 base가 되고 아니면 보조 관측으로 남는다.
 - **원천의 철회는 원천 entity에 영속하고, 모든 provider 철회 경로가 그것을 기록한다.** 병합된 Feature는 철회되지 않은,
-  활성 dataset의 다른 primary가 남아 있는 동안만 남긴다. 철회는 그보다 늦은 관측만 푼다(종전 ADR-128의 2026-11-29 개정 2 —
-  [hiking-course-etl.md](../etl/hiking-course-etl.md)).
+  활성 dataset의 다른 primary가 남아 있는 동안만 남긴다. 철회는 그보다 늦은 관측만 푼다(규칙 전체는
+  [data-model.md](../architecture/data-model.md)의 "원천 철회 규칙").
 
 ## 검토한 대안과 트레이드오프
 

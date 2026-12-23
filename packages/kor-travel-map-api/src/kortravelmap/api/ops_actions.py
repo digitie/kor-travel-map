@@ -36,7 +36,7 @@
   ``unchanged``).
 - ``job.launch``(2, job·schedule) — job은 허용 목록(``KOR_TRAVEL_MAP_API_OPS_LAUNCHABLE_JOBS``)만,
   기본 설정. schedule은 그 schedule의 job을 schedule 설정으로 1회(종전 ``run`` 명령).
-- ``schedule.start``·``schedule.stop``(1)·``schedule.reset``(2, 운영 상태 → 코드 기본 상태) —
+- ``schedule.start``·``schedule.stop``(1) —
   종전 감사 schedule 서비스(claim fencing) 경유.
 - ``sensor.start``·``sensor.stop``(1).
 - ``failure.ack``(0, ``params.memo`` 가림·500자)·``failure.mute``(2, ``params.hours`` 기본 24·
@@ -66,8 +66,7 @@ from uuid import UUID
 
 from kortravelcommon import dagster_ops
 from kortravelcommon.ops import dagster_actions
-from kortravelcommon.ops.action_handler import ActionAccess
-from kortravelcommon.ops.action_params import validate_action_params
+from kortravelcommon.ops.action_handler import ActionAccess, ActionDecision
 from kortravelcommon.ops.action_store import (
     REPLAY_HEADERS,
     ActionRecord,
@@ -87,6 +86,7 @@ from kortravelcommon.ops.actions import (
     result_http_status,
     run_tags,
 )
+from kortravelcommon.ops.collection_console import COLLECTION_ACTIONS
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 from kortravelcommon.ops.failure_actions import (
     FAILURE_TARGETS,
@@ -97,7 +97,6 @@ from kortravelcommon.ops.failure_actions import (
 )
 from kortravelcommon.ops.models import (
     OpsActionOutcome,
-    OpsActionParam,
     OpsActionRequest,
     OpsActionTarget,
     OpsAllowedAction,
@@ -118,6 +117,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
     from kortravelmap.api.dagster_schema import DagsterScheduleCommandResponse
+    from kortravelmap.api.ops_collections import MapCollections
     from kortravelmap.api.ops_dagster import MapDagsterGraphQL
     from kortravelmap.api.settings import ApiSettings
 
@@ -195,7 +195,6 @@ ACTION_SPECS: Final[Mapping[str, ActionSpec]] = {
         _spec("job.launch", "job", "schedule", asynchronous=True),
         _spec("schedule.start", "schedule"),
         _spec("schedule.stop", "schedule"),
-        _spec("schedule.reset", "schedule"),
         _spec("schedule.set_cron", "schedule"),
         _spec("schedule.clear_cron", "schedule"),
         _spec("sensor.start", "sensor"),
@@ -415,70 +414,27 @@ def failure_allowed_actions(
     return items
 
 
-#: 운영 cron override의 분 필드 제한(``dagster_schedule_service._MIN_CRON_MINUTE_STEP``와 같다).
-CRON_MIN_MINUTE_STEP: Final[int] = 10
-
-SET_CRON_PARAMS: Final[tuple[OpsActionParam, ...]] = (
-    OpsActionParam(
-        name="cron",
-        label="cron(분 시 일 월 요일)",
-        kind="cron",
-        required=True,
-        max_length=120,
-        min_minute_step=CRON_MIN_MINUTE_STEP,
-        help=(
-            f"분 필드는 0~59 단일 값 또는 */N(N ≥ {CRON_MIN_MINUTE_STEP}). 저장 뒤 code location을 "
-            "다시 읽어야 반영된다."
-        ),
-    ),
-)
-
-
 def schedule_allowed_actions(
     *,
     status: str | None,
-    default_status: str | None,
     principal: ActionPrincipal,
-    override_cron: str | None = None,
-    current_cron: str | None = None,
     policy_disabled: bool = False,
 ) -> list[OpsAllowedAction]:
     """스케줄(§4.8a)의 ``allowed_actions``.
 
-    싣는 자료의 갱신 정책이 모두 꺼졌으면(``policy_disabled``) 시작과 실행을 막는다.
+    싣는 자료의 갱신 정책이 모두 꺼졌으면(``policy_disabled``) 시작과 실행을 막는다. 저장된 상태를
+    지우는 ``schedule.reset``은 두지 않는다. 일부러 꺼 둔 일정이 코드 기본값으로 다시 켜진다.
 
-    cron override(parity G5): ``schedule.set_cron``(params ``cron``)·``schedule.clear_cron``(저장된
-    override가 있을 때만). ``job.launch``는 Map 스케줄 행에서 **schedule 대상**으로 보낸다 — 그
-    스케줄의 실행 설정·execution scope manifest로 1회 실행하는 종전 run-now라서다(공용
-    ``target`` 재정의로 job에 보내면 schedule 실행 설정을 잃는다).
+    주기는 이 행이 아니라 수집 화면에서 바꾼다. 지금 주기와 변경 번호를 함께 보내야 저장된다.
+    ``job.launch``는 **schedule 대상**으로 보낸다. 그 스케줄의 실행 설정과 execution scope
+    manifest로 한 번 실행한다(공용 ``target`` 재정의로 job에 보내면 schedule 실행 설정을 잃는다).
     """
-    set_cron = [
-        item.model_copy(update={
-            "params": [
-                param.model_copy(update={"default": override_cron or current_cron})
-                for param in SET_CRON_PARAMS
-            ],
-        })
-        for item in _allowed("schedule.set_cron", principal, None)
-    ]
     refresh_disabled = "POLICY_DISABLED" if policy_disabled else None
     return [
         *_allowed("schedule.start", principal,
                  "ALREADY_RUNNING" if status == "RUNNING" else refresh_disabled),
         *_allowed("schedule.stop", principal,
                  "ALREADY_STOPPED" if status == "STOPPED" else None),
-        *_allowed(
-            "schedule.reset",
-            principal,
-            None if status is not None and default_status is not None and status != default_status
-            else "NOT_OVERRIDDEN",
-        ),
-        *set_cron,
-        *_allowed(
-            "schedule.clear_cron",
-            principal,
-            None if override_cron is not None else "NO_CRON_OVERRIDE",
-        ),
         *_allowed("job.launch", principal, refresh_disabled),
     ]
 
@@ -536,6 +492,15 @@ def _rejected(code: str, status: int = 422) -> HandlerResult:
     return HandlerResult("rejected", status, None, code)
 
 
+def _decided(spec: ActionSpec, decision: ActionDecision) -> HandlerResult:
+    """공용 동작의 판정을 Map 처리 결과로 옮긴다."""
+    if decision.result == "rejected":
+        return _rejected(decision.code or "ACTION_REJECTED", decision.rejected_status)
+    pending = decision.result == "accepted" and (decision.asynchronous or spec.asynchronous)
+    status = 202 if pending else result_http_status(decision.result)
+    return HandlerResult(decision.result, status, decision.effect, decision.code)
+
+
 @dataclass
 class ActionContext:
     engine: AsyncEngine
@@ -552,6 +517,8 @@ class ActionContext:
     launch_lock: Callable[[str], AbstractAsyncContextManager[None]] = (
         lambda _key: contextlib.nullcontext()
     )
+    #: 수집 화면. 없으면 주기를 바꾸지 않는다.
+    collections: MapCollections | None = None
 
 
 Handler = Callable[[ActionContext, ActionSpec, OpsActionRequest], Awaitable[HandlerResult]]
@@ -677,12 +644,9 @@ async def _schedule_command(
     ctx: ActionContext,
     spec: ActionSpec,
     req: OpsActionRequest,
-    command: Literal["start", "stop", "reset", "run", "update", "default"],
+    command: Literal["start", "stop", "run"],
 ) -> HandlerResult:
-    """종전 감사 schedule 서비스(claim fencing·감사 이벤트) 경유. ``command_id`` = ``action_id``.
-
-    ``update``·``default``는 cron override 저장·삭제(``schedule.set_cron``·``schedule.clear_cron``,
-    parity G5)다 — 저장 뒤 code location reload까지 서비스가 한다."""
+    """종전 감사 schedule 서비스(claim fencing·감사 이벤트) 경유. ``command_id`` = ``action_id``."""
     schedule_name = req.target.id
     settings, client = ctx.settings, ctx.http_client
     async with contextlib.AsyncExitStack() as stack:
@@ -696,29 +660,6 @@ async def _schedule_command(
         def operation(
             guard: dagster_schedule_service.ScheduleMutationGuard,
         ) -> Awaitable[DagsterScheduleCommandResponse]:
-            if command == "update":
-                from kortravelmap.api.dagster_schema import DagsterScheduleOverrideRequest
-
-                return dagster_schedule_service.update_schedule(
-                    settings=settings,
-                    client=client,
-                    session=session,
-                    schedule_name=schedule_name,
-                    body=DagsterScheduleOverrideRequest(
-                        cron_schedule=str(req.params["cron"]).strip(),
-                        reason=req.reason,
-                    ),
-                    actor=ctx.access.actor,
-                    mutation_guard=guard,
-                )
-            if command == "default":
-                return dagster_schedule_service.reset_schedule_default(
-                    settings=settings,
-                    client=client,
-                    session=session,
-                    schedule_name=schedule_name,
-                    mutation_guard=guard,
-                )
             if command == "run":
                 from kortravelmap.api.dagster_schema import DagsterScheduleCommandRequest
 
@@ -747,21 +688,15 @@ async def _schedule_command(
                 command=command,
                 actor=ctx.access.actor,
                 reason=req.reason,
-                request_details=(
-                    {"cron_schedule": str(req.params["cron"]).strip()}
-                    if command == "update"
-                    else {"target": "code_default"}
-                    if command == "default"
-                    else {"command": command}
-                ),
+                request_details={"command": command},
                 command_id=UUID(ctx.action_id),
                 operation=operation,
             )
         except dagster_schedule_service.DagsterSchedulePolicyDisabled as exc:
             return _blocked("POLICY_DISABLED", {"message": str(exc)})
         except dagster_schedule_service.DagsterScheduleValidationError:
-            # 저장 전 판정(cron 형식·스케줄 없음) — 효과가 없었다.
-            return _rejected("PARAM_INVALID_CRON" if command == "update" else "SCHEDULE_INVALID")
+            # 실행 전 판정(스케줄 없음) — 효과가 없었다.
+            return _rejected("SCHEDULE_INVALID")
         except dagster_schedule_service.DagsterScheduleIdempotencyConflict as exc:
             conflict = {
                 "command_id": str(exc.command_id),
@@ -821,17 +756,17 @@ async def _schedule_state(
     ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest
 ) -> HandlerResult:
     command = req.action.split(".", 1)[1]
-    assert command in ("start", "stop", "reset")
+    assert command in ("start", "stop")
     return await _schedule_command(ctx, spec, req, command)  # type: ignore[arg-type]
 
 
-async def _schedule_cron(
+async def _collection_cron(
     ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest
 ) -> HandlerResult:
-    """``schedule.set_cron``·``schedule.clear_cron`` — 종전 PATCH ``/schedules/{name}`` 길."""
-    return await _schedule_command(
-        ctx, spec, req, "update" if req.action == "schedule.set_cron" else "default"
-    )
+    """``schedule.set_cron``·``schedule.clear_cron``. 검사, 저장, 반영은 공용 수집 화면이 한다."""
+    if ctx.collections is None:
+        return _blocked("ACTION_UNAVAILABLE")
+    return _decided(spec, await ctx.collections.console.execute(ctx.access, req))
 
 
 def _deferred(name: str) -> Handler:
@@ -997,9 +932,8 @@ HANDLERS: Final[Mapping[str, Handler]] = {
     "job.launch": _job_launch,
     "schedule.start": _schedule_state,
     "schedule.stop": _schedule_state,
-    "schedule.reset": _schedule_state,
-    "schedule.set_cron": _schedule_cron,
-    "schedule.clear_cron": _schedule_cron,
+    "schedule.set_cron": _collection_cron,
+    "schedule.clear_cron": _collection_cron,
     "sensor.start": _sensor_toggle,
     "sensor.stop": _sensor_toggle,
     "failure.ack": _failure_action,
@@ -1038,11 +972,10 @@ def _dagster_request(req: OpsActionRequest) -> OpsActionRequest:
     return req.model_copy(update={"target": target})
 
 
-#: Map이 자체 처리기로 실행하는 Dagster 동작. common py 1.7.0은 ``job.launch``(대상 job)와
-#: ``schedule.reset``을 ``DAGSTER_TARGETS``에 더했지만, Map은 스케줄 행의 ``job.launch``(대상
-#: schedule → 감사 schedule 서비스)와 ``schedule.reset``을 자기 처리기로 유지한다. 그래서 이 둘은
+#: Map이 자체 처리기로 실행하는 Dagster 동작. common의 ``job.launch``는 대상이 job이지만 Map은
+#: 스케줄 행에서 부르므로 대상이 schedule이고 감사 schedule 서비스를 지난다. 그래서 이것은
 #: common 검사(대상 종류가 하나로 고정됨)를 거치지 않는다.
-_MAP_OWNED_DAGSTER_ACTIONS: Final[frozenset[str]] = frozenset({"job.launch", "schedule.reset"})
+_MAP_OWNED_DAGSTER_ACTIONS: Final[frozenset[str]] = frozenset({"job.launch"})
 
 
 def validate_request(spec: ActionSpec, req: OpsActionRequest) -> str | None:
@@ -1056,8 +989,8 @@ def validate_request(spec: ActionSpec, req: OpsActionRequest) -> str | None:
     if spec.action == "job.launch" and req.target.kind == "schedule":
         # Map 스케줄 행의 run-now(그 스케줄의 실행 설정) — common job 실행기 밖의 Map 경로다.
         return "PARAM_INVALID" if req.params else None
-    if spec.action == "schedule.set_cron":
-        return validate_action_params(SET_CRON_PARAMS, req.params)
+    if spec.action in COLLECTION_ACTIONS:
+        return None  # 매개변수는 공용 수집 화면이 검사한다(:meth:`OpsActionService._precheck`).
     if spec.action in DOMAIN_PARAM_ACTIONS:
         # 명세가 DB(카탈로그·정책 문서)에 달려 있다 — 서비스가 저장 전에 비동기로 다시 검사한다
         # (:meth:`OpsActionService._check_params`).
@@ -1183,12 +1116,14 @@ class OpsActionService:
         graphql: MapDagsterGraphQL,
         settings: ApiSettings,
         http_client: httpx.AsyncClient,
+        collections: MapCollections | None = None,
     ) -> None:
         self.store = store
         self.engine = engine
         self.graphql = graphql
         self.settings = settings
         self.http_client = http_client
+        self.collections = collections
 
     def _context(
         self,
@@ -1210,6 +1145,7 @@ class OpsActionService:
             action_id=action_id,
             request_id=request_id,
             recover=recover,
+            collections=self.collections,
         )
 
     @asynccontextmanager
@@ -1343,6 +1279,8 @@ class OpsActionService:
         if role is not None:
             return spec, 403, role
         invalid = validate_request(spec, req)
+        if invalid is None and spec.action in COLLECTION_ACTIONS and self.collections is not None:
+            invalid = self.collections.console.validate(req)
         if invalid is not None:
             return spec, (404 if invalid.endswith("NOT_FOUND") else 422), invalid
         confirm = check_confirmation(
@@ -1567,6 +1505,8 @@ class OpsActionService:
           accepted.
         - ``job.launch``(job): 이 동작 tag(``kortravel/action_id``·``kortravel/actor``)의 run이
           있으면 accepted.
+        - ``schedule.set_cron``·``schedule.clear_cron``: 저장한 주기의 변경 번호로 정한다. 저장되지
+          않았으면 다시 보내도 안전하다(번호가 다르면 막힌다).
         - 그 밖(schedule·sensor·failure): 재조회로 정하지 않는다 — schedule은 claim 표가, 나머지는
           다시 보내도 안전한 처리기가 recover에서 정한다.
         """
@@ -1584,6 +1524,13 @@ class OpsActionService:
             if status in _FINISHED_RUN_STATUSES:
                 return Requery(observed, _blocked("NOT_RUNNING", effect))
             return Requery(observed, None)
+        if record.action in COLLECTION_ACTIONS and spec is not None:
+            decision = (
+                await self.collections.console.observe(record) if self.collections else None
+            )
+            if decision is None or decision.result == "unknown":
+                return Requery(None, None)
+            return Requery(decision.effect, _decided(spec, decision))
         if record.action == "run.reexecute":
             runs = await self.graphql.find_runs_by_tag(OPERATOR_SOURCE_RUN_TAG, record.target_id)
             new_run = str(runs[0]["runId"]) if runs else None

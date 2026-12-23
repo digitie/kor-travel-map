@@ -131,7 +131,7 @@ Frontend 작업 후에는 `react-doctor` 실행, 결과 검토, 개선 반영이
 | `/admin/features/update-requests` | 좌표/반경/시군구/provider 기준 업데이트 요청 | `/admin/features/update-requests` |
 | `/admin/poi-cache-targets` | 외부 POI/cache target 등록/삭제/정책 관리 | `/admin/poi-cache-targets` |
 | `/ops/providers` (refresh policy 편집) | provider별 update 주기/rate limit 정책 (별도 frontend 경로로 만들지 않고 `/ops/providers`로 접었다. `/admin/provider-refresh-policies` REST는 backend-only) | `/admin/provider-refresh-policies` |
-| `/admin/settings` | 외부 서비스 API 키 저장/교체/삭제, public API key 생성/폐기, admin 로그인 감사 이벤트 조회 | `/v1/admin/settings`, `/v1/admin/public-api-keys`, `/v1/admin/auth-events` |
+| `/admin/settings` | 외부 서비스 API 키 저장/교체/삭제, 외부에 발급한 키의 발급·바꾸기·폐기·사용량 조회, admin 로그인 감사 이벤트 조회 | `/v1/admin/settings`, `/v1/admin/public-api-keys`, `/v1/admin/auth-events` |
 | `/` (운영 홈 summary) | feature/source/job/dedup/issue/consistency summary (별도 frontend 경로로 만들지 않고 운영 홈 `/`에서 소비한다. `/ops/metrics` REST는 backend-only) | `/ops/metrics` |
 | `/ops/consistency` | consistency report와 issue 큐 | `/ops/consistency/reports`, `/ops/consistency/issues` |
 | `/ops/logs` | system/API/job event 로그 | `/ops/system-logs`, `/ops/api-call-logs`, `/ops/import-job-events` |

@@ -97,8 +97,7 @@
 ### 3. 범위·우선순위·처리량 — 원천 안내를 덮지 않는 보조, 내부 테스트 기본값
 
 - 대상은 **관광 소개 원천이 대표(primary)인 공개 place**다: TourAPI 관광지(`visitkorea_tourist_attractions`),
-  국가유산(`krheritage_heritage_features`), 휴양림·수목원(`krforest_recreation_forests`·`krforest_arboretums`),
-  박물관·미술관(`datagokr_museums`), 표준데이터 관광지(`datagokr_tourist_attractions`), 해수욕장
+  국가유산(`krheritage_heritage_features`), 박물관·미술관(`datagokr_museums`), 표준데이터 관광지(`datagokr_tourist_attractions`), 해수욕장
   (`khoa_beaches`). MOIS 인허가·주차장·교통 등은 넣지 않는다(체인점·동명 업소 오매칭 위험이 크고 소개 가치가 낮다).
 - 한 run이 **새로 판정**하는 장소 수는 예산(`KOR_TRAVEL_MAP_WIKIPEDIA_RUN_PLACE_BUDGET`)이다. 순서:
   ① 입력 지문(이름·좌표·국가유산 키)이 바뀐 장소 — 공개 중인 판정이 남의 것일 수 있다(M-4, 최우선) →
@@ -290,7 +289,7 @@ httpx client `wiki._client`를 닫는다(없으면 건너뛴다). 라이브러�
 
 - job `place_wikipedia_supplements`(op 하나: 정리 → 판정 → 신선도), Dagster pool **`kor_travel_map.wikipedia`**
   (인스턴스 전역 한 run — 동시성 1을 run 사이에서도 지킨다), schedule `place_wikipedia_supplements_monthly_schedule`
-  (매월 6일 03:10 KST, 기본 **STOPPED** — 내부 테스트 단계는 소량 수동 실행만, 표본 감사가 끝난 뒤에 켠다).
+  (매월 20일 03:10 KST, 기본 **STOPPED** — 내부 테스트 단계는 소량 수동 실행만, 표본 감사가 끝난 뒤에 켠다).
   `max_runtime` 6시간. ADR-121 snapshot·seal·Feature write gate 경로를 타지 않는다(Feature를 쓰지 않는다).
 - **kill switch** `KOR_TRAVEL_MAP_WIKIPEDIA_ENABLED`(기본 true — 내부 테스트 단계). false이면 api는 즉시
   `visitor_info_supplements=[]`를 내고(읽지 않음), job은 외부 호출 없이 판정 표의 행을 **전부 지운다**(차단 목록은

@@ -567,7 +567,7 @@ def _single_membership_for_asset(
 
     여기서 요구하는 "1개"는 **operation이 실행 가능한 scope가 1개**라는 뜻이 아니라
     **이 run의 manifest가 1개**라는 뜻이다. 그래서 dataset 여러 개를 묶은
-    operation(KNPS point 5, KNPS geometry 5)도 run이 manifest를 1건으로 선언하면
+    operation도 run이 manifest를 1건으로 선언하면
     이 경로를 그대로 쓴다. asset 본문이 선언과 다른 dataset을 적재하면
     ``_load`` 안의 ``_exact_sync_membership``이 manifest 밖 member로 판정해 죽는다 —
     선언과 실행의 일치는 그쪽에서 검증된다.

@@ -214,7 +214,6 @@ FILE_REGISTRY_SCAN_SCHEDULES: Final = [
     map_schedule(
         name="managed_file_scan_six_hourly_schedule",
         job=managed_file_scan_job,
-        default_cron="0 */6 * * *",
         tags=FILE_REGISTRY_SCAN_JOB_TAGS,
         description="파일 registry scan을 6시간 주기로 실행한다.",
     )

@@ -27,7 +27,6 @@ __all__ = [
     "schedule_idempotency_http_exception",
     "schedule_uncertain_outcome_http_exception",
     "schedule_storage_http_exception",
-    "schedule_validation_http_exception",
     "SCHEDULE_WRITE_ERROR_RESPONSES",
     "settings_from_request",
 ]
@@ -103,21 +102,6 @@ def schedule_storage_http_exception(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail={
             "code": "DAGSTER_SCHEDULE_STORAGE_UNAVAILABLE",
-            "message": str(exc),
-            "details": None,
-        },
-    )
-
-
-def schedule_validation_http_exception(
-    exc: dagster_schedule_service.DagsterScheduleValidationError,
-) -> HTTPException:
-    """schedule 입력 오류를 RFC7807 중앙 handler 입력으로 바꾼다."""
-
-    return HTTPException(
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        detail={
-            "code": "INVALID_SCHEDULE_COMMAND",
             "message": str(exc),
             "details": None,
         },

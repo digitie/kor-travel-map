@@ -55,26 +55,14 @@ _RUNNING_SCHEDULES = (
     "consistency_dedup_refresh_daily_schedule",
     "feature_event_krheritage_events_monthly_schedule",
     "feature_event_visitkorea_festivals_daily_schedule",
-    "feature_geometry_knps_records_monthly_schedule",
-    "feature_geometry_knps_records_park_boundaries_monthly_schedule",
-    "feature_geometry_knps_records_protected_areas_monthly_schedule",
-    "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
     "feature_place_datagokr_seoul_bookstores_monthly_schedule",
     "feature_place_khoa_beaches_monthly_schedule",
-    "feature_place_knps_points_campgrounds_monthly_schedule",
     "feature_place_knps_points_cultural_resources_monthly_schedule",
-    "feature_place_knps_points_monthly_schedule",
-    "feature_place_knps_points_restrooms_monthly_schedule",
-    "feature_place_knps_points_shelters_monthly_schedule",
-    "feature_place_krforest_arboretums_monthly_schedule",
-    "feature_place_krforest_recreation_forests_monthly_schedule",
     "feature_place_mcst_culture_monthly_schedule",
     "feature_place_mois_licenses_monthly_schedule",
     "feature_place_standard_museums_monthly_schedule",
     "feature_place_standard_parking_lots_monthly_schedule",
     "feature_place_standard_tourist_attractions_monthly_schedule",
-    "feature_route_krforest_dulle_trails_monthly_schedule",
-    "feature_route_krforest_mountain_trails_monthly_schedule",
     "managed_file_scan_six_hourly_schedule",
     "manual_provider_dedup_detection_daily_schedule",
     "mois_localdata_source_sync_weekly_schedule",
@@ -142,6 +130,7 @@ class _FakeDagster:
             "sensor_type": sensor_type,
             "default": "RUNNING" if name in _DEFAULT_RUNNING else "STOPPED",
             "stored": True,
+            "cron": "15 2 2 * *" if kind == "schedule" else None,
         }
 
     def status(self, kind: str, name: str, location: str = _MAP) -> str:
@@ -193,7 +182,7 @@ class _FakeDagster:
             }
             state = {"selectorId": entry["selector"], "status": entry["status"]}
             if kind == "schedule":
-                schedules.append({**common, "scheduleState": state})
+                schedules.append({**common, "cronSchedule": entry["cron"], "scheduleState": state})
             else:
                 sensors.append({**common, "sensorType": entry["sensor_type"], "sensorState": state})
         return {
@@ -405,7 +394,7 @@ def test_freeze_stops_every_map_instigator_and_unfreeze_restores_the_exact_snaps
     document = json.loads(snapshot.read_text(encoding="utf-8"))
     assert document["format"] == "ktm-dagster-freeze/v1"
     assert document["location"] == _MAP
-    assert document["count"] == len(_RUNNING_SCHEDULES) + len(_SENSORS) == 44
+    assert document["count"] == len(_RUNNING_SCHEDULES) + len(_SENSORS) == 32
     recorded = {(e["kind"], e["name"]): e["status"] for e in document["instigators"]}
     assert recorded == before
 
@@ -884,6 +873,49 @@ def test_after_default_flip_unfreeze_resets_everything_but_the_campaign_sensor(
         "code_default=STOPPED (이번에 start로 되살림)"
         " — 계속 이 상태여야 하면 코드 기본값으로 옮긴다"
     ]
+
+
+def test_unfreeze_of_a_schedule_with_a_new_cron_starts_before_reset(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """cron이 바뀐 schedule만 start 뒤 reset한다. 멈춰 둔 schedule은 cron이 바뀌어도 그대로다."""
+
+    fake = _FakeDagster()
+    moved, held, same = _RUNNING_SCHEDULES[:3]
+    fake.state[(_MAP, "schedule", held)]["status"] = "STOPPED"  # 운영자가 멈췄다
+    snapshot = tmp_path / "freeze.json"
+    assert _freeze(fake, snapshot) == 0
+    for name in (moved, held, same):
+        fake.state[(_MAP, "schedule", name)]["default"] = "RUNNING"
+    for name in (moved, held):
+        fake.state[(_MAP, "schedule", name)]["cron"] = "25 2 7 * *"
+    fake.calls.clear()
+    capsys.readouterr()
+
+    assert _unfreeze(fake, snapshot, dry_run=True) == 0
+    assert f"would start+reset (cron이 바뀜) schedule:{moved}" in capsys.readouterr().out
+    assert _unfreeze(fake, snapshot) == 0
+    touched = [call for call in fake.calls if call.endswith((f":{moved}", f":{held}", f":{same}"))]
+    assert touched == [f"start:{moved}", f"reset:{moved}", f"reset:{same}"]
+    assert fake.state[(_MAP, "schedule", moved)]["stored"] is False
+    assert fake.status("schedule", moved) == "RUNNING"
+    assert fake.status("schedule", held) == "STOPPED"
+
+
+def test_unfreeze_of_a_snapshot_without_crons_resets_as_before(tmp_path: Path) -> None:
+    fake = _FakeDagster()
+    name = _RUNNING_SCHEDULES[0]
+    snapshot = tmp_path / "freeze.json"
+    assert _freeze(fake, snapshot) == 0
+    document = json.loads(snapshot.read_text(encoding="utf-8"))
+    for entry in document["instigators"]:
+        del entry["cron"]
+    snapshot.write_text(json.dumps(document), encoding="utf-8")
+    fake.state[(_MAP, "schedule", name)].update(default="RUNNING", cron="25 2 7 * *")
+    fake.calls.clear()
+
+    assert _unfreeze(fake, snapshot) == 0
+    assert [call for call in fake.calls if call.endswith(f":{name}")] == [f"reset:{name}"]
 
 
 def test_status_lists_overrides_against_the_code_default(

@@ -15,11 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from kortravelmap.infra import place_research_repo as repo
 from kortravelmap.infra.manual_feature_purge_repo import PURGE_OPERATION, purge_manual_feature
-from kortravelmap.infra.provider_credentials import (
-    credential_cache,
-    credential_cipher,
-    update_provider_credentials,
-)
+from kortravelmap.infra.provider_credentials import api_provider_keys, reset_provider_keys
 from kortravelmap.place_research.models import DownloadedPhoto, ResearchOutput, ResearchResult
 from kortravelmap.place_research.worker import run_once
 from kortravelmap.settings import KorTravelMapSettings
@@ -395,7 +391,7 @@ async def test_worker_does_not_claim_without_key_and_releases_connection(
     cfg = KorTravelMapSettings.model_construct(place_research_api_key=None)
 
     async def provider(place: dict[str, Any], settings: KorTravelMapSettings) -> ResearchOutput:
-        assert settings is cfg
+        assert settings.place_research_api_key == SecretStr("test-only")
         assert place["feature_id"] == str(fid)
         assert set(place) == {
             "feature_id",
@@ -427,15 +423,17 @@ async def test_worker_does_not_claim_without_key_and_releases_connection(
 
     async with sessions.begin() as s:
         ticket = await repo.submit(s, fid)
-    assert not await run_once(sessions, cfg, provider)
+    keys = api_provider_keys(api_runtime_engine, cfg)
+    assert not await run_once(sessions, cfg, provider, keys)
     async with sessions.begin() as s:
         assert await repo.submit(s, fid) == ticket
     cfg = cfg.model_copy(update={"place_research_api_key": SecretStr("test-only")})
+    keys = api_provider_keys(api_runtime_engine, cfg)
     async with asyncio.timeout(5):
-        assert await run_once(sessions, cfg, provider)
+        assert await run_once(sessions, cfg, provider, keys)
     async with sessions.begin() as s:
         assert await repo.refresh(s, fid)
-    assert await run_once(sessions, cfg, fail)
+    assert await run_once(sessions, cfg, fail, keys)
     async with sessions.begin() as s:
         row = await repo.detail(s, fid)
         assert row is not None
@@ -465,28 +463,23 @@ async def test_worker_uses_the_key_saved_on_the_admin_screen(
         used.append(given.place_research_api_key.get_secret_value())
         return _output("one")
 
-    credential_cache.clear()
+    keys = api_provider_keys(api_runtime_engine, settings)
+    unreadable = api_provider_keys(api_runtime_engine, other_key)
     try:
         async with sessions.begin() as s:
             await repo.submit(s, fid)
-            await update_provider_credentials(
-                s,
-                cipher=credential_cipher(settings),
-                writes={"place_research_api_key": "stored-test-value"},
-                clear=(),
-                actor="test",
-            )
+        await keys.save({"place_research_api_key": "stored-test-value"}, actor="test")
         # 저장한 키를 읽을 수 없으면 환경 변수의 키로 대신하지 않고 작업도 가져가지 않는다.
-        assert not await run_once(sessions, other_key, provider)
+        assert not await run_once(sessions, other_key, provider, unreadable)
         async with sessions.begin() as s:
             row = await repo.detail(s, fid)
             assert row is not None
             assert row["status"] == "queued"
         assert used == []
-        assert await run_once(sessions, settings, provider)
+        assert await run_once(sessions, settings, provider, keys)
         assert used == ["stored-test-value"]
     finally:
-        credential_cache.clear()
+        reset_provider_keys()
         async with migrated_engine.begin() as connection:
             await connection.execute(text("DELETE FROM ops.provider_credentials"))
             await connection.execute(text("DELETE FROM ops.provider_credential_events"))

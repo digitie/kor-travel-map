@@ -220,7 +220,8 @@ PinVi admin Feature 목록·단건의 별도 service read 계약은
 - 경위: 2026-09-29 공용 instance로 옮길 때(ADR-103) Map DB를 새로 만들었고 키를 다시 발급하지 않았다
   (2026-12-04 읽기 전용 확인 — `n_tup_ins`·`n_tup_del` 0, `relfilenode = oid`). 2026-08-05 H42 재적재 때도
   같은 모양으로 사라졌다. DB를 새로 만들면 키는 따라오지 않는다 — 이전·재생성·복원 체크리스트에 확인 칸이 있다.
-- **발급할 때:** admin UI 설정 화면(또는 BFF를 거친 `POST /v1/admin/public-api-keys`, body `label`)으로 만든다.
+- **발급할 때:** admin UI 설정 화면(또는 BFF를 거친 `POST /v1/admin/public-api-keys`, body `label`·`per_minute`·`per_day`)으로 만든다.
+  우리 앱이 쓰는 키는 만료와 한도를 비운다([access-keys.md](runbooks/access-keys.md)).
   admin proxy를 거쳐야 `created_by`에 운영자 actor가 남고 감사된다 — DB에 직접 INSERT하지 않는다.
   원문은 발급 응답에만 한 번 나오므로 받은 즉시 Manager root `.env`의 소비자 변수에 넣는다(채팅·로그·저장소에
   남기지 않는다). 폐기는 `POST /v1/admin/public-api-keys/{public_api_key_id}/revoke`다.
@@ -696,7 +697,7 @@ Pinvi 소비자 PR은 이 owner 계약이 병합된 뒤 admin OpenAPI를 exact v
   `KOR_TRAVEL_MAP_API_OPS_BRIDGE_{ACTIVE,IDLE,CATALOG}_INTERVAL_SECONDS`(기본 2·5·60). 브리지는 Map Dagster 코드 위치
   (`KOR_TRAVEL_MAP_API_DAGSTER_REPOSITORY_LOCATION_NAME`)의 run만 읽고, leader 세션은 pooler를 거치지 않는 직접 DSN이다.
 - **Map 동작**: `POST /v1/ops/actions`(Idempotency-Key = `action_id`)가 Map Dagster 쓰기의 유일한 경로다. 종전
-  `/v1/ops/pipeline/schedules/{name}/commands`는 같은 경로 facade다. `ops:read`·`ops:cancel` 서비스 토큰은 동작을 하지 못한다
+  `/v1/ops/pipeline/schedules/{name}/commands`는 같은 경로 facade다. 수집 주기는 관리 화면의 **수집 일정**(`/ops/collections`)에서 바꾼다. `ops:read`·`ops:cancel` 서비스 토큰은 동작을 하지 못한다
   (관리자 BFF만, run 취소·강제 종료는 `KOR_TRAVEL_MAP_API_DESTRUCTIVE_ENABLED=true` 배포만).
 - **가림·보존**: 가림 규칙 정본은 common `kortravelcommon/ops/redaction.json`(앱은 더할 수만 있다), 저장 전·외부 전송 전·응답 직렬화 전에 적용,
   원장 `data`에는 자유 텍스트를 넣지 않는다. 보존 기본값: 원장 24시간·`ops_log` 14일·요청 로그 7일·호출 로그 30일·`ops_action` 400일.

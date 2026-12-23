@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -166,60 +167,20 @@ def _plan_nodes(plan: Any) -> list[dict[str, Any]]:
     return nodes
 
 
-def _assert_bounded_event_audit_plan(
-    plan: Any,
-    *,
-    expected_index: str,
-) -> None:
-    """감사 조회 계획이 **유계**인지 못박는다 — 정렬 노드의 유무가 아니라.
-
-    앞 판은 세 케이스 중 둘에 ``assert not sort_nodes``(절대 금지)를 걸었다. 그 규칙은
-    실측으로 비결정적이다: 같은 트리·같은 명령(``pytest tests/integration -q``)으로
-    2026-08-11에 한 번은 이 단언에서 red, 한 번은 green이었고 파일 단독 실행은
-    ``8 passed``였다. 테스트가 ``ANALYZE`` + ``force_generic_plan``을 이미 걸고 있으므로
-    통계 최신화 누락이 아니라, 공유 DB에 형제 테스트가 커밋해 둔 행 위에서 top-N 정렬과
-    index-ordered 경로의 비용이 팽팽해 표본에 따라 갈리는 것이다.
-
-    유계성이 실제 보증이다. 정렬이 끼더라도 그것이 LIMIT에 묶인 top-N이면 — 정렬이 훑는
-    행이 64 이하 — 비용은 index-ordered 경로와 같은 자릿수다. 반대로 index가 사라지면
-    이 시드(12,000행) 위에서 ``touches``/``removed``/정렬 행 수가 함께 폭발하고
-    ``expected_index`` 단언도 깨진다. 그래서 세 축(정렬 행·훑은 행·필터로 버린 행)에
-    같은 상한을 걸고, Seq Scan 금지와 index 이름을 함께 못박는다.
-    """
+def _assert_walks_only_the_audit_index(plan: Any, *, expected_index: str, rows: int) -> None:
+    """감사 조회가 색인을 시간 역순으로 걷다가 ``LIMIT``에서 멈추는지 본다."""
 
     nodes = _plan_nodes(plan)
-    event_nodes = [
-        node for node in nodes if node.get("Relation Name") == "import_job_events"
-    ]
-    assert event_nodes
-    assert all(node.get("Node Type") != "Seq Scan" for node in event_nodes)
-    sort_nodes = [
-        node for node in nodes if "Sort" in str(node.get("Node Type"))
-    ]
-    sorted_rows = sum(
-        float(node.get("Actual Rows", 0)) * float(node.get("Actual Loops", 0))
-        for node in sort_nodes
-    )
-    assert sorted_rows <= 64, f"정렬이 유계가 아니다: {sorted_rows}행"
-    # 2026-12-22 병렬 실행에서 여기만 한 번 실패했고 재현하지 못했다. 다시 나면 계획이 보이게 한다.
     summary = [
         [node.get(key) for key in ("Node Type", "Index Name", "Total Cost", "Plan Rows")]
         for node in nodes
     ]
-    assert any(node.get("Index Name") == expected_index for node in nodes), (
-        f"{expected_index}를 쓰지 않는다: {summary}"
-    )
-    touches = sum(
-        float(node.get("Actual Rows", 0)) * float(node.get("Actual Loops", 0))
-        for node in event_nodes
-    )
-    removed = sum(
-        float(node.get("Rows Removed by Filter", 0))
-        * float(node.get("Actual Loops", 0))
-        for node in event_nodes
-    )
-    assert touches <= 64
-    assert removed <= 64
+    assert not [node for node in nodes if "Sort" in str(node["Node Type"])], summary
+    # 표를 다른 길로 한 번 더 읽어도 드러나게, 이 표를 읽는 node 전부를 본다.
+    events = [node for node in nodes if node.get("Relation Name") == "import_job_events"]
+    assert [node.get("Index Name") for node in events] == [expected_index], summary
+    assert (events[0]["Actual Loops"], events[0]["Actual Rows"]) == (1, rows), summary
+    assert events[0].get("Rows Removed by Filter", 0) == 0, summary
 
 
 async def test_ops_import_jobs_list_detail_and_cursor(
@@ -641,36 +602,32 @@ async def test_exact_scope_event_history_filters_on_canonical_membership(
 async def test_event_audit_filters_use_bounded_natural_plans(
     migrated_session: AsyncSession,
 ) -> None:
-    target = await _membership(
-        migrated_session,
-        provider="target-provider",
-        dataset_key="target-dataset",
-    )
-    dataset_noise = await _membership(
-        migrated_session,
-        provider="other-provider",
-        dataset_key="target-dataset",
-    )
-    provider_noise = await _membership(
-        migrated_session,
-        provider="target-provider",
-        dataset_key="other-dataset",
-    )
-    target_job = await start_provider_dataset_import_job(
-        migrated_session,
-        kind="event_audit_target_plan_fixture",
-        dataset_membership=target,
-    )
-    dataset_noise_job = await start_provider_dataset_import_job(
-        migrated_session,
-        kind="event_audit_dataset_noise_plan_fixture",
-        dataset_membership=dataset_noise,
-    )
-    provider_noise_job = await start_provider_dataset_import_job(
-        migrated_session,
-        kind="event_audit_provider_noise_plan_fixture",
-        dataset_membership=provider_noise,
-    )
+    """전체, ``job_id``, ``level`` 조회는 이력이 길어도 한 쪽만큼만 읽는다.
+
+    자료가 적으면 조건 색인을 걷는 길과 시간 색인을 걸으며 거르는 길의 비용이 비슷해, 통계 표본에
+    따라 계획이 갈린다. 그래서 job 60개의 기록 24,000건을 시간순으로 섞고 커서를 가운데 둔다. job
+    수를 늘리는 이유는 값을 모르는 계획이 "job 하나는 전체의 1/(job 수)"로 어림하기 때문이다. 글도
+    실제처럼 길게 넣는다. 짧으면 한 쪽에 많이 담겨 거르는 길이 싸 보인다.
+    level은 다섯 가지를 다 쓰고, 찾는 ``critical``은 서른 건에 하나다.
+    """
+
+    members = [
+        await _membership(migrated_session, provider=provider, dataset_key=dataset_key)
+        for provider, dataset_key in (
+            ("target-provider", "target-dataset"),
+            ("other-provider", "target-dataset"),
+            ("target-provider", "other-dataset"),
+        )
+    ]
+    jobs = [
+        await start_provider_dataset_import_job(
+            migrated_session,
+            kind=f"event_audit_plan_fixture_{n}",
+            dataset_membership=members[n % len(members)],
+        )
+        for n in range(60)
+    ]
+    start, rows, page = datetime(2026, 7, 1, tzinfo=_KST), 24_000, 51
     await migrated_session.execute(
         text(
             """
@@ -679,89 +636,68 @@ async def test_event_audit_filters_use_bounded_natural_plans(
             )
             SELECT
               ('81000000-0000-4000-8000-' || lpad(seed.n::text, 12, '0'))::uuid,
-              CAST(:target_job_id AS uuid), CAST(:target_member_id AS uuid),
-              'info', 'target', CAST(:occurred_at AS timestamptz)
-                + seed.n * INTERVAL '1 second'
-            FROM generate_series(1, 60) AS seed(n)
-
-            UNION ALL
-
-            SELECT
-              ('82000000-0000-4000-8000-' || lpad(seed.n::text, 12, '0'))::uuid,
-              CAST(:dataset_noise_job_id AS uuid),
-              CAST(:dataset_noise_member_id AS uuid),
-              'warning', 'dataset-noise',
-              CAST(:occurred_at AS timestamptz) + INTERVAL '1 day'
-                + seed.n * INTERVAL '1 second'
-            FROM generate_series(1, 4000) AS seed(n)
-
-            UNION ALL
-
-            SELECT
-              ('83000000-0000-4000-8000-' || lpad(seed.n::text, 12, '0'))::uuid,
-              CAST(:provider_noise_job_id AS uuid),
-              CAST(:provider_noise_member_id AS uuid),
-              'warning', 'provider-noise',
-              CAST(:occurred_at AS timestamptz) + INTERVAL '2 days'
-                + seed.n * INTERVAL '1 second'
-            FROM generate_series(1, 4000) AS seed(n)
+              CAST((CAST(:job_ids AS text[]))[seed.owner] AS uuid),
+              CAST((CAST(:member_ids AS text[]))[seed.owner] AS uuid),
+              CASE WHEN seed.n % 30 = 0 THEN 'critical'
+                   ELSE (ARRAY['debug', 'info', 'warning', 'error'])[1 + seed.n % 4] END,
+              repeat('작업 기록 ', 25),
+              CAST(:start AS timestamptz) + seed.n * INTERVAL '1 second'
+            FROM (
+              SELECT n, 1 + (n / 7 + n) % 60 AS owner FROM generate_series(1, :rows) AS n
+            ) AS seed
             """
         ),
         {
-            "target_job_id": target_job.job_id,
-            "target_member_id": target_job.dataset_memberships[0].import_job_dataset_id,
-            "dataset_noise_job_id": dataset_noise_job.job_id,
-            "dataset_noise_member_id": (
-                dataset_noise_job.dataset_memberships[0].import_job_dataset_id
-            ),
-            "provider_noise_job_id": provider_noise_job.job_id,
-            "provider_noise_member_id": (
-                provider_noise_job.dataset_memberships[0].import_job_dataset_id
-            ),
-            "occurred_at": datetime(2026, 7, 1, tzinfo=_KST),
+            "job_ids": [job.job_id for job in jobs],
+            "member_ids": [job.dataset_memberships[0].import_job_dataset_id for job in jobs],
+            "start": start,
+            "rows": rows,
         },
     )
     await migrated_session.execute(text("ANALYZE ops.import_job_events"))
     await migrated_session.execute(text("ANALYZE ops.import_job_datasets"))
-    await migrated_session.execute(text("SET LOCAL plan_cache_mode = force_generic_plan"))
 
-    # provider/dataset_key 사본 filter는 T-VN-33에서 사라졌다. 자연 계획이
-    # 남아 있는 감사 축은 전체/``job_id``/``level`` 세 개다. dataset membership
-    # 축은 현재 bounded 계획이 없어(``test_exact_scope_event_history_filters_on_
-    # canonical_membership`` docstring 참조) 여기서 계획을 못박지 않는다.
+    # dataset membership 축은 bounded 계획이 없어 여기서 못박지 않는다
+    # (``test_exact_scope_event_history_filters_on_canonical_membership``).
     cases = (
-        (None, None, None, "idx_import_job_events_time"),
-        (target_job.job_id, None, None, "idx_import_job_events_job_time"),
-        (None, "info", None, "idx_import_job_events_level_time"),
+        (None, None, "idx_import_job_events_time"),
+        (jobs[0].job_id, None, "idx_import_job_events_job_time"),
+        (None, "critical", "idx_import_job_events_level_time"),
     )
-    for cursor_at in (None, datetime(2026, 7, 1, 2, 0, tzinfo=_KST)):
-        for job_id, level, provider_dataset_id, expected_index in cases:
+    connection = await migrated_session.connection()
+    for cursor_at in (None, start + timedelta(seconds=rows // 2)):
+        for job_id, level, expected_index in cases:
             sql = ops_repo._list_import_job_events_sql(
                 job_id=job_id,
                 level=level,
-                provider_dataset_id=provider_dataset_id,
+                provider_dataset_id=None,
                 sync_scope=None,
                 operation_key=None,
                 cursor_occurred_at=cursor_at,
             )
-            plan = (
-                await migrated_session.execute(
-                    text(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {sql}"),
-                    {
-                        "job_id": job_id,
-                        "level": level,
-                        "provider_dataset_id": provider_dataset_id,
-                        "sync_scope": None,
-                        "cursor_occurred_at": cursor_at,
-                        "cursor_event_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                        "limit": 51,
-                    },
-                )
-            ).scalar_one()
-            _assert_bounded_event_audit_plan(
-                plan,
-                expected_index=expected_index,
-            )
+            values = {
+                "job_id": f"'{job_id}'",
+                "level": f"'{level}'",
+                "cursor_occurred_at": f"'{cursor_at}'",
+                "cursor_event_id": "'ffffffff-ffff-4fff-8fff-ffffffffffff'",
+                "limit": str(page),
+            }
+            names = list(dict.fromkeys(re.findall(r"(?<!:):(\w+)", sql)))
+            prepared = sql
+            for position, name in enumerate(names, start=1):
+                prepared = re.sub(rf"(?<!:):{name}\b", f"${position}", prepared)
+            call = f"EXECUTE event_audit({', '.join(values[name] for name in names)})"
+            # 운영의 asyncpg는 준비된 문장을 다시 쓴다. PostgreSQL은 처음 다섯 번을 값에 맞춘
+            # 계획으로 돌린 뒤, 값을 모르는 계획이 더 싸면 그것으로 바꾼다. 바뀐 뒤까지 확인한다.
+            await connection.exec_driver_sql(f"PREPARE event_audit AS {prepared}")
+            for _ in range(8):
+                plan = (
+                    await connection.exec_driver_sql(
+                        f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {call}"
+                    )
+                ).scalar_one()
+                _assert_walks_only_the_audit_index(plan, expected_index=expected_index, rows=page)
+            await connection.exec_driver_sql("DEALLOCATE event_audit")
 
 
 async def test_ops_consistency_reports_latest_and_list(

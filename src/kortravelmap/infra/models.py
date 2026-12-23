@@ -43,6 +43,9 @@ from datetime import date, datetime
 from typing import Any, Final
 
 from geoalchemy2 import Geometry
+from kortravelcommon.collection_load import collection_load_tables
+from kortravelcommon.provider_keys import provider_key_table
+from kortravelcommon.schedule_settings import schedule_settings_table
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -197,7 +200,6 @@ __all__ = [
     "DagsterScheduleAuditEventRow",
     "DagsterScheduleActiveClaimRow",
     "DagsterScheduleClaimResolutionRow",
-    "DagsterScheduleOverrideRow",
     "FeatureMergeHistoryRow",
     "ManagedFileRow",
     "ManagedFileEventRow",
@@ -2223,33 +2225,10 @@ class PlaceGalleryImageRow(Base):
     )
 
 
-class ProviderCredentialRow(Base):
-    """관리 화면에서 저장한 외부 서비스 API 키(migration 484). 값은 암호문만 둔다."""
-
-    __tablename__ = "provider_credentials"
-    __table_args__ = (
-        PrimaryKeyConstraint("name", name=conv("pk_provider_credentials")),
-        CheckConstraint(
-            "name ~ '^[a-z][a-z0-9_]{0,62}$'", name=conv("ck_provider_credentials_name")
-        ),
-        CheckConstraint(
-            "char_length(ciphertext) BETWEEN 1 AND 8192",
-            name=conv("ck_provider_credentials_ciphertext"),
-        ),
-        CheckConstraint(
-            "hint IS NULL OR char_length(hint) BETWEEN 1 AND 4",
-            name=conv("ck_provider_credentials_hint"),
-        ),
-        {"schema": "ops"},
-    )
-
-    name: Mapped[str] = mapped_column(Text)
-    ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
-    hint: Mapped[str | None] = mapped_column(Text)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=text("now()")
-    )
-    updated_by: Mapped[str | None] = mapped_column(Text)
+provider_credentials = provider_key_table(
+    Base.metadata, name="provider_credentials", schema="ops"
+)
+"""관리 화면에서 저장한 외부 서비스 API 키(migration 484·488). 값은 암호문만 둔다."""
 
 
 class ProviderCredentialEventRow(Base):
@@ -9266,46 +9245,19 @@ class KorTravelGeoReleaseItemRow(Base):
     )
 
 
-class DagsterScheduleOverrideRow(Base):
-    """``ops.dagster_schedule_overrides`` row mapping.
+dagster_schedule_settings = schedule_settings_table(Base.metadata, schema="ops")
+"""관리 화면에서 바꾼 수집 주기(migration 488). 코드 위치를 읽을 때 일정에 싣는다."""
 
-    Dagster ``ScheduleDefinition``의 cron은 코드 location 로드 시점에 고정된다.
-    운영 화면은 이 테이블에 override를 저장하고 repository location reload를
-    요청해 다음 로드부터 수정된 cron을 사용하게 한다.
-    """
+collection_load_table_pair = collection_load_tables(Base.metadata, schema="ops")
+"""수집 실행마다 쓴 자원과, 실시간 화면을 보는 중인지(migration 488)."""
 
-    __tablename__ = "dagster_schedule_overrides"
-    __table_args__ = (
-        CheckConstraint(
-            "btrim(schedule_name) <> ''",
-            name=conv("ck_dagster_schedule_overrides_ck_dagster_schedule_overr_c709"),
-        ),
-        CheckConstraint(
-            "btrim(cron_schedule) <> ''",
-            name=conv("ck_dagster_schedule_overrides_ck_dagster_schedule_overr_886e"),
-        ),
-        CheckConstraint(
-            "jsonb_typeof(metadata) = 'object'",
-            name=conv("ck_dagster_schedule_overrides_ck_dagster_schedule_overr_ac19"),
-        ),
-        {"schema": "ops"},
-    )
-
-    schedule_name: Mapped[str] = mapped_column(Text, primary_key=True)
-    cron_schedule: Mapped[str] = mapped_column(Text, nullable=False)
-    reason: Mapped[str | None] = mapped_column(Text)
-    updated_by: Mapped[str | None] = mapped_column(Text)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=text("now()"),
-    )
-    metadata_: Mapped[dict[str, Any]] = mapped_column(
-        "metadata",
-        JSONB,
-        nullable=False,
-        server_default=text("'{}'::jsonb"),
-    )
+for _table in (dagster_schedule_settings, *collection_load_table_pair):
+    # 공용 선언의 CHECK 이름은 표 이름으로 시작한다. 위 규칙이 표 이름을 한 번 더 붙이면 63자에서
+    # 잘리므로 migration의 이름으로 고정한다.
+    for _check in _table.constraints:
+        if isinstance(_check, CheckConstraint):
+            _rule = str(_check.name).rsplit(f"{_table.name}_", 1)[-1].removesuffix("_check")
+            _check.name = conv(f"ck_{_table.name}_{_rule}")
 
 
 class FeatureMergeHistoryRow(Base):

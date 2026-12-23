@@ -13,7 +13,6 @@ from kortravelmap.core.geometry import (
     AREA_GEOMETRY_TYPES,
     ROUTE_GEOMETRY_TYPES,
     GeometryError,
-    area_anchor_points,
     geometry_area_square_meters,
     geometry_centroid,
     normalize_geometry,
@@ -145,31 +144,6 @@ def test_normalize_geometry_leaves_valid_area_wkt_unchanged() -> None:
     """valid 면의 직렬화는 종전과 같다 — 수리가 기존 행의 payload를 흔들지 않는다."""
     wkt, _centroid = normalize_geometry(_POLY, allowed_types=AREA_GEOMETRY_TYPES)
     assert wkt == parse_wkt(_POLY).wkt
-
-
-def test_area_anchor_points_start_with_centroid_then_surface_then_ring() -> None:
-    geom = parse_wkt(
-        "MULTIPOLYGON(((126.0 34.0, 126.2 34.0, 126.2 34.2, 126.0 34.2, 126.0 34.0)),"
-        "((127.0 35.0, 127.05 35.0, 127.05 35.05, 127.0 35.05, 127.0 35.0)))"
-    )
-    anchors = area_anchor_points(geom, max_parts=2, ring_samples=4)
-    assert anchors[0] == geometry_centroid(geom)
-    assert len(anchors) == len(set(anchors))
-    lons = [float(anchor.lon) for anchor in anchors]
-    # 큰 part(126.0~126.2)의 ring 꼭짓점이 작은 part(127.0~127.05)의 ring 꼭짓점보다 먼저다.
-    big_vertex = next(i for i, lon in enumerate(lons) if lon in (126.0, 126.2))
-    small_vertex = next(i for i, lon in enumerate(lons) if lon in (127.0, 127.05))
-    assert big_vertex < small_vertex
-    # centroid 다음 후보들은 모두 면 위(경계 포함)다.
-    surface = geom.buffer(1e-9)
-    assert all(
-        surface.covers(parse_wkt(f"POINT({anchor.lon} {anchor.lat})")) for anchor in anchors[1:]
-    )
-
-
-def test_area_anchor_points_rejects_bad_limits() -> None:
-    with pytest.raises(ValueError, match="1 이상"):
-        area_anchor_points(parse_wkt(_POLY), max_parts=0)
 
 
 @pytest.mark.parametrize(

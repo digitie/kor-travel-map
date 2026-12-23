@@ -24,9 +24,6 @@ provider별 무장 성립 조건 (T-VN-H30C)
 dual은 **payload 코드 유무가 아니라 두 축이 동시에 성립하는가**로 갈린다:
 
 - ``kor_travel_concierge`` — 가능. payload 코드가 있어도 reverse를 무조건 호출한다.
-- ``krforest`` arboretums — 가능. ``_resolve_address``의 reverse 조건에 payload 코드가
-  없다. prod 실측 205건 전량이 8자리(``emd``) claim을 갖는다.
-- ``krforest`` recreation_forests — 불가. payload에 행정코드 필드가 없다.
 - ``mois`` — **구조적으로 불가**. ``legal_dong_code``가 있으면 reverse를 건너뛰므로
   obs/claim이 상호배타다. 무장은 ``unarmed``와 ``claim_only``를 구분할 뿐이고
   **탐지 증가는 0건**이다. 대조하려면 reverse를 강제해야 하는데 977k 레코드 호출은

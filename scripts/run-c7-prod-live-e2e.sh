@@ -14,7 +14,6 @@ umask 077
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly COMPOSE_PROJECT_DIR="$PWD"
 # 승인된 외부 호출 0 대상 퇴역. 대체 작업의 호출·복구 검증 전까지 쓰기를 막는다.
-readonly SAFE_SCHEDULE="__no_approved_schedule__"
 readonly SAFE_UPDATE_OPERATION="__no_approved_operation__"
 # 공유 Dagster plane의 공개 GraphQL gateway(Manager ADR-54 D2)는 Basic Auth를 요구한다.
 # 자격증명 파일은 executor 안의 이 경로에 read-only로만 보인다(env에는 경로만 싣는다).
@@ -30,7 +29,6 @@ LOCK_GUARD_INPUT_FD=""
 LOCK_GUARD_OUTPUT_FD=""
 LOCK_GUARD_PID=""
 ORCHESTRATOR_VERIFIED=0
-SCHEDULE_STATE_FILE=""
 TARGET_STATE_FILE=""
 POI_STATE_FILE=""
 REQUEST_STATE_FILE=""
@@ -278,7 +276,6 @@ preserve_evidence() {
   python3 - \
     "$temporary" \
     "$RUNTIME_DIR" \
-    "$SCHEDULE_STATE_FILE" \
     "$TARGET_STATE_FILE" \
     "$POI_STATE_FILE" \
     "$REQUEST_STATE_FILE" \
@@ -299,7 +296,6 @@ from pathlib import Path
 (
     destination_raw,
     runtime_raw,
-    schedule_raw,
     target_raw,
     poi_raw,
     request_raw,
@@ -324,7 +320,6 @@ def copy_regular(source: Path, target: Path) -> None:
 
 
 for name, raw in (
-    ("schedule.json", schedule_raw),
     ("targets.json", target_raw),
     ("poi.json", poi_raw),
     ("requests.json", request_raw),
@@ -452,7 +447,6 @@ finish() {
   fi
   if (( status == 0 && ORCHESTRATOR_VERIFIED == 1 )); then
     if rm -f -- \
-      "$SCHEDULE_STATE_FILE" \
       "$TARGET_STATE_FILE" \
       "$POI_STATE_FILE" \
       "$REQUEST_STATE_FILE"; then
@@ -512,8 +506,7 @@ verify_clean_state_audit() {
     die "C7 state audit rejected unsafe, unexpected, active, or recoverable residue"
 }
 
-[[ "$SAFE_SCHEDULE" != "__no_approved_schedule__" && \
-   "$SAFE_UPDATE_OPERATION" != "__no_approved_operation__" ]] ||
+[[ "$SAFE_UPDATE_OPERATION" != "__no_approved_operation__" ]] ||
   die "C7 writes blocked: no approved zero-upstream target"
 require_command python3
 require_command docker
@@ -529,7 +522,6 @@ validate_environment() {
   require_env NEXT_PUBLIC_KOR_TRAVEL_MAP_API
   require_env E2E_DAGSTER_URL
   require_env E2E_ADMIN_PASSWORD
-  require_env E2E_C7_SCHEDULE
   require_env E2E_C7_EXPECTED_GIT_COMMIT
   require_env E2E_C7_PLAYWRIGHT_IMAGE
   validate_sha256_env E2E_C7_EXPECTED_UI_ORIGIN_SHA256
@@ -553,11 +545,8 @@ validate_environment() {
   require_enabled E2E_LIVE_ALLOW_PROD
   require_enabled E2E_ADMIN_WRITE
   require_enabled E2E_C7_READ_AUTH_WRITE
-  require_enabled E2E_DAGSTER_WRITE
   require_enabled E2E_C7_UPDATE_REQUEST_WRITE
 
-  [[ "$E2E_C7_SCHEDULE" == "$SAFE_SCHEDULE" ]] ||
-    die "E2E_C7_SCHEDULE is not the allowlisted zero-upstream schedule"
   [[ "$E2E_C7_UPDATE_REQUEST_OPERATION" == "$SAFE_UPDATE_OPERATION" ]] ||
     die "E2E_C7_UPDATE_REQUEST_OPERATION is not the allowlisted zero-upstream operation"
 }
@@ -806,10 +795,10 @@ docker_run_playwright() {
   for name in \
     E2E_BASE_URL NEXT_PUBLIC_KOR_TRAVEL_MAP_API E2E_DAGSTER_URL \
     E2E_ADMIN_PASSWORD E2E_ADMIN_WRITE E2E_C7_READ_AUTH_WRITE \
-    E2E_DAGSTER_WRITE E2E_LIVE_ALLOW_PROD \
-    E2E_C7_SCHEDULE E2E_C7_EXPECTED_UI_ORIGIN_SHA256 \
+    E2E_LIVE_ALLOW_PROD \
+    E2E_C7_EXPECTED_UI_ORIGIN_SHA256 \
     E2E_C7_EXPECTED_API_WS_ORIGIN_SHA256 E2E_C7_EXPECTED_DAGSTER_ORIGIN_SHA256 \
-    E2E_C7_SCHEDULE_STATE_FILE E2E_C7_TARGET_STATE_FILE E2E_C7_POI_STATE_FILE \
+    E2E_C7_TARGET_STATE_FILE E2E_C7_POI_STATE_FILE \
     E2E_C7_UPDATE_REQUEST_WRITE E2E_C7_UPDATE_REQUEST_OPERATION \
     E2E_C7_REQUEST_STATE_FILE E2E_LIVE_WORKERS E2E_POI_CACHE_WRITE \
     E2E_STORAGE_STATE PLAYWRIGHT_ARTIFACT_ROOT; do
@@ -1023,14 +1012,9 @@ ACTIVE_CONTAINER_REF_FILE="$STATE_ROOT/container-$$.json"
 ACTIVE_CREATE_OUTCOME_FILE="$STATE_ROOT/container-$$.outcome.json"
 ACTIVE_CONTAINER_NAME="kor-travel-map-c7-e2e-$$"
 
-SCHEDULE_STATE_FILE="$RUNTIME_DIR/journals/schedule.json"
 TARGET_STATE_FILE="$RUNTIME_DIR/journals/targets.json"
 POI_STATE_FILE="$RUNTIME_DIR/journals/poi.json"
 REQUEST_STATE_FILE="$RUNTIME_DIR/journals/requests.json"
-printf -v schedule_state_payload \
-  '{"dagsterGraphqlEndpointSha256":"%s","phase":"schedule_snapshot_pending","version":2}' \
-  "$actual_dagster_origin_sha256"
-atomic_replace_state "$SCHEDULE_STATE_FILE" "$schedule_state_payload"
 # target/POI journal은 첫 durable write 전 placeholder로 시작한다(helper가 이 정확한 꼴만
 # "이전 기록 없음"으로 받는다). 최종 검증은 `phase == "restored"`와 완결된 본문을
 # 요구하므로 실행 생략을 성공으로 오인하지 않는다.
@@ -1051,12 +1035,9 @@ atomic_replace_state "$BLOCKED_FILE" "$blocked_running_payload"
 
 export E2E_LIVE_ALLOW_PROD
 export E2E_ADMIN_WRITE E2E_C7_READ_AUTH_WRITE
-export E2E_DAGSTER_WRITE
-export E2E_C7_SCHEDULE
 export E2E_C7_EXPECTED_UI_ORIGIN_SHA256
 export E2E_C7_EXPECTED_API_WS_ORIGIN_SHA256
 export E2E_C7_EXPECTED_DAGSTER_ORIGIN_SHA256
-export E2E_C7_SCHEDULE_STATE_FILE="$SCHEDULE_STATE_FILE"
 export E2E_C7_TARGET_STATE_FILE="$TARGET_STATE_FILE"
 export E2E_C7_POI_STATE_FILE="$POI_STATE_FILE"
 export E2E_C7_UPDATE_REQUEST_WRITE E2E_C7_UPDATE_REQUEST_OPERATION
@@ -1064,11 +1045,10 @@ export E2E_C7_REQUEST_STATE_FILE="$REQUEST_STATE_FILE"
 export E2E_LIVE_WORKERS=1
 export E2E_POI_CACHE_WRITE=1
 
-# C7 blocking gate = 3-spec + `@c7-causal` POI case(아래).
+# C7 blocking gate = 2-spec + `@c7-causal` POI case(아래).
 # - ops-c7-read-auth: datasets/pipeline read 요약, invalid exact scope fail-closed, ops live
 #   ticket 거절·만료 복구·자연 rotation·로그아웃, 외부 dataset_projection mutation
 #   (`targets.json` journal로 소유·복원하는 POI target 하나)의 무-navigation 갱신.
-# - ops-c7-schedule-write: SAFE_SCHEDULE의 실제 UI stop/cron/start/stop과 최초 상태 exact 복원.
 # - ops-c7-update-request-write: SAFE_UPDATE_OPERATION(승인 대상 `dataset_wide`) exact-scope
 #   request 하나 → Map queue sensor가 집은 `feature_update_request_worker` run(sensor/location/
 #   request tag 대조) → API `done` + Dagster `SUCCESS`(`requests.json` journal). 실제 prod 쓰기,
@@ -1077,11 +1057,9 @@ export E2E_POI_CACHE_WRITE=1
 # Map은 weather를 더 적재하지 않고 KMA catalog operation은 거절된다(ADR-104/105). 그와 함께
 # sensor stop/start barrier(`sensor.json`)·KMA journal·grid cap 대조는 되살리지 않는다. 기준 5만
 # 위 update-request spec이 읽기 전용 Dagster client(+ 선택 Basic Auth bind)로 되살렸다.
-# schedule-write는 T-ADM-C7-SCHEDCHURN에서 재편입됐다(근인: cron 저장 응답 유실 시 열린
-# dialog가 페이지를 inert로 만들던 것, fix=schedule-panel.tsx). 상세: docs/journal.md.
+# schedule-write는 2026-12에 퇴역했다 — 주기는 `/ops/collections`에서만 바꾸고 `reset`은 없앴다.
 readonly SPECS=(
   "e2e/live/ops-c7-read-auth.live.spec.ts"
-  "e2e/live/ops-c7-schedule-write.live.spec.ts"
   "e2e/live/ops-c7-update-request-write.live.spec.ts"
 )
 for spec in "${SPECS[@]}"; do
@@ -1109,13 +1087,12 @@ docker_run_playwright npm run e2e:live -- \
 state_is_exact_restored() {
   local kind="$1"
   local state_file="$2"
-  python3 - "$kind" "$state_file" "$E2E_C7_EXPECTED_DAGSTER_ORIGIN_SHA256" \
-    "$SAFE_UPDATE_OPERATION" <<'PY'
+  python3 - "$kind" "$state_file" "$SAFE_UPDATE_OPERATION" <<'PY'
 import json
 import re
 import sys
 
-kind, state_path, expected_hash, safe_update_operation = sys.argv[1:]
+kind, state_path, safe_update_operation = sys.argv[1:]
 
 
 def exact_dict(value, keys):
@@ -1155,52 +1132,6 @@ def deleted_target(item):
     )
 
 
-def schedule_snapshot(value):
-    keys = {
-        "canReset",
-        "defaultCronSchedule",
-        "defaultStatus",
-        "effectiveCronSchedule",
-        "name",
-        "overrideCronSchedule",
-        "overrideEffective",
-        "overrideSaved",
-        "repositoryLocationName",
-        "repositoryName",
-        "selectorId",
-        "stateId",
-        "status",
-    }
-    if not exact_dict(value, keys):
-        return False
-    return (
-        type(value["canReset"]) is bool
-        and type(value["overrideSaved"]) is bool
-        and value["defaultStatus"] in {"RUNNING", "STOPPED"}
-        and value["status"] in {"RUNNING", "STOPPED"}
-        and (
-            value["overrideCronSchedule"] is None
-            or isinstance(value["overrideCronSchedule"], str)
-        )
-        and (
-            value["overrideEffective"] is None
-            or type(value["overrideEffective"]) is bool
-        )
-        and all(
-            nonempty_string(value[field])
-            for field in (
-                "defaultCronSchedule",
-                "effectiveCronSchedule",
-                "name",
-                "repositoryLocationName",
-                "repositoryName",
-                "selectorId",
-                "stateId",
-            )
-        )
-    )
-
-
 try:
     with open(state_path, encoding="utf-8") as stream:
         state = json.load(stream)
@@ -1210,21 +1141,7 @@ if not isinstance(state, dict):
     raise SystemExit(15)
 if state.get("phase") != "restored":
     raise SystemExit(3)
-if kind == "schedule":
-    if state.get("version") != 4 or state.get("mutationIntent") is not None:
-        raise SystemExit(17)
-    snapshots = [state.get("initial"), state.get("current"), state.get("ownedExpected")]
-    if not all(schedule_snapshot(item) for item in snapshots):
-        raise SystemExit(18)
-    if not (
-        snapshots[0] == snapshots[1] == snapshots[2]
-    ):
-        raise SystemExit(5)
-    if state.get("dagsterGraphqlEndpointSha256") != expected_hash:
-        raise SystemExit(6)
-    if state.get("expectedDagsterGraphqlEndpointSha256") != expected_hash:
-        raise SystemExit(7)
-elif kind == "targets":
+if kind == "targets":
     # `_ops-c7-admin-api.ts`의 target 소유 journal 최종본(v1). orchestrator placeholder
     # (`{"phase":"orchestrator_pending","version":1}`)는 위 phase 검사에서 이미 거절된다.
     if not exact_dict(
@@ -1408,7 +1325,6 @@ PY
 
 remote_state_is_exact_restored() {
   docker_run_playwright node - \
-    "$SCHEDULE_STATE_FILE" \
     "$TARGET_STATE_FILE" \
     "$POI_STATE_FILE" \
     "$REQUEST_STATE_FILE" \
@@ -1419,14 +1335,12 @@ const { readFile } = require("node:fs/promises");
 const { chromium, devices } = require("@playwright/test");
 
 const [
-  scheduleStatePath,
   targetStatePath,
   poiStatePath,
   requestStatePath,
   storageStatePath,
 ] =
   process.argv.slice(2);
-const SAFE_SCHEDULE = "__no_approved_schedule__";
 const SCHEDULES_PATH = "/v1/ops/pipeline/schedules";
 
 function sha256(value) {
@@ -1451,53 +1365,11 @@ function canonicalDagsterGraphql(raw) {
   return url;
 }
 
-function requiredString(value) {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new Error("required string missing");
-  }
-  return value;
-}
-
-function stableStatus(value) {
-  if (value !== "RUNNING" && value !== "STOPPED") {
-    throw new Error("unstable status");
-  }
-  return value;
-}
-
-function scheduleSnapshot(schedule) {
-  const overrideCronSchedule = schedule.override_cron_schedule ?? null;
-  const overrideEffective = schedule.override_effective;
-  if (
-    overrideCronSchedule === null
-      ? overrideEffective !== null || schedule.override_saved !== false
-      : typeof overrideEffective !== "boolean" || schedule.override_saved !== true
-  ) {
-    throw new Error("schedule override contract mismatch");
-  }
-  return {
-    canReset: schedule.can_reset,
-    defaultCronSchedule: requiredString(schedule.default_cron_schedule),
-    defaultStatus: stableStatus(schedule.default_status),
-    effectiveCronSchedule: requiredString(schedule.effective_cron_schedule),
-    name: requiredString(schedule.name),
-    overrideCronSchedule,
-    overrideEffective,
-    overrideSaved: schedule.override_saved,
-    repositoryLocationName: requiredString(schedule.repository_location_name),
-    repositoryName: requiredString(schedule.repository_name),
-    selectorId: requiredString(schedule.selector_id),
-    stateId: requiredString(schedule.state_id),
-    status: stableStatus(schedule.status),
-  };
-}
-
 async function readJson(file) {
   return JSON.parse(await readFile(file, "utf8"));
 }
 
-async function verifyScheduleAndTargets(
-  scheduleState,
+async function verifyTargets(
   targetState,
   poiState,
   requestState,
@@ -1545,11 +1417,6 @@ async function verifyScheduleAndTargets(
     }
     const graphqlUrl = canonicalDagsterGraphql(result.body.data.graphql_url);
     assert.equal(sha256(graphqlUrl.href), expectedHash);
-    const matches = (result.body.data.schedules ?? []).filter(
-      (schedule) => schedule.name === SAFE_SCHEDULE,
-    );
-    assert.equal(matches.length, 1);
-    assert.deepEqual(scheduleSnapshot(matches[0]), scheduleState.initial);
     const targetProbe = await page.evaluate(
       async ({ externalSystems, refs }) => {
         const exactKeys = (value, keys) =>
@@ -1774,14 +1641,12 @@ async function main() {
   }
   const graphqlUrl = canonicalDagsterGraphql(process.env.E2E_DAGSTER_URL);
   assert.equal(sha256(graphqlUrl.href), expectedHash);
-  const [scheduleState, targetState, poiState, requestState] = await Promise.all([
-    readJson(scheduleStatePath),
+  const [targetState, poiState, requestState] = await Promise.all([
     readJson(targetStatePath),
     readJson(poiStatePath),
     readJson(requestStatePath),
   ]);
-  await verifyScheduleAndTargets(
-    scheduleState,
+  await verifyTargets(
     targetState,
     poiState,
     requestState,
@@ -1801,8 +1666,6 @@ NODE
 
 # 각 helper가 최초 상태와 최종 상태의 exact equality를 확인해 `restored`를
 # 원자 기록한 경우에만 상태 파일과 BLOCKED sentinel을 제거한다.
-state_is_exact_restored schedule "$SCHEDULE_STATE_FILE" ||
-  die "schedule exact restoration evidence is missing"
 state_is_exact_restored targets "$TARGET_STATE_FILE" ||
   die "C7 target exact restoration evidence is missing"
 state_is_exact_restored poi "$POI_STATE_FILE" ||

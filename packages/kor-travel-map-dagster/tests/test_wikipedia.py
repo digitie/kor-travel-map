@@ -859,6 +859,6 @@ def test_job_and_monthly_schedule_are_registered_stopped() -> None:
     assert defs.get_job_def(PLACE_WIKIPEDIA_JOB_NAME).name == PLACE_WIKIPEDIA_JOB_NAME
     schedule = defs.resolve_schedule_def(PLACE_WIKIPEDIA_SCHEDULE_NAME)
     assert schedule.job_name == PLACE_WIKIPEDIA_JOB_NAME
-    assert schedule.cron_schedule == "10 3 6 * *"
+    assert schedule.cron_schedule == "10 3 20 * *"
     assert schedule.execution_timezone == "Asia/Seoul"
     assert schedule.default_status == DefaultScheduleStatus.STOPPED

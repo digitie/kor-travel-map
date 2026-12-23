@@ -28,7 +28,7 @@ function toDagsterSnapshot(data: Summary["data"]): DagsterSnapshot {
       jobs: repository.jobs.map(job => job.name),
       assets: repository.asset_groups.flatMap(group => group.assets), assetCount: repository.asset_count,
       schedules: repository.schedules.map(schedule => ({
-        name: schedule.name, status: schedule.status ?? null, cron: schedule.effective_cron_schedule,
+        name: schedule.name, status: schedule.status ?? null, cron: schedule.cron_schedule ?? null,
         jobName: schedule.pipeline_name ?? null, timezone: schedule.execution_timezone,
         lastTick: lastTickOrWindowNotice(schedule.recent_ticks, schedule.status, SCHEDULE_TICK_WINDOW_LABEL),
       })),

@@ -5,10 +5,8 @@
 :mod:`kortravelmap.api.routers.ops_read`), 이 모듈은 조회 몸체만 갖는다. 명령 판정은
 실행기와 공유한다(:mod:`kortravelmap.api.ops_actions`).
 
-스케줄 행은 운영 cron override(parity G5 — ``default_cron``·``override_cron``·
-``override_effective``·``note``)와 ``schedule.set_cron``·``schedule.clear_cron``
-동작을 싣는다. override 저장소(Map DB)를 못 읽으면 override 칸을 비우고(판정 불가)
-``meta.sources``에 ``map_db`` 불통을 남긴다.
+스케줄 행은 지금 도는 주기와 코드의 기본 주기를 보인다. 주기를 바꾸고 저장한 값을 보는 곳은
+수집 화면(:mod:`kortravelmap.api.ops_collections`)이다.
 """
 
 from __future__ import annotations
@@ -27,7 +25,8 @@ from kortravelcommon.dagster_run_scope import matches_run
 from kortravelcommon.ops import models as ops
 from kortravelcommon.ops.read_router import OpsReadError, OpsReadQuery, OpsReadResult
 from kortravelcommon.ops.redaction import redact_text
-from kortravelmap.core.feature_operation import EXECUTION_SCOPES_TAG
+from kortravelmap.core.dagster_collections import DEFAULT_SCHEDULE_CRONS
+from kortravelmap.core.feature_operation import EXECUTION_SCOPES_TAG, schedule_policy_disabled
 from kortravelmap.infra.provider_refresh_policy_repo import list_operation_refresh_states
 
 from kortravelmap.api import dagster_graphql, dagster_schedule_service, ops_actions
@@ -294,7 +293,6 @@ def _schedule(
     principal: ops_actions.ActionPrincipal,
     kind: Literal["schedule", "sensor"],
     row: dict[str, Any],
-    overrides: dict[str, str] | None,
     refresh_states: dict[str, dict[str, bool]],
 ) -> ops.OpsScheduleItem:
     state = row[f"{kind}State"]
@@ -311,34 +309,24 @@ def _schedule(
     override_effective: bool | None = None
     note: str | None = None
     if kind == "schedule":
-        default_cron = dagster_graphql.default_cron_for_schedule(row["name"], cron)
-        note = dagster_graphql.schedule_note(row["name"], default_cron)
-        if overrides is not None:
-            override_cron = overrides.get(row["name"])
-            override_effective = None if override_cron is None else override_cron == cron
+        default_cron = DEFAULT_SCHEDULE_CRONS.get(row["name"])
+        # 저장하고 아직 반영하지 않은 주기는 수집 화면이 보인다. 여기서는 도는 주기만 본다.
+        if default_cron is not None and cron != default_cron:
+            override_cron, override_effective = cron, True
         job = row.get("pipelineName")
-        policy_disabled = dagster_schedule_service.schedule_policy_disabled(
+        policy_disabled = schedule_policy_disabled(
             refresh_states,
             job_name=job,
             execution_scopes_tag=dagster_graphql.definition_tag(row, EXECUTION_SCOPES_TAG),
         )
         if policy_disabled:
             # 공용 화면은 막힌 이유를 코드로만 보인다. 행의 안내로 뜻을 함께 보인다.
-            policy_note = dagster_schedule_service.POLICY_DISABLED_MESSAGE
-            note = f"{policy_note} {note}" if note else policy_note
+            note = dagster_schedule_service.POLICY_DISABLED_MESSAGE
         allowed = ops_actions.schedule_allowed_actions(
             status=status,
-            default_status=default,
             principal=principal,
-            override_cron=override_cron,
-            current_cron=cron,
             policy_disabled=policy_disabled,
         )
-        if overrides is None:
-            # override 저장소를 못 읽었다 — 저장·해제 판정을 하지 않는다.
-            for item in allowed:
-                if item.action in ("schedule.set_cron", "schedule.clear_cron"):
-                    item.disabled_reason = "OVERRIDE_STORE_UNAVAILABLE"
         if not job:
             allowed = [item for item in allowed if item.action != "job.launch"]
     else:
@@ -390,23 +378,6 @@ def _schedule(
     )
 
 
-async def _schedule_overrides(request: Request) -> dict[str, str] | None:
-    """운영 cron override(Map DB). 못 읽으면 None — 화면은 override 판정 불가로 그린다."""
-    loader = getattr(request.app.state, "ops_schedule_overrides_loader", None)
-    try:
-        if loader is not None:
-            result: dict[str, str] = await loader()
-            return result
-        from sqlalchemy.ext.asyncio import AsyncSession
-
-        from kortravelmap.api.db import get_engine
-
-        async with AsyncSession(await get_engine()) as session:
-            return await dagster_schedule_service.schedule_overrides(session)
-    except Exception:  # noqa: BLE001 — 저장소 불통은 판정 불가로만 드러낸다
-        return None
-
-
 async def _refresh_states(request: Request) -> dict[str, dict[str, bool]]:
     """갱신 정책. 못 읽으면 빈 값이다. 막는 판정은 명령을 실행할 때 다시 한다."""
     loader = getattr(request.app.state, "ops_refresh_states_loader", None)
@@ -429,7 +400,6 @@ async def read_schedules(query: OpsReadQuery) -> OpsReadResult:
     principal_view: MapReadPrincipal = query.principal
     request, context = principal_view.request, principal_view.context
     urls, data, meta = await _read(request)
-    overrides = await _schedule_overrides(request)
     refresh_states = await _refresh_states(request)
     repo = dagster_graphql.as_dict(data.get("repositoryOrError"))
     if (
@@ -442,11 +412,11 @@ async def read_schedules(query: OpsReadQuery) -> OpsReadResult:
     principal = action_principal(request, context)
     try:
         items = [
-            _schedule(urls, principal, "schedule", row, overrides, refresh_states)
+            _schedule(urls, principal, "schedule", row, refresh_states)
             for row in repo["schedules"]
         ]
         items.extend(
-            _schedule(urls, principal, "sensor", row, overrides, refresh_states)
+            _schedule(urls, principal, "sensor", row, refresh_states)
             for row in repo["sensors"]
         )
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError) as exc:
@@ -456,16 +426,6 @@ async def read_schedules(query: OpsReadQuery) -> OpsReadResult:
     for item in items:
         if counts[item.kind, item.name] != 1:
             item.allowed_actions.clear()
-    now = meta.generated_at or datetime.now(UTC)
-    sources = [
-        *(meta.sources or []),
-        ops.OpsSourceStatus(
-            name="map_db",
-            status="ok" if overrides is not None else "unavailable",
-            checked_at=now,
-            reason=None if overrides is not None else "OVERRIDE_STORE_UNAVAILABLE",
-        ),
-    ]
     return OpsReadResult(
-        data=ops.OpsScheduleList(items=items), sources=sources, generated_at=meta.generated_at
+        data=ops.OpsScheduleList(items=items), sources=meta.sources, generated_at=meta.generated_at
     )

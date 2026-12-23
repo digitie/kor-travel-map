@@ -6,7 +6,7 @@ route(LINESTRING/MULTILINESTRING)·area(POLYGON/MULTIPOLYGON) feature는 Point
 
 본 모듈은 **순수 함수** (ADR-002 core 계층 — DB/HTTP 의존 없음). shapely로 WKT를
 파싱·검증하고, centroid를 ``Coordinate``로 돌려준다. provider 변환 함수
-(``providers/knps`` 등)가 geometry feature를 만들 때 사용.
+(``providers/krheritage`` 등)가 geometry feature를 만들 때 사용.
 
 ADR 참조
 --------
@@ -38,7 +38,6 @@ __all__ = [
     "geometry_centroid",
     "normalize_geometry",
     "repair_area_geometry",
-    "area_anchor_points",
     "geometry_area_square_meters",
 ]
 
@@ -139,53 +138,6 @@ def repair_area_geometry(geom: BaseGeometry) -> BaseGeometry:
         return polygons[0]
     # pop 순서로 뒤집힌 조각 순서를 원래 순서로 되돌린다(결정적 WKT).
     return MultiPolygon(list(reversed(polygons)))
-
-
-def area_anchor_points(
-    geom: BaseGeometry, *, max_parts: int = 3, ring_samples: int = 6
-) -> tuple[Coordinate, ...]:
-    """면의 역지오코딩 후보점 — centroid가 바다인 해상·연안 면을 육지 주소에 묶는다.
-
-    순서가 계약이다(호출자는 첫 성공을 쓴다):
-
-    1. centroid(:func:`geometry_centroid`와 같은 값 — 기존 feature의 대표점을 바꾸지 않는다),
-    2. 면 전체의 ``representative_point``(면 안이 보장된 점),
-    3. 넓은 part 순으로 ``max_parts``개 part의 ``representative_point``,
-    4. 같은 part들의 바깥 ring 꼭짓점을 고르게 ``ring_samples``개씩.
-
-    2026-11-27 prod geo 실측: 해상 국립공원(다도해해상·태안해안)은 1~3이 전부 바다라 빈 답이고,
-    바깥 ring 꼭짓점(해안선)에서 처음 법정동이 나온다. 한국 경계 밖 점과 중복 점은 뺀다.
-    """
-    if max_parts < 1 or ring_samples < 1:
-        raise ValueError("max_parts와 ring_samples는 1 이상이어야 한다")
-    parts = sorted(
-        (part for part in getattr(geom, "geoms", (geom,)) if isinstance(part, Polygon)),
-        key=lambda part: -part.area,
-    )[:max_parts]
-    raw: list[tuple[float, float]] = [
-        (geom.centroid.x, geom.centroid.y),
-        (geom.representative_point().x, geom.representative_point().y),
-    ]
-    raw.extend((part.representative_point().x, part.representative_point().y) for part in parts)
-    for part in parts:
-        ring = list(part.exterior.coords)[:-1]
-        if not ring:
-            continue
-        step = max(1, len(ring) // ring_samples)
-        raw.extend((x, y) for x, y, *_ in ring[::step][:ring_samples])
-    seen: set[tuple[float, float]] = set()
-    anchors: list[Coordinate] = []
-    for lon, lat in raw:
-        key = (round(lon, 7), round(lat, 7))
-        if key in seen:
-            continue
-        seen.add(key)
-        if not (_KOREA_LON_MIN <= lon <= _KOREA_LON_MAX) or not (
-            _KOREA_LAT_MIN <= lat <= _KOREA_LAT_MAX
-        ):
-            continue
-        anchors.append(Coordinate(lon=Decimal(str(lon)), lat=Decimal(str(lat))))
-    return tuple(anchors)
 
 
 def normalize_geometry(

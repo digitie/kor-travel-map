@@ -473,16 +473,6 @@ def test_source_priority_ranks_sources_added_in_1468() -> None:
             ("python-krheritage-api", "krheritage_heritage_features"),
             ("python-knps-api", "knps_cultural_resources"),
         ),
-        # 같은 이름의 휴양림·수목원은 휴양림(같은 산림청 provider 안).
-        (
-            ("python-krforest-api", "krforest_recreation_forests"),
-            ("python-krforest-api", "krforest_arboretums"),
-        ),
-        # 국립공원 안 탐방로는 KNPS가 원장.
-        (
-            ("python-knps-api", "knps_trails"),
-            ("python-krforest-api", "krforest_mountain_trails"),
-        ),
         # 캠핑장·음식점: MOIS가 MCST 테마 목록보다 위. 박물관: 표준데이터가 MCST보다 위.
         (("python-mois-api", "mois_license_features_bulk"), ("python-mcst-api", "x")),
         (("data.go.kr-standard", "datagokr_museums"), ("python-mcst-api", "x")),
@@ -495,8 +485,6 @@ def test_source_priority_ranks_sources_added_in_1468() -> None:
             ("data.go.kr-standard", "datagokr_rural_experience_villages"),
             ("python-datagokr-api", "datagokr_visiting_breweries"),
         ),
-        # KNPS 야영장 ↔ MCST 캠핑장 목록.
-        (("python-knps-api", "knps_campgrounds"), ("python-mcst-api", "x")),
     ],
 )
 def test_select_master_dataset_rules_for_1468_pairs(
@@ -513,7 +501,7 @@ def test_select_master_dataset_rules_for_1468_pairs(
 
 @pytest.mark.unit
 def test_dataset_priority_falls_back_to_provider() -> None:
-    assert source_priority("python-knps-api", "knps_trails") == source_priority("python-knps-api")
+    assert source_priority("python-knps-api", "other_dataset") == source_priority("python-knps-api")
     assert source_priority("python-knps-api", None) == source_priority("python-knps-api")
     assert source_priority("python-knps-api", "knps_cultural_resources") < source_priority(
         "python-krheritage-api", "krheritage_heritage_features"
@@ -553,20 +541,5 @@ def test_master_source_prefers_highest_priority_primary_link() -> None:
     assert _best_source([], [], []) == (None, None)
     # 동률은 SQL이 준 순서의 앞쪽.
     assert _best_source(
-        ["python-knps-api", "python-krheritage-api"], ["knps_trails", "h"], [True, True]
-    ) == ("python-knps-api", "knps_trails")
-
-@pytest.mark.unit
-def test_select_master_recreation_forest_beats_mois_lodging() -> None:
-    # 소유자 결정(2026-11-10): 휴양림 ↔ MOIS 숙박 쌍은 휴양림이 master다. MOIS가 더 최근이어도.
-    forest = MasterCandidate("f_z", has_coord=True, updated_at=_T0,
-                             provider="python-krforest-api",
-                             dataset_key="krforest_recreation_forests")
-    mois = MasterCandidate("f_a", has_coord=True, updated_at=_T1, provider="python-mois-api",
-                           dataset_key="mois_license_features_bulk")
-    assert select_master(forest, mois) == ("f_z", "f_a")
-    assert select_master(mois, forest) == ("f_z", "f_a")
-    # 같은 이름의 수목원 쌍도 여전히 휴양림이 master다.
-    arboretum = MasterCandidate("f_b", has_coord=True, updated_at=_T1,
-                                provider="python-krforest-api", dataset_key="krforest_arboretums")
-    assert select_master(arboretum, forest) == ("f_z", "f_b")
+        ["python-knps-api", "python-krheritage-api"], ["other_dataset", "h"], [True, True]
+    ) == ("python-knps-api", "other_dataset")

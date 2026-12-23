@@ -277,7 +277,9 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "dagster_schedule_active_claims": _ORDINARY_OPS,
     "dagster_schedule_audit_events": _ORDINARY_OPS,
     "dagster_schedule_claim_resolutions": _ORDINARY_OPS,
-    "dagster_schedule_overrides": _ORDINARY_OPS,
+    "dagster_schedule_settings": ("SELECT", "INSERT", "UPDATE"),
+    "collection_run_load": ("SELECT", "INSERT", "UPDATE", "DELETE"),
+    "collection_run_load_watch": ("SELECT", "INSERT", "UPDATE"),
     "data_integrity_violations": _ORDINARY_OPS,
     "dedup_review_queue": _ORDINARY_OPS,
     "domain_command_results": _ORDINARY_OPS,
@@ -326,6 +328,9 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "poi_cache_targets": _ORDINARY_OPS,
     "provider_refresh_policies": _ORDINARY_OPS,
     "public_api_keys": _ORDINARY_OPS,
+    # 489: 공개 키의 호출 수. API가 모아서 쓰고 정리 작업이 오래된 사용량을 지운다.
+    "public_api_keys_counters": _ORDINARY_OPS,
+    "public_api_keys_usage": _ORDINARY_OPS,
     "tvn36_legacy_freeze_preflight_manifest": _ORDINARY_OPS,
     # ── 아래는 좁힌 결정(심사 완료) ──
     # T-VN-40C service export is the only runtime reader.  The immutable

@@ -9,7 +9,7 @@ import {
   usePurgeManagedFileMutation,
   useRescanManagedFilesMutation,
 } from "./adminFiles";
-import { useRevokePublicApiKeyMutation } from "./adminSettings";
+import { revokePublicApiKey } from "./adminSettings";
 import {
   useCreateBackupMutation,
   type BackupRunRequest,
@@ -287,8 +287,9 @@ describe("admin domain idempotency consumers", () => {
       },
       {
         name: "public API key revoke",
-        run: () =>
-          runMutation(context, useRevokePublicApiKeyMutation, "public-key-1"),
+        run: async () => {
+          await revokePublicApiKey("public-key-1");
+        },
       },
     ];
 

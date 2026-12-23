@@ -205,8 +205,6 @@ storage, 고아 run 자동 회수(`run_monitoring`)를 함께 설정한다. 재�
    worker가 없는 장기 `STARTED`/`STARTING`도 종료 상태로 정리한다. 현재 실행 중인 정상 run은
    생성 시각과 worker 존재를 확인하기 전 임의로 종료하지 않는다.
 3. daemon을 다시 시작한 뒤 queue와 in-progress 수가 설정 상한 아래인지 확인한다.
-4. 최신성이 중요한 산사태 예보 notice job을 한 번 명시적으로 실행하고, 해제된 발령이 종료됐는지 DB와 UI
-   양쪽에서 확인한다.
 
 운영 host별 명령·접속값과 실제 취소 스크립트는 tracked 문서에 넣지 않고
 `docs/deploy-runbook.local.md`를 따른다.
@@ -289,7 +287,7 @@ PY
 
 ADR-105 배포(2026-10)를 예로 적는다. 교통 일정을 지운 ADR-138도 같은 순서를 정했다.
 
-ADR-105는 `current_weather_summary_refresh_minutely_schedule`을 코드에서 지웠다. Dagster는 schedule이 코드에서 사라져도 **instigator state 행을 지우지 않는다.**
+ADR-105는 `current_weather_summary_refresh_minutely_schedule`을 코드에서 지웠다. Dagster는 schedule이 코드에서 사라져도 **instigator state 행을 바로 지우지 않는다**(1.13.35는 마지막으로 살핀 때부터 12시간 뒤 지운다).
 RUNNING인 채로 pair를 교체하면, 공유 plane metadata DB(`dagster_shared`)의 `instigators`에
 **origin을 로드할 수 없는 RUNNING schedule**이 남는다. 그 schedule은 run을 띄우지 못한다(job이
 없다). 대신 Dagster UI의 unloadable 목록에 계속 보이고, 같은 이름이 나중에 코드로 돌아오면
@@ -710,8 +708,9 @@ docker compose down -v
 `npm run docker:restore`, staging restore, hot-swap, PITR, dump import, volume 교체,
 `alembic downgrade`와 수동 version-table 편집은 현재 배포물의 지원 경로가 아니다. retire된
 HTTP restore URI는 인증 뒤 `410 RESTORE_UNSUPPORTED`, retire된 shell entrypoint는 exit code
-`2`로 끝난다. 예외로 `486 → 485`([mois-authority-identity](mois-authority-identity.md)), `485 → 484`, `484 → 483`
-([provider-credentials](provider-credentials.md))은 내릴 수 있다.
+`2`로 끝난다. 예외로 `489 → 485`([provider-credentials](provider-credentials.md),
+[mois-authority-identity](mois-authority-identity.md)), `485 → 484`, `484 → 483`(provider-credentials)은
+내릴 수 있다.
 기존 `0236 → 300` in-place 전환은 지원하지 않으며, 이전 revision 복구도
 release 경로가 아니다.
 

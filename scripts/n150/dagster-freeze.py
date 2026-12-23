@@ -50,7 +50,9 @@ unfreeze
   ``<FILE>.restored-<UTC>``로 옮긴다. 스냅샷 때 RUNNING이 코드 기본값 덕(저장 행 없음)이었는데
   회전이 그 기본값을 STOPPED로 내렸으면 되살리지 않고 ``reset``한다(코드가 내린 결정을 따른다).
   ``--max-age-hours``(기본 48)보다 오래된 스냅샷은 거부한다.
-  창 안에 놓친 cron tick은 Dagster가 따라잡지 않는다. 회전 직후에는 location이 다시 로드되기 전이라
+  회전이 cron을 바꾼 schedule은 ``start``한 뒤 ``reset``한다 — ``reset``만 하면 마지막 tick과 지금
+  사이에 든 새 시각을 놓친 것으로 보고 곧바로 run을 띄운다. cron이 그대로면 창 안에 놓친 tick 가운데
+  마지막 한 번을 ``reset`` 뒤 바로 돌린다. 회전 직후에는 location이 다시 로드되기 전이라
   webserver가 ``RepositoryNotFoundError``를 낸다 — 그동안 ``--location-wait``초(기본 300)까지
   기다린다. 1·2로 끝나고 스냅샷이 남으면 location이 (일부) 얼어 있다는 ``retry:`` 줄을 적는다.
 
@@ -210,7 +212,9 @@ query KtmFreezeInstigators($s: RepositorySelector!) {
   repositoryOrError(repositorySelector: $s) {
     __typename
     ... on Repository {
-      schedules { id name defaultStatus canReset scheduleState { selectorId status } }
+      schedules {
+        id name defaultStatus canReset cronSchedule scheduleState { selectorId status }
+      }
       sensors {
         id name sensorType defaultStatus canReset sensorState { selectorId status }
       }
@@ -326,6 +330,8 @@ class Instigator:
     default_status: str | None = None
     #: Dagster ``canReset`` — 인스턴스에 저장된 상태가 있다(코드 기본값을 덮고 있다).
     stored: bool = True
+    #: schedule의 cron. 회전이 cron을 바꿨는지 스냅샷과 견준다.
+    cron: str | None = None
 
     @property
     def key(self) -> str:
@@ -385,6 +391,7 @@ def _parse_instigators(repo: dict[str, Any]) -> dict[str, Instigator]:
             selector_id=state["selectorId"],
             default_status=entry.get("defaultStatus"),
             stored=bool(entry.get("canReset", True)),
+            cron=entry.get("cronSchedule"),
         )
         found[item.key] = item
     for entry in repo.get("sensors") or []:
@@ -466,15 +473,25 @@ def stop(gql: Gql, item: Instigator) -> None:
         _ok(result, "stopSensor", "StopSensorMutationResult")
 
 
-def restore(gql: Gql, target: Target, item: Instigator) -> str:
+def _cron_changed(entry: dict[str, Any], item: Instigator) -> bool:
+    """회전이 이 schedule의 cron을 바꿨다. 옛 스냅샷(``cron`` 없음)은 알 수 없어 아니라고 본다."""
+
+    return item.kind == "schedule" and bool(entry.get("cron")) and entry["cron"] != item.cron
+
+
+def restore(gql: Gql, target: Target, item: Instigator, *, cron_changed: bool = False) -> str:
     """스냅샷의 RUNNING을 되살린다. 지금 코드 기본값이 RUNNING이면 reset, 아니면 start(override).
 
     기본값은 회전 뒤 지금 정의의 값(``item``)을 본다 — 스냅샷 뒤 배포가 기본값을 RUNNING으로
     옮겼으면 저장 행을 남기지 않고 코드 기본값으로 수렴해야 한다. start는 저장된 RUNNING 행을
     남긴다.
+
+    cron이 바뀐 schedule은 ``start``한 뒤 ``reset``한다. ``reset``만 하면 Dagster가 마지막 tick부터
+    새 cron을 세어, 그 사이에 든 시각이 있으면 되살리는 즉시 run을 하나 띄운다. ``start``가 시작
+    시각을 지금으로 적고 ``reset``은 그 값을 남긴다.
     """
 
-    if item.default_status == "RUNNING":
+    if item.default_status == "RUNNING" and not cron_changed:
         reset_to_default(gql, target, item)
         return "reset"
     if item.kind == "schedule":
@@ -485,6 +502,9 @@ def restore(gql: Gql, target: Target, item: Instigator) -> str:
         selector = dict(target.repository_selector(), sensorName=item.name)
         result = gql(query=_START_SENSOR, variables={"s": selector})
         _ok(result, "startSensor", "Sensor")
+    if item.default_status == "RUNNING":
+        reset_to_default(gql, target, item)
+        return "start+reset (cron이 바뀜)"
     return "started"
 
 
@@ -540,6 +560,7 @@ def snapshot_document(
             "sensor_type": item.sensor_type,
             "default_status": item.default_status,
             "stored": item.stored,
+            "cron": item.cron,
         }
         for item in sorted(items.values(), key=lambda value: value.key)
     ]
@@ -1001,10 +1022,14 @@ def cmd_unfreeze(
     for item in to_start:
         if dry_run:
             how = "reset" if item.default_status == "RUNNING" else "start (override)"
+            if how == "reset" and _cron_changed(recorded.entries[item.key], item):
+                how = "start+reset (cron이 바뀜)"
             print(f"  would {how} {item.key}")
             continue
         try:
-            how = restore(gql, target, item)
+            how = restore(
+                gql, target, item, cron_changed=_cron_changed(recorded.entries[item.key], item)
+            )
             print(f"  {how} {item.key}")
             if how == "started":
                 overrides.append(item.key)
@@ -1028,8 +1053,9 @@ def cmd_unfreeze(
     for line in _override_lines(after, overrides):
         print(line)
     print(
-        "note: 창 동안(taken_at 이후) 놓친 cron tick은 Dagster가 따라잡지 않는다 — "
-        "월간·주간 schedule의 tick이 창 안에 있었으면 수동 실행을 검토하라."
+        "note: 창 동안(taken_at 이후) 놓친 cron tick은 reset한 schedule만 마지막 한 번을 바로 "
+        "돌린다. start·start+reset한 월간·주간 schedule의 tick이 창 안에 있었으면 수동 실행을 "
+        "검토하라."
     )
     if failed or mismatch or (missing and not accept_missing):
         print(f"UNFREEZE_INCOMPLETE failed={failed} mismatch={mismatch} missing={missing}")

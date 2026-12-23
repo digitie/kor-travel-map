@@ -214,7 +214,7 @@ def _request(
                 feature_update_request_dataset_id="membership-1",
                 provider_dataset_id=1,
                 sync_scope="dataset_wide",
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_knps_points_job",
                 provider="demo",
                 dataset_key="places",
             ),
@@ -254,7 +254,7 @@ def _execution_result(
                 feature_count=1,
                 provider_dataset_id=1,
                 sync_scope="dataset_wide",
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_knps_points_job",
             ),
         ),
     )
@@ -262,7 +262,7 @@ def _execution_result(
         request_id=request.request_id,
         provider_dataset_id=1,
         sync_scope="dataset_wide",
-        operation_key="feature_place_krforest_arboretums_job",
+        operation_key="feature_place_knps_points_job",
         provider="demo",
         dataset_key="places",
         scope_type=request.scope_type,
@@ -285,7 +285,7 @@ def _execution_result(
             ProviderDatasetRefreshResult(
                 provider_dataset_id=1,
                 sync_scope="dataset_wide",
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_knps_points_job",
                 provider="demo",
                 dataset_key="places",
                 loaded_feature_ids=("feature-1",),
@@ -402,7 +402,7 @@ def test_worker_job_executes_configured_request() -> None:
         {
             "provider_dataset_id": 1,
             "sync_scope": "dataset_wide",
-            "operation_key": "feature_place_krforest_arboretums_job",
+            "operation_key": "feature_place_knps_points_job",
         }
     ]
 

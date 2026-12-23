@@ -287,7 +287,7 @@ Compose env snapshot으로 만든다. production은 Docker Manager controlled tr
 ├── python-knps-api/            # 국립공원공단
 ├── python-krheritage-api/      # 국가유산청
 ├── python-mois-api/            # 행정안전부 인허가
-├── python-krforest-api/ python-khoa-api/ …
+├── python-khoa-api/ …
 ├── kor-travel-geo/  python-kraddr-base/   # 주소/지오코딩
 └── maplibre-vworld-react/      # frontend VWorld 지도 모델
 ```

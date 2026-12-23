@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import httpx
 from kortravelcommon.backoff import bridge_backoff
+from kortravelcommon.ops.action_store import ActionStore
 from kortravelcommon.ops.dagster_bridge import DagsterBridge, DagsterUnavailable, Fenced
 from kortravelcommon.ops.events import LedgerConfig, emit_events
 from kortravelcommon.ops.models import to_kst_iso
@@ -46,8 +47,11 @@ from kortravelmap.api.ops_failures import (
 if TYPE_CHECKING:
     from kortravelcommon.ops.dagster_bridge import BridgeRun, BridgeStats
     from kortravelcommon.ops.live import LiveHub
+    from kortravelcommon.ops.resource_reader import ResourceReader
+    from kortravelcommon.schedule_apply import ScheduleApplier
     from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+    from kortravelmap.api.ops_collections import MapCollections
     from kortravelmap.api.ops_dagster import MapDagsterGraphQL
     from kortravelmap.api.settings import ApiSettings
 
@@ -217,10 +221,12 @@ class MapOpsBridge:
         idle_interval_seconds: float = 5.0,
         catalog_interval_seconds: float = 60.0,
         leader_id: str | None = None,
+        applier: ScheduleApplier | None = None,
     ) -> None:
         self.engine = engine
         self.graphql = graphql
         self.dispatcher = dispatcher
+        self.applier = applier
         self.location = graphql.location
         self.catalog_interval = catalog_interval_seconds
         self.active_interval = active_interval_seconds
@@ -302,7 +308,17 @@ class MapOpsBridge:
                 await self.dispatcher.sweep()
             except Exception:  # noqa: BLE001 — sweeper 실패가 다음 주기를 막지 않는다
                 logger.warning("경보 sweeper 실패", exc_info=True)
+            await self._reconcile_schedules()
         return stats
+
+    async def _reconcile_schedules(self) -> None:
+        """수집 화면에서 저장한 주기가 도는 주기와 다르면 다시 반영한다."""
+        if self.applier is None:
+            return
+        try:
+            await self.applier.reconcile()
+        except Exception:  # noqa: BLE001 — 반영 실패가 실행 기록을 멈추지 않는다
+            logger.warning("저장한 수집 주기를 확인하지 못했다", exc_info=True)
 
     def _forget_leader_state(self) -> None:
         """leader가 아니게 되면 상태 비교 기준을 버린다 — 다음 leader 임기에 전체를 다시 낸다."""
@@ -420,6 +436,7 @@ class BridgeRuntime:
     stop: asyncio.Event
     leader_engine: AsyncEngine
     telegram_client: httpx.AsyncClient
+    collections: MapCollections
 
     async def close(self, *, timeout_seconds: float = 10.0) -> None:
         self.stop.set()
@@ -463,11 +480,15 @@ async def start_ops_bridge(
     settings: ApiSettings,
     engine: AsyncEngine,
     graphql: MapDagsterGraphQL,
+    client: httpx.AsyncClient,
     dsn: str,
     hub: LiveHub | None = None,
+    resources: ResourceReader | None = None,
 ) -> BridgeRuntime:
     """브리지를 lifespan task로 띄운다(``KOR_TRAVEL_MAP_API_OPS_BRIDGE_ENABLED``일 때만 부른다)."""
+    from kortravelmap.api.ops_collections import build_map_collections
     from kortravelmap.api.ops_failures import TelegramAlerter
+    from kortravelmap.api.routers.ops_actions import fingerprint_key
 
     telegram_client = httpx.AsyncClient(
         timeout=10.0,
@@ -481,6 +502,16 @@ async def start_ops_bridge(
         chat_id=settings.ops_alert_telegram_chat_id,
     )
     leader = leader_engine_for(dsn)
+    collections = build_map_collections(
+        settings=settings,
+        engine=engine,
+        graphql=graphql,
+        client=client,
+        audit=ActionStore(engine, MAP_LEDGER, fingerprint_key=fingerprint_key(settings)),
+        resources=resources,
+        editable=True,
+        on_failure=alerter.send,
+    )
     bridge = MapOpsBridge(
         engine=engine,
         leader_engine=leader,
@@ -490,6 +521,7 @@ async def start_ops_bridge(
         active_interval_seconds=settings.ops_bridge_active_interval_seconds,
         idle_interval_seconds=settings.ops_bridge_idle_interval_seconds,
         catalog_interval_seconds=settings.ops_bridge_catalog_interval_seconds,
+        applier=collections.applier,
     )
     stop = asyncio.Event()
     task = asyncio.create_task(bridge.run(stop), name="kor-travel-map-ops-bridge")
@@ -498,4 +530,4 @@ async def start_ops_bridge(
         graphql.location,
         "on" if alerter.enabled else "disabled",
     )
-    return BridgeRuntime(bridge, task, stop, leader, telegram_client)
+    return BridgeRuntime(bridge, task, stop, leader, telegram_client, collections)

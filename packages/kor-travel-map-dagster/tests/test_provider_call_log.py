@@ -138,10 +138,8 @@ _KEYED_TARGETS = frozenset({"khoa", "visitkorea"})
 
 _FETCHERS: list[tuple[str, str, Callable[[KorTravelMapSettings], AsyncIterator[Any]]]] = [
     ("datagokr", "datagokr", provider_fetchers.fetch_standard_museums),
-    ("datagokr", "datagokr", provider_fetchers.fetch_krforest_recreation_forests),
     ("khoa", "khoa", provider_fetchers.fetch_khoa_beaches),
-    ("knps", "knps", provider_fetchers.fetch_knps_point_records),
-    ("krforest", "krforest", provider_fetchers.fetch_krforest_arboretums),
+    ("knps", "knps", provider_fetchers.fetch_knps_cultural_resources),
     ("krheritage", "krheritage", provider_fetchers.fetch_krheritage_events),
     ("mcst", "mcst", lambda s: provider_fetchers.fetch_mcst_culture_records(s)),
     ("visitkorea", "visitkorea", provider_fetchers.fetch_visitkorea_festivals),

@@ -289,24 +289,9 @@ if [ -n "$manual_feature_create_digest" ]; then
 fi
 
 # Shell은 raw 미유입과 단순 형태를 먼저 닫고, API settings 정본이 digest와 기존
-# credential/curation/cache-target 분리를 재검증한다. 예외 본문은 secret input을
-# 포함할 수 있어 밖으로 출력하지 않는다. 이 preflight는 alembic보다 반드시 앞선다.
-if ! /usr/local/bin/python -I - <<'PY'
-from __future__ import annotations
-
-import sys
-
-from kortravelmap.api.settings import ApiSettings
-
-try:
-    ApiSettings()
-except (TypeError, ValueError):
-    print("API runtime settings credential preflight failed", file=sys.stderr)
-    raise SystemExit(1)
-PY
-then
-  exit 1
-fi
+# credential/curation/cache-target 분리를 재검증한다. 환경 변수 이름과 사유만 출력하고
+# 값은 내지 않는다. 이 preflight는 alembic보다 반드시 앞선다.
+/usr/local/bin/python -I -m kortravelmap.api.settings_check || exit 1
 unset \
   KOR_TRAVEL_MAP_API_ADMIN_FEATURE_CREATE_TOKEN_SHA256 \
   KOR_TRAVEL_MAP_API_ADMIN_MANUAL_FEATURE_CREATE_ENABLED

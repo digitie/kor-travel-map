@@ -22,10 +22,11 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 from uuid import uuid4
 
 import pytest
@@ -45,6 +46,7 @@ from kortravelmap.dagster.feature_operation_sensors import (
 from kortravelmap.dagster.feature_operation_tracking import (
     _ADMIN_MANUAL_TRIGGER_TAG,
     EXECUTION_SCOPES_TAG,
+    DeclaredExecutionScope,
     FeatureOperationExecutionGuard,
     FeatureOperationGuardUnavailable,
     _guard_from_context_async,
@@ -55,9 +57,9 @@ from kortravelmap.dagster.feature_operation_tracking import (
     run_tracked_feature_asset,
 )
 from kortravelmap.dagster.schedules import (
-    FEATURE_LOAD_JOBS,
     FEATURE_LOAD_SCHEDULE_SPECS,
     FeatureLoadScheduleSpec,
+    _feature_load_job,
     _feature_load_schedule_tags,
 )
 from sqlalchemy import text
@@ -111,7 +113,6 @@ from kortravelmap.infra.pipeline_cancellation_types import (
 from kortravelmap.providers.feature_operation_registry import (
     resolve_feature_operation_handler,
 )
-from kortravelmap.providers.knps import KNPS_PLACE_DATASETS
 from kortravelmap.providers.knps import PROVIDER_NAME as KNPS_PROVIDER_NAME
 
 if TYPE_CHECKING:
@@ -124,7 +125,6 @@ from tests.integration._membership_seed import (
     membership_for_dataset,
     memberships_for_operation,
 )
-from tests.integration._refresh_policy import refresh_policies_enabled
 from tests.integration.conftest import as_dagster_runtime
 
 pytestmark = pytest.mark.integration
@@ -346,8 +346,7 @@ def _tracking_guard(
 
 def _job_definition_tags(spec: FeatureLoadScheduleSpec) -> Mapping[str, str]:
     """공용 팩토리로 만든 실제 job에서 수동 실행이 상속하는 태그를 읽는다."""
-    (job,) = (item for item in FEATURE_LOAD_JOBS if item.name == spec.job_name)
-    return job.tags
+    return _feature_load_job(spec).tags
 
 
 def _schedule_spec(job_name: str) -> FeatureLoadScheduleSpec:
@@ -358,12 +357,51 @@ def _schedule_spec(job_name: str) -> FeatureLoadScheduleSpec:
     raise AssertionError(f"feature-load schedule spec이 없다: {job_name!r}")
 
 
+_KNPS_JOB: Final = "feature_place_knps_points_job"
+#: 487이 등록을 끈 형제 자료. 같은 작업에 결박된 채 남아 있다.
+_KNPS_SIBLING: Final = "knps_visitor_centers"
+_KNPS_DECLARED: Final = "knps_cultural_resources"
+
+
+def _shared_operation_spec() -> FeatureLoadScheduleSpec:
+    """자료 여럿이 나눠 쓰는 작업에서 자료 하나만 싣겠다고 선언하는 일정.
+
+    지금 코드의 일정에는 이런 작업이 없다. 실행 범위를 좁히는 장치는 남아 있으므로 선언만 더해
+    시험한다.
+    """
+    return replace(
+        _schedule_spec(_KNPS_JOB),
+        execution_scopes=(
+            DeclaredExecutionScope(
+                provider=KNPS_PROVIDER_NAME,
+                dataset_key=_KNPS_DECLARED,
+                sync_scope="dataset_wide",
+            ),
+        ),
+    )
+
+
 @pytest.fixture
-async def knps_points_enabled(migrated_engine: AsyncEngine) -> AsyncIterator[None]:
-    """KNPS point 기본 schedule이 싣는 자료의 정책을 켠다(485가 껐다)."""
-    scope = _schedule_spec("feature_place_knps_points_job").execution_scopes[0]
-    async with refresh_policies_enabled(migrated_engine, [scope.dataset_key]):
+async def knps_operation_shared(migrated_engine: AsyncEngine) -> AsyncIterator[None]:
+    """형제 자료의 등록을 잠시 켜 작업 하나에 실행할 수 있는 자료가 둘 있게 한다."""
+    dataset_sql = text(
+        "UPDATE provider_sync.provider_datasets SET is_active = :value WHERE dataset_key = :key"
+    )
+    operation_sql = text(
+        "UPDATE provider_sync.provider_dataset_operations AS operation SET is_enabled = :value "
+        "FROM provider_sync.provider_datasets AS dataset "
+        "WHERE dataset.provider_dataset_id = operation.provider_dataset_id "
+        "AND dataset.dataset_key = :key"
+    )
+    async with migrated_engine.begin() as connection:
+        await connection.execute(dataset_sql, {"value": True, "key": _KNPS_SIBLING})
+        await connection.execute(operation_sql, {"value": True, "key": _KNPS_SIBLING})
+    try:
         yield
+    finally:
+        async with migrated_engine.begin() as connection:
+            await connection.execute(operation_sql, {"value": False, "key": _KNPS_SIBLING})
+            await connection.execute(dataset_sql, {"value": False, "key": _KNPS_SIBLING})
 
 
 def _resource_init_context(
@@ -3015,41 +3053,36 @@ async def test_guard_rejects_run_whose_live_manifest_tag_moved(
     assert not probe.ensure_mutations, "거부해야 할 run이 operation을 전진시켰다"
 
 
-@pytest.mark.usefixtures("knps_points_enabled")
+@pytest.mark.usefixtures("knps_operation_shared")
 async def test_multi_dataset_operation_run_freezes_only_its_declared_dataset(
     migrated_engine: AsyncEngine,
 ) -> None:
-    """dataset 5개를 묶은 operation의 run이 자기 dataset 1개만 frozen한다(KNPS).
+    """dataset 여럿을 묶은 operation의 run이 선언한 dataset 1개만 frozen한다.
 
-    ``feature_place_knps_points_job``은 dataset 5개에 걸쳐 있지만 asset은 run 1회에
-    ``knps_point_dataset_key`` 하나만 적재한다. run이 실행 manifest를 선언하지 않으면
-    guard가 member 5개를 running으로 만들어 놓고 4개가 끝나지 않아, terminal
+    asset이 run 1회에 dataset 하나만 적재하는데 run이 실행 manifest를 선언하지 않으면
+    guard가 나머지 member까지 running으로 만들어 놓는다. 그 member는 끝나지 않아, terminal
     reconcile이 operation을 ``tracking_invariant``로 떨어뜨린다.
 
     그래서 schedule spec이 실행 scope를 선언하고 guard가 그 선언만 frozen한다.
-    이 테스트는 프로덕션 schedule tag를 그대로 써서 그 경로를 밟는다 — 테스트가
-    자기 tag를 지어내면 선언이 사라져도 조용히 통과한다.
     """
     client = AsyncKorTravelMapClient(migrated_engine)
-    spec = _schedule_spec("feature_place_knps_points_job")
+    spec = _shared_operation_spec()
     tags = _feature_load_schedule_tags(spec)
     assert EXECUTION_SCOPES_TAG in tags, "schedule이 실행 manifest를 선언하지 않았다"
 
     async with AsyncSession(migrated_engine) as setup:
-        executable = await memberships_for_operation(
+        executable = await list_feature_operation_memberships(
             setup, operation_key="feature_place_knps_points_job"
         )
         declared = await membership_for_dataset(
             setup,
             provider=KNPS_PROVIDER_NAME,
-            # dataset key는 운영자 설정에서 오므로(``knps_schedule_binding``) 테스트가
-            # 사본을 들지 않고 spec이 선언한 값을 그대로 쓴다.
             dataset_key=spec.execution_scopes[0].dataset_key,
             operation_key="feature_place_knps_points_job",
             sync_scope="dataset_wide",
         )
     # 전제: 이 operation은 정말로 dataset 여러 개를 묶는다.
-    assert len(executable) == 5
+    assert len(executable) == 2
 
     run_id = f"run-c3e-knps-manifest-{uuid4()}"
     guard = await _guard_from_context_async(
@@ -3091,7 +3124,7 @@ async def test_multi_dataset_operation_run_freezes_only_its_declared_dataset(
             text("SELECT status FROM ops.import_jobs WHERE job_id = CAST(:id AS uuid)"),
             {"id": root_id},
         )
-    # 실행하지 않을 dataset 4개는 애초에 running으로 만들어지지 않았다.
+    # 실행하지 않을 dataset은 애초에 running으로 만들어지지 않았다.
     assert len(members) == 1
     assert int(members[0].provider_dataset_id) == declared.provider_dataset_id
     # asset이 끝난 시점에 미완료 member는 0이다 — 고아 running member가 없다.
@@ -3102,14 +3135,14 @@ async def test_multi_dataset_operation_run_freezes_only_its_declared_dataset(
     assert root_status == "running"
 
 
-@pytest.mark.usefixtures("knps_points_enabled")
+@pytest.mark.usefixtures("knps_operation_shared")
 async def test_asset_sync_state_accepts_a_narrowed_manifest_but_not_a_foreign_dataset(
     migrated_engine: AsyncEngine,
 ) -> None:
     """``_exact_sync_membership``의 drift 검사는 부분집합이다 — 그리고 거기까지다.
 
     이 게이트는 sync-state cursor를 쓸 exact member를 고르는 자리다. 검사를
-    "manifest == 실행 가능 집합"으로 두면, dataset 5개를 묶은 KNPS operation의 run은
+    "manifest == 실행 가능 집합"으로 두면, dataset 여럿을 묶은 operation의 run은
     manifest가 1건이므로 **모든 적재가 여기서** ``membership_snapshot_changed``로
     죽는다(``_load`` → ``_record_feature_sync_success`` → 이 함수).
 
@@ -3119,12 +3152,12 @@ async def test_asset_sync_state_accepts_a_narrowed_manifest_but_not_a_foreign_da
     단언만으로는 잡히지 않는다.
     """
     client = AsyncKorTravelMapClient(migrated_engine)
-    spec = _schedule_spec("feature_place_knps_points_job")
+    spec = _shared_operation_spec()
     tags = _feature_load_schedule_tags(spec)
     declared_key = spec.execution_scopes[0].dataset_key
 
     async with AsyncSession(migrated_engine) as setup:
-        executable = await memberships_for_operation(
+        executable = await list_feature_operation_memberships(
             setup, operation_key="feature_place_knps_points_job"
         )
         declared = await membership_for_dataset(
@@ -3134,7 +3167,7 @@ async def test_asset_sync_state_accepts_a_narrowed_manifest_but_not_a_foreign_da
             operation_key="feature_place_knps_points_job",
             sync_scope="dataset_wide",
         )
-    # 전제: manifest(1건)와 실행 가능 집합(5건)이 정말로 다르다.
+    # 전제: manifest(1건)와 실행 가능 집합(2건)이 정말로 다르다.
     assert len(executable) > 1
 
     guard = await _guard_from_context_async(
@@ -3154,9 +3187,7 @@ async def test_asset_sync_state_accepts_a_narrowed_manifest_but_not_a_foreign_da
     )
     assert resolved == declared
 
-    foreign_key = next(
-        key for key in sorted(KNPS_PLACE_DATASETS) if key != declared_key
-    )
+    foreign_key = _KNPS_SIBLING
     with pytest.raises(FeatureOperationGuardUnavailable) as excinfo:
         await _exact_sync_membership(
             context,
@@ -3178,36 +3209,36 @@ async def _operation_disabled_in_catalog(
 
     ``provider_dataset_operations.is_enabled``는 canonical resolver 2종
     (``_OPERATION_MEMBERSHIPS_SQL`` / ``_OPERATION_DATASET_MEMBERSHIP_SQL``)의 술어에
-    직접 들어간다 — 즉 이 한 줄이 카탈로그 drift의 실제 채널이다. 진입 시 전부
-    enabled임을 확인하고 나갈 때 그대로 되돌린다(단정 실패로 빠져나가도 복구된다).
+    직접 들어간다 — 즉 이 한 줄이 카탈로그 drift의 실제 채널이다. 켜져 있던 행만 끄고
+    나갈 때 그 행만 되돌린다(단정 실패로 빠져나가도 복구된다). 487이 끈 행은 건드리지 않는다.
     """
-    disable = text(
-        "UPDATE provider_sync.provider_dataset_operations SET is_enabled = :value "
-        "WHERE operation_key = :operation_key AND operation_kind = 'refresh'"
-    )
     async with AsyncSession(engine) as setup, setup.begin():
-        already_disabled = await setup.scalar(
-            text(
-                "SELECT count(*) FROM provider_sync.provider_dataset_operations "
-                "WHERE operation_key = :operation_key AND operation_kind = 'refresh' "
-                "AND NOT is_enabled"
-            ),
-            {"operation_key": operation_key},
-        )
-        assert already_disabled == 0, (
-            f"시드 전제가 깨졌다: {operation_key!r}에 이미 disabled refresh operation이 있다"
-        )
-        await setup.execute(disable, {"value": False, "operation_key": operation_key})
+        disabled = (
+            await setup.scalars(
+                text(
+                    "UPDATE provider_sync.provider_dataset_operations SET is_enabled = false "
+                    "WHERE operation_key = :operation_key AND operation_kind = 'refresh' "
+                    "AND is_enabled RETURNING provider_dataset_id"
+                ),
+                {"operation_key": operation_key},
+            )
+        ).all()
+        assert disabled, f"시드 전제가 깨졌다: {operation_key!r}에 켜진 refresh operation이 없다"
     try:
         yield
     finally:
         async with AsyncSession(engine) as cleanup, cleanup.begin():
             await cleanup.execute(
-                disable, {"value": True, "operation_key": operation_key}
+                text(
+                    "UPDATE provider_sync.provider_dataset_operations SET is_enabled = true "
+                    "WHERE operation_key = :operation_key AND operation_kind = 'refresh' "
+                    "AND provider_dataset_id = ANY(:dataset_ids)"
+                ),
+                {"operation_key": operation_key, "dataset_ids": disabled},
             )
 
 
-@pytest.mark.usefixtures("knps_points_enabled")
+@pytest.mark.usefixtures("knps_operation_shared")
 async def test_catalog_drift_after_freezing_stops_the_sync_state_write(
     migrated_engine: AsyncEngine,
 ) -> None:
@@ -3228,7 +3259,7 @@ async def test_catalog_drift_after_freezing_stops_the_sync_state_write(
     """
     operation_key = "feature_place_knps_points_job"
     client = AsyncKorTravelMapClient(migrated_engine)
-    spec = _schedule_spec(operation_key)
+    spec = _shared_operation_spec()
     tags = _feature_load_schedule_tags(spec)
     declared_key = spec.execution_scopes[0].dataset_key
 
@@ -3273,7 +3304,7 @@ async def test_catalog_drift_after_freezing_stops_the_sync_state_write(
     assert await _resolve() == guard.memberships[0]
 
 
-@pytest.mark.usefixtures("knps_points_enabled")
+@pytest.mark.usefixtures("knps_operation_shared")
 async def test_manual_job_launch_inherits_the_manifest_from_definition_tags(
     migrated_engine: AsyncEngine,
 ) -> None:
@@ -3285,13 +3316,13 @@ async def test_manual_job_launch_inherits_the_manifest_from_definition_tags(
     ``test_schedule_command_knps_manual_launch_persists_resolved_config_and_tags``).
     그 run의 실행 manifest 선언은 job 정의 tag에서만 올 수 있다.
 
-    선언이 정의 tag에 없으면 이 run만 manifest가 operation 전체(5건)로 넓어져,
-    guard가 실행하지도 않을 member 4개를 running으로 만들고 terminal reconcile이
+    선언이 정의 tag에 없으면 이 run만 manifest가 operation 전체로 넓어져,
+    guard가 실행하지도 않을 member까지 running으로 만들고 terminal reconcile이
     operation을 ``tracking_invariant``로 떨어뜨린다. 그래서 여기서는 schedule tag를
     쓰지 않고 **정의 tag만** 실어 그 채널 하나를 직접 건다.
     """
     client = AsyncKorTravelMapClient(migrated_engine)
-    spec = _schedule_spec("feature_place_knps_points_job")
+    spec = _shared_operation_spec()
     tags = {
         **_job_definition_tags(spec),
         _ADMIN_MANUAL_TRIGGER_TAG: "admin-ui",
@@ -3299,7 +3330,7 @@ async def test_manual_job_launch_inherits_the_manifest_from_definition_tags(
     assert _TRIGGER_KIND_TAG not in tags
 
     async with AsyncSession(migrated_engine) as setup:
-        executable = await memberships_for_operation(
+        executable = await list_feature_operation_memberships(
             setup, operation_key="feature_place_knps_points_job"
         )
         declared = await membership_for_dataset(
@@ -3341,7 +3372,7 @@ async def test_manual_job_launch_inherits_the_manifest_from_definition_tags(
     ]
 
 
-@pytest.mark.usefixtures("knps_points_enabled")
+@pytest.mark.usefixtures("knps_operation_shared")
 async def test_declaration_absent_from_the_catalog_is_rejected_at_resource_init(
     migrated_engine: AsyncEngine,
 ) -> None:
@@ -3385,7 +3416,7 @@ async def test_declaration_absent_from_the_catalog_is_rejected_at_resource_init(
     assert root_id is None, "거부해야 할 run이 추적 root를 만들었다"
 
 
-@pytest.mark.usefixtures("knps_points_enabled")
+@pytest.mark.usefixtures("knps_operation_shared")
 async def test_reconcile_sensor_uses_the_same_manifest_as_the_run(
     migrated_engine: AsyncEngine,
 ) -> None:
@@ -3397,7 +3428,7 @@ async def test_reconcile_sensor_uses_the_same_manifest_as_the_run(
     run을 ``failed``/``tracking_invariant``로 뒤집는다.
     """
     client = AsyncKorTravelMapClient(migrated_engine)
-    spec = _schedule_spec("feature_place_knps_points_job")
+    spec = _shared_operation_spec()
     tags = _feature_load_schedule_tags(spec)
     run_id = f"run-c3e-knps-sensor-{uuid4()}"
 
@@ -3738,40 +3769,3 @@ async def test_visiting_brewery_run_completes_with_the_service_role(
         )
         assert accepted.item_count == 3
         assert accepted.row_revision > full.row_revision
-
-
-async def test_top_100_mountain_run_completes_with_the_service_role(
-    migrated_engine: AsyncEngine,
-) -> None:
-    from kortravelmap.dagster.assets import run_feature_route_krmount_courses
-    from krmount import Point, Track
-
-    def _course(mountain: str, name: str) -> tuple[str, Track]:
-        member = f"100대명산/{mountain}/{mountain}_1.gpx"
-        points = (Point(127.1, 37.2, None), Point(127.2, 37.2, None))
-        return "15098177", Track(member + "#1", name, member, (points,))
-
-    async with _travel_collection_runs(
-        migrated_engine,
-        operation_key="feature_route_krmount_courses_job",
-        resource_key="krmount_courses",
-        collection_key="forest-top-100",
-        run=run_feature_route_krmount_courses,
-    ) as run:
-        empty = await run.snapshot()
-        first = await run(
-            [_course("가리산", "가리산 1코스"), _course("감악산", "감악산 1코스")],
-            datetime(2026, 12, 1, tzinfo=UTC),
-        )
-        assert {item.item_title for item in first.items} == {"가리산", "감악산"}
-        assert first.row_revision > empty.row_revision
-        second = await run(
-            [_course("가리산", "가리산 새 코스"), _course("감악산", "감악산 1코스")],
-            datetime(2026, 12, 2, tzinfo=UTC),
-        )
-        # 코스 이름이 바뀌어도 두 산 모두 남고 바뀐 산만 새 기록을 가리킨다.
-        assert {item.item_title for item in second.items} == {"가리산", "감악산"}
-        keys = [{i.item_title: i.source_record_key for i in page.items} for page in (first, second)]
-        assert keys[0]["감악산"] == keys[1]["감악산"]
-        assert keys[0]["가리산"] != keys[1]["가리산"]
-        assert second.row_revision > first.row_revision

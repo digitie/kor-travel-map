@@ -25,7 +25,7 @@
 | provider 클라이언트 | `python-khoa-api` `KhoaClient.aoceans_beach_info(sido_nm, …)` · DTO `OceanBeachInfo`. Map 핀은 `pyproject.toml`의 `008f65e`(khoa PR#16 형식 변경 감지, 그 조상 khoa#14 async 전용)이고, live snake_case 행·`getOceansBeachInfo` 래퍼 파싱은 그 조상 `0ccb5ed`(khoa#6, issue #5)에서 들어왔다 |
 | 변환 | `kortravelmap.providers.khoa.beaches_to_bundles` → place, category `01050100` 해수욕장, `place_kind=beach` |
 | dataset | `python-khoa-api` / `khoa_beaches` (source_type이 feature_id 해시 입력) |
-| Dagster | asset `feature_place_khoa_beaches`, job `feature_place_khoa_beaches_job`, schedule `…_monthly_schedule` (`55 4 4 * *` KST), 17개 시도 순회·시도당 100행 페이지·절대 30페이지 상한·호출 단위 재시도 |
+| Dagster | asset `feature_place_khoa_beaches`, job `feature_place_khoa_beaches_job`, schedule `…_monthly_schedule` (`30 3 9 * *` KST), 17개 시도 순회·시도당 100행 페이지·절대 30페이지 상한·호출 단위 재시도 |
 | 적재 | 공용 Feature 적재 경로 — 시도별 페이지 stream을 100건 batch(`_record_batches`)로 변환해 `_load`(source record·head·link·Feature upsert, ADR-115 범위 잠금). 이 PR은 적재 경로를 바꾸지 않는다 |
 | dedup | `DEFAULT_DEDUP_SCOPE_PAIRS`의 TourAPI 해수욕장(`01050100`) ↔ `python-khoa-api` 쌍(검토 큐) |
 | 공개 API | `GET /v1/public/beaches{,/map-markers,/{feature_id}}` — `place_kind='beach'` 기준 |
@@ -140,7 +140,7 @@ beachKnd(특징), linkAddr(관련사이트), linkNm(관련사이트 이름), bea
      값은 이미 typed `visitor_info.beach`·평면 `beach_kind`에 있다. 대표는 공개 row가 `feature_primary_sources` →
      `provider_datasets`로 읽는다(PK 조회). 다른 원천(옛 모양 원문 `beachWid` 등)은 종전대로 대체 조회한다. 시험은
      변환기가 실제로 만든 저장값·원문으로 공개 row를 만든다(`test_public_views_router.py`).
-6. **주기·스위치는 바꾸지 않는다.** 월간 schedule(매월 4일 04:55 KST)이 목록·제원 변화 속도에 맞다. 새 kill
+6. **주기·스위치는 바꾸지 않는다.** 월간 schedule(매월 9일 03:30 KST)이 목록·제원 변화 속도에 맞다. 새 kill
    switch env는 두지 않는다 — Feature 적재 schedule은 `default_status=STOPPED`로 생기고 운영자가 Dagster에서 켠
    상태(instigator)가 정본이며(schedules.py), 끄는 것도 그 토글이다. env를 더하면 같은 사실의 정본이 둘이 된다.
    새 원천 호출·새 Manager compose 배선도 없다(같은 서비스키·같은 오퍼레이션).

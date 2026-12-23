@@ -14,6 +14,8 @@ UNMAPPED_APP_TABLES = frozenset(
         ("feature", "current_price_summary"),
         ("ops", "current_summary_runs"),
         ("ops", "public_api_keys"),
+        ("ops", "public_api_keys_counters"),
+        ("ops", "public_api_keys_usage"),
         ("ops", "admin_auth_events"),
         # application root/finalize one-shot의 DB-atomic immutable outbox.
         # ORM entity가 아니며 migration/recovery executable만 exact operation ID로 읽는다.

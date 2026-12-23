@@ -373,8 +373,7 @@ class McstSlugFailure:
     ``retire_absent_from_snapshot``을 넘기지 않으므로 빈 목록이 기존 feature를
     지우지는 않는다(코드로 확인함). 대신 빈 목록을 적재하면 그 dataset의
     **sync cursor가 전진해 수집 실패가 신선한 성공으로 보이고**, curation seal이
-    관측한 적 없는 집합을 권위로 봉인한다. 실제 은퇴가 일어나는 자리는
-    ``retire_absent_from_snapshot=True``인 krforest 쪽이다.
+    관측한 적 없는 집합을 권위로 봉인한다.
 
     ``retryable``은 **같은 run 안에서 나아질 수 있는 종류인가**를 말한다. 원천
     이동이나 스키마 변경은 재시도해도 같은 자리에서 또 죽지만, 연결 끊김·타임아웃은

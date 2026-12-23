@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { GET as session } from "@/app/api/auth/session/route";
 import { GET, POST } from "@/app/api/proxy/[...path]/route";
-import { createSessionCookieValue, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { adminSession } from "@/lib/auth";
+import { SESSION_COOKIE_NAME } from "@/lib/session-cookie";
 
 import { mapOps } from "./map-ops";
 import { mapActionAdapter, readMapAccess } from "./map-ops-actions";
@@ -21,7 +22,7 @@ it("Map 세션·프록시에서 실패 서명과 동작 키를 보존하고 같�
   const signature = "v1:123456abcdef";
   const actionId = crypto.randomUUID();
   const target = { kind: "failure", id: signature };
-  let cookie = await createSessionCookieValue();
+  let cookie = await adminSession.issue("fixture-admin");
   // 세션 검사와 Next 프록시는 실제 경로로 실행하고 외부 전송 직전에만 응답을 대체한다.
   const upstream = vi.fn(async (url: URL, init: RequestInit) => {
     const headers = new Headers(init.headers);
@@ -60,7 +61,7 @@ it("Map 세션·프록시에서 실패 서명과 동작 키를 보존하고 같�
   const intent = { action: "failure.ack", actionId, target: { kind: "failure_signature", id: signature } };
   expect((await adapter.run(intent)).result).toBe("accepted");
   expect((await adapter.checkStatus(actionId)).result).toBe("accepted");
-  cookie = await createSessionCookieValue();
+  cookie = await adminSession.issue("fixture-admin");
   await expect(adapter.run(intent)).rejects.toThrow(/권한/);
   await expect(adapter.checkStatus(actionId)).rejects.toThrow(/권한/);
   expect(upstream.mock.calls.filter(([url]) => url.pathname.startsWith("/v1/ops/actions"))).toHaveLength(2);

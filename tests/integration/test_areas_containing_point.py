@@ -8,9 +8,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import text
@@ -19,6 +18,7 @@ from kortravelmap.infra import feature_repo
 from kortravelmap.infra.feature_repo import (  # noqa: PLC2701 - EXPLAIN 대상 raw SQL
     _AREAS_CONTAINING_POINT_SQL,
 )
+from tests.integration._area_bundle import area_bundle
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,36 +33,25 @@ _PARK = "POLYGON((126.90 37.60, 127.10 37.60, 127.10 37.80, 126.90 37.80, 126.90
 _SCENIC = "POLYGON((126.95 37.65, 127.00 37.65, 127.00 37.70, 126.95 37.70, 126.95 37.65))"
 
 
-@dataclass(frozen=True)
-class _GRec:
-    source_id: str
-    name: str
-    geom_wkt: str
-    raw: dict[str, Any]
-
-
 async def _load_areas(session: AsyncSession) -> dict[str, str]:
-    from kortravelmap.providers.knps import knps_geometry_records_to_bundles
-
-    records = [
-        _GRec(
+    bundles = [
+        area_bundle(
             "cont-10932",
-            "북한산",
+            "북한산 국립공원",
             _PARK,
-            {"WDPA_PID": "cont-10932", "ORIG_NAME": "북한산", "DESIG_ENG": "National Park"},
+            area_kind="national_park",
+            category="01020101",
+            fetched_at=_FETCHED,
         ),
-        _GRec(
+        area_bundle(
             "cont-scenic",
             "우이령",
             _SCENIC,
-            {"WDPA_PID": "cont-scenic", "ORIG_NAME": "우이령", "DESIG_ENG": "Scenic Site",
-             "MARINE": "0"},
+            area_kind="protected_area",
+            category="01020100",
+            fetched_at=_FETCHED,
         ),
     ]
-    bundles = await knps_geometry_records_to_bundles(
-        records, dataset_key="knps_protected_areas", fetched_at=_FETCHED
-    )
-    assert len(bundles) == 2
     for bundle in bundles:
         await feature_repo.load_bundle(session, bundle)
     await session.flush()

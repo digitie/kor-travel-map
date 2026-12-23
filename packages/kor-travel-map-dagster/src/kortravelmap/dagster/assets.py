@@ -17,6 +17,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, Self, TypedDict, cast
 
 from kortravelmap.core.feature_operation import ProviderDatasetOperationMembership
+from kortravelmap.core.parking_match import StoredParking, match_parking_lots
 from kortravelmap.core.snapshot_shrink import (
     DEFAULT_SNAPSHOT_SHRINK_GUARD,
     SnapshotShrinkGuard,
@@ -37,9 +38,6 @@ from kortravelmap.geocoding import (
 )
 from kortravelmap.infra.feature_repo import (
     FeatureLoadResult,
-    NoticeFeatureLoadResult,
-    NoticeReconcileResult,
-    SupersededSourceEntities,
 )
 from kortravelmap.infra.integrity_violation_repo import (
     IntegrityObservationReceipt as DurableIntegrityObservationReceipt,
@@ -55,19 +53,13 @@ from kortravelmap.providers.khoa import (
     beaches_to_bundles,
 )
 from kortravelmap.providers.knps import (
-    KNPS_GEOMETRY_DATASETS,
-    KNPS_PLACE_DATASETS,
-    KNPS_SOURCE_ENTITY_TYPE,
-    KNPS_TRAIL_COURSE_ENTITY_TYPE,
-    KNPS_TRAIL_SEGMENT_ENTITY_TYPE,
-    knps_geometry_records_to_bundles,
-    knps_geometry_snapshot_retires_absent,
-    knps_national_park_anchors,
-    knps_point_records_to_bundles,
-    knps_trail_courses_to_bundles,
+    DATASET_KEY_CULTURAL_RESOURCES as KNPS_CULTURAL_RESOURCES_DATASET_KEY,
 )
 from kortravelmap.providers.knps import (
     PROVIDER_NAME as KNPS_PROVIDER_NAME,
+)
+from kortravelmap.providers.knps import (
+    cultural_resources_to_bundles,
 )
 from kortravelmap.providers.kor_travel_concierge import (
     DATASET_KEY_YOUTUBE_PLACE_CANDIDATES,
@@ -78,37 +70,6 @@ from kortravelmap.providers.kor_travel_concierge import (
     kor_travel_concierge_items_to_bundles,
     kor_travel_concierge_latest_items,
     kor_travel_concierge_upsert_count,
-)
-from kortravelmap.providers.krforest import (
-    DATASET_KEY_ARBORETUMS as KRFOREST_ARBORETUMS_DATASET_KEY,
-)
-from kortravelmap.providers.krforest import (
-    DATASET_KEY_DULLE_TRAILS as KRFOREST_DULLE_TRAILS_DATASET_KEY,
-)
-from kortravelmap.providers.krforest import (
-    DATASET_KEY_MOUNTAIN_TRAILS as KRFOREST_MOUNTAIN_TRAILS_DATASET_KEY,
-)
-from kortravelmap.providers.krforest import (
-    DATASET_KEY_RECREATION_FORESTS as KRFOREST_RECREATION_FORESTS_DATASET_KEY,
-)
-from kortravelmap.providers.krforest import (
-    KRFOREST_PROVIDER_NAME,
-    MOUNTAIN_TRAIL_COURSE_ENTITY_TYPE,
-    MOUNTAIN_TRAIL_SEGMENT_ENTITY_TYPE,
-    RECREATION_FOREST_ENTITY_TYPE,
-    arboretums_to_bundles,
-    dulle_trails_to_bundles,
-    mountain_trail_courses_to_bundles,
-    mountain_trail_segment_source_ids,
-    recreation_forests_to_bundles,
-    select_recreation_forest_rows,
-)
-from kortravelmap.providers.krforest_safety import (
-    LANDSLIDE_FORECAST_DATASET_KEY as KRFOREST_LANDSLIDE_FORECAST_DATASET_KEY,
-)
-from kortravelmap.providers.krforest_safety import (
-    LANDSLIDE_FORECAST_SOURCE_ENTITY_TYPE,
-    landslide_forecast_issues_to_bundles,
 )
 from kortravelmap.providers.krheritage import (
     DATASET_KEY_EVENT as KRHERITAGE_EVENT_DATASET_KEY,
@@ -148,6 +109,8 @@ from kortravelmap.providers.standard_data import (
     StandardRowSelection,
     city_parks_to_bundles,
     museums_to_bundles,
+    parking_facts,
+    parking_item_facts,
     parking_lots_to_bundles,
     rural_experience_villages_to_bundles,
     select_city_park_rows,
@@ -222,6 +185,7 @@ from .provider_fetchers import (
 )
 from .quota_exhaustion import quota_exhaustion_cause
 from .source_replay import (
+    ReplayRecordStream,
     apply_replay_provenance,
     ensure_replay_complete,
     is_replay,
@@ -703,26 +667,24 @@ async def feature_place_mois_licenses(
 async def run_feature_place_knps_points(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
-    """KNPS point/place record를 place Feature로 적재한다."""
-    records = await _record_list(context, "knps_point_records")
+    """국립공원 문화자원을 place Feature로 적재한다.
+
+    asset·job·operation 이름은 국립공원 지점 자료를 함께 싣던 때의 것이다. 저장된 일정 상태와
+    실행 이력이 이름에 묶여 있어 바꾸지 않는다.
+    """
+    records = await _record_list(context, KNPS_CULTURAL_RESOURCES_DATASET_KEY)
     fetched_at = await _fetched_at(context)
-    dataset_key = str(
-        await _resource_value(context, "knps_point_dataset_key", default="knps_visitor_centers")
-    )
-    if dataset_key not in KNPS_PLACE_DATASETS:
-        raise KeyError(f"KNPS point dataset_key가 아님: {dataset_key!r}")
     bundles = await _transform_reusing_geo(
         context,
-        knps_point_records_to_bundles,
+        cultural_resources_to_bundles,
         records,
-        dataset_key=dataset_key,
         fetched_at=fetched_at,
         reverse_geocoder=_reverse_geocoder(context),
     )
     return await _load(
         context,
         provider=KNPS_PROVIDER_NAME,
-        dataset_key=dataset_key,
+        dataset_key=KNPS_CULTURAL_RESOURCES_DATASET_KEY,
         bundles=bundles,
         authoritative_snapshot_complete=True,
         geo_applied=GeoApplied(reverse=True, geocode=False),
@@ -731,7 +693,7 @@ async def run_feature_place_knps_points(
 
 @asset(
     group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"knps_point_records", "knps_point_dataset_key"},
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"knps_cultural_resources"},
     retry_policy=FEATURE_LOAD_RETRY_POLICY,
     pool=GEO_HEAVY_POOL,
 )
@@ -739,283 +701,6 @@ async def feature_place_knps_points(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
     return await run_tracked_feature_asset(context, run_feature_place_knps_points)
-
-
-async def _resolve_knps_national_park_anchors(
-    records: Sequence[Any],
-    *,
-    dataset_key: str,
-    live: ReverseGeocoder | None,
-) -> dict[str, Any]:
-    """국립공원 대표점(해상 공원은 면 위 후보점)을 변환 **밖**에서 푼다.
-
-    변환 안에서 후보를 돌면 ADR-116 재사용 pass 0이 행 좌표 밖을 물어 dataset 전체의 재사용이
-    꺼진다. 여기서 고른 점을 변환에 넘기면 변환은 행마다 그 점 하나(= 행 좌표)만 재사용 경로로
-    묻는다. 이 사전 조회는 변환이 아니라 국립공원 행(23)의 후보점 탐색이라 재사용 helper를 거치지
-    않는다(``tests/lint/test_reverse_geocoding_assets_reuse_stored_geo.py`` 허용 목록).
-    """
-    if live is None:
-        return {}
-    return await knps_national_park_anchors(
-        records, dataset_key=dataset_key, reverse_geocoder=live
-    )
-
-
-async def run_feature_geometry_knps_records(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    """KNPS route/area geometry record를 Feature로 적재한다."""
-    dataset_key = str(
-        await _resource_value(context, "knps_geometry_dataset_key", default="knps_trails")
-    )
-    if dataset_key not in KNPS_GEOMETRY_DATASETS:
-        raise KeyError(f"KNPS geometry dataset_key가 아님: {dataset_key!r}")
-    spec = KNPS_GEOMETRY_DATASETS[dataset_key]
-    if spec.unloaded_reason is not None:
-        # 싣지 않기로 한 dataset(#1450) — 원천을 받지도 않는다. 0건 성공으로 끝내야
-        # 누가 갱신 요청을 넣어도 빨간 run이 쌓이지 않는다.
-        context.log.warning("KNPS %s는 적재하지 않는다: %s", dataset_key, spec.unloaded_reason)
-        records: list[Any] = []
-    else:
-        records = await _record_list(context, "knps_geometry_records")
-    fetched_at = await _fetched_at(context)
-    if dataset_key == "knps_trails":
-        # 탐방로는 구간이 아니라 원천 탐방 코스 단위로 싣는다(ADR-128).
-        course_bundles = await _transform_reusing_geo(
-            context,
-            knps_trail_courses_to_bundles,
-            records,
-            fetched_at=fetched_at,
-            reverse_geocoder=_reverse_geocoder(context),
-        )
-        covered = _covered_course_segments(
-            context,
-            provider=KNPS_PROVIDER_NAME,
-            dataset_key=dataset_key,
-            course_bundles=course_bundles,
-            source_segment_count=len(records),
-        )
-        course_result = await _load(
-            context,
-            provider=KNPS_PROVIDER_NAME,
-            dataset_key=dataset_key,
-            bundles=course_bundles,
-            authoritative_snapshot_complete=True,
-            source_entity_type=KNPS_TRAIL_COURSE_ENTITY_TYPE,
-            retire_absent_from_snapshot=True,
-            superseded=SupersededSourceEntities(
-                source_entity_type=KNPS_TRAIL_SEGMENT_ENTITY_TYPE,
-                by_superseding_entity_id=_course_segment_map(course_bundles),
-                present_source_entity_ids=(
-                    frozenset(str(record.source_id) for record in records) | covered
-                ),
-            ),
-            record_sync_state=False,
-            geo_applied=GeoApplied(reverse=True, geocode=False),
-            address_failure_mode=spec.address_failure_mode,
-        )
-        return await _record_course_sync(
-            context,
-            provider=KNPS_PROVIDER_NAME,
-            dataset_key=dataset_key,
-            covered=covered,
-            source_segment_count=len(records),
-            course_count=len(course_bundles),
-            result=course_result,
-        )
-    reverse_geocoder = _reverse_geocoder(context)
-    # 후보점 사전 조회 — 변환이 아니다(아래 helper docstring). 키워드 이름이 다른 것은 의도다.
-    anchors = await _resolve_knps_national_park_anchors(
-        records, dataset_key=dataset_key, live=reverse_geocoder
-    )
-    bundles = await _transform_reusing_geo(
-        context,
-        knps_geometry_records_to_bundles,
-        records,
-        dataset_key=dataset_key,
-        fetched_at=fetched_at,
-        reverse_geocoder=reverse_geocoder,
-        national_park_anchors=anchors,
-    )
-    retires_absent = knps_geometry_snapshot_retires_absent(spec)
-    if retires_absent and spec.unloaded_reason is None and not bundles:
-        # 싣는 area dataset의 빈 snapshot은 "원천이 비었다"가 아니라 "변환이 무너졌다"일 수 있다
-        # (헤더 변경·이름 디코딩 회귀·SHP 0건). 은퇴 전에 멈춘다 — 빈 snapshot 은퇴는
-        # unloaded dataset(버퍼 은퇴)에만 허용한다(적대 리뷰 F3).
-        raise Failure(
-            description=(
-                f"KNPS {dataset_key}: 원천 {len(records)}행에서 bundle 0건 — 빈 snapshot으로 "
-                "기존 면을 은퇴시키지 않는다. 원천 헤더·디코딩·변환을 확인할 것."
-            ),
-            metadata={"source_records": len(records)},
-        )
-    return await _load(
-        context,
-        provider=KNPS_PROVIDER_NAME,
-        dataset_key=dataset_key,
-        bundles=bundles,
-        authoritative_snapshot_complete=True,
-        source_entity_type=KNPS_SOURCE_ENTITY_TYPE if retires_absent else None,
-        retire_absent_from_snapshot=retires_absent,
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-        address_failure_mode=spec.address_failure_mode,
-    )
-
-
-@asset(
-    group_name="features_geometry",
-    required_resource_keys=_COMMON_RESOURCE_KEYS
-    | {"knps_geometry_records", "knps_geometry_dataset_key"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_geometry_knps_records(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_geometry_knps_records)
-
-
-async def run_feature_place_krforest_recreation_forests(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    """전국휴양림표준데이터 공개 파일 snapshot 전량 → 휴양림 place, 부재 은퇴(ADR-034 8단계).
-
-    원천은 서비스키 없는 포털 공개 파일(15013111, 186행)이고 fetcher가 선언 건수와 받은 행 수가
-    같은 snapshot만 내준다. 행 선택(도청 재등록·같은 키)은 전량을 봐야 하므로 batch로 나누지 않는다.
-
-    1. 0행이면 멈춘다.
-    2. 변환(:func:`recreation_forests_to_bundles` — 선택 포함)이 0건이면 멈춘다.
-    3. 직전 활성 entity 대비 부재 비율이 상한을 넘으면 은퇴·적재 없이 멈춘다. 이번 선택이 이유를
-       아는 부재(옛 시도 이름·운영 상태 표기로 만든 옛 키, 도청 재등록으로 거른 행의 키)는 세지 않고
-       metadata ``retire_guard_explained_absent*``에 따로 남는다.
-    4. 한 transaction으로 적재·부재 은퇴·봉인 — 키가 바뀐 옛 feature와 거른 행의 feature가 내려간다.
-    """
-    label = "전국휴양림표준데이터"
-    fetched_at = await _fetched_at(context)
-    records = await _record_list(context, "krforest_recreation_forests")
-    if not records:
-        raise Failure(
-            description=(
-                f"{label} snapshot이 0행이다 — 기존 휴양림을 전부 은퇴시키지 않도록 적재를 멈춘다"
-                "(포털 공개 파일 상태를 확인할 것)."
-            )
-        )
-    selection = select_recreation_forest_rows(records)
-    bundles = await _transform_reusing_geo(
-        context,
-        recreation_forests_to_bundles,
-        records,
-        fetched_at=fetched_at,
-        reverse_geocoder=_reverse_geocoder(context),
-    )
-    _refuse_empty_conversion(bundles, records, replay=False, label=label)
-    metadata: dict[str, object] = dict(selection.as_metadata())
-    check = await guard_snapshot_retirement(
-        _resource_object(context, "kor_travel_map_client", default=None),
-        provider=KRFOREST_PROVIDER_NAME,
-        dataset_key=KRFOREST_RECREATION_FORESTS_DATASET_KEY,
-        bundles=bundles,
-        max_absent_ratio=KorTravelMapSettings().standard_retire_max_absent_ratio,
-        label=label,
-        env_name=_STANDARD_RETIRE_RATIO_ENV,
-        explains_absent=selection.explains_absent,
-    )
-    metadata.update(check.as_metadata())
-    # silent cap 금지 — 거른 행(도청 재등록·같은 키)과 가드 값을 드러낸다.
-    _add_output_metadata(context, metadata)
-    return await _load(
-        context,
-        provider=KRFOREST_PROVIDER_NAME,
-        dataset_key=KRFOREST_RECREATION_FORESTS_DATASET_KEY,
-        bundles=bundles,
-        authoritative_snapshot_complete=True,
-        source_entity_type=RECREATION_FOREST_ENTITY_TYPE,
-        retire_absent_from_snapshot=True,
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-    )
-
-
-@asset(
-    group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"krforest_recreation_forests"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_place_krforest_recreation_forests(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(
-        context, run_feature_place_krforest_recreation_forests
-    )
-
-
-async def run_feature_place_krforest_arboretums(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    """휴양림 수목원(SHP) record를 place Feature로 적재한다."""
-    fetched_at = await _fetched_at(context)
-
-    async def _bundle_batches() -> AsyncIterator[Sequence[Any]]:
-        async for records in _record_batches(context, "krforest_arboretums", batch_size=100):
-            yield await _transform_reusing_geo(
-                context,
-                arboretums_to_bundles,
-                records, fetched_at=fetched_at, reverse_geocoder=_reverse_geocoder(context)
-            )
-
-    return await _load_snapshot_batches(
-        context,
-        provider=KRFOREST_PROVIDER_NAME,
-        dataset_key=KRFOREST_ARBORETUMS_DATASET_KEY,
-        batches=_bundle_batches(),
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-    )
-
-
-@asset(
-    group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"krforest_arboretums"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_place_krforest_arboretums(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_place_krforest_arboretums)
-
-
-async def run_feature_place_krforest_welfare(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await _travel_snapshot(context, "krforest_welfare")
-
-
-@asset(
-    group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"krforest_welfare"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_place_krforest_welfare(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_place_krforest_welfare)
-
-
-async def run_feature_place_knps_geosites(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await _travel_snapshot(context, "knps_geosites")
-
-
-@asset(
-    group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"knps_geosites"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_place_knps_geosites(context: AssetExecutionContext) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_place_knps_geosites)
 
 
 async def run_feature_place_datagokr_river_museums(
@@ -1052,254 +737,6 @@ async def feature_place_datagokr_visiting_breweries(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
     return await run_tracked_feature_asset(context, run_feature_place_datagokr_visiting_breweries)
-
-
-async def run_feature_place_krmount_points(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await _travel_snapshot(context, "krmount_points")
-
-
-@asset(
-    group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"krmount_points"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_place_krmount_points(context: AssetExecutionContext) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_place_krmount_points)
-
-
-async def run_feature_route_krmount_courses(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await _travel_snapshot(context, "krmount_courses")
-
-
-@asset(
-    group_name="features_route",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"krmount_courses"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_route_krmount_courses(context: AssetExecutionContext) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_route_krmount_courses)
-
-
-async def run_feature_route_krforest_mountain_trails(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    """산림청 등산로 SHP를 등산 코스 route로 적재한다(C05A → ADR-128).
-
-    원천 행은 코스가 아니라 구간(중앙값 233 m)이다. 구간을 코스로 묶어 적재하고, 예전에
-    구간 그대로 실었던 Feature는 코스가 대신하므로 은퇴시킨다(원문은 코스 계보에 남는다).
-    """
-    records = await _record_list(context, "krforest_mountain_trails")
-    fetched_at = await _fetched_at(context)
-    bundles = await _transform_reusing_geo(
-        context,
-        mountain_trail_courses_to_bundles,
-        records,
-        fetched_at=fetched_at,
-        reverse_geocoder=_reverse_geocoder(context),
-    )
-    covered = _covered_course_segments(
-        context,
-        provider=KRFOREST_PROVIDER_NAME,
-        dataset_key=KRFOREST_MOUNTAIN_TRAILS_DATASET_KEY,
-        course_bundles=bundles,
-        source_segment_count=len(records),
-    )
-    result = await _load(
-        context,
-        provider=KRFOREST_PROVIDER_NAME,
-        dataset_key=KRFOREST_MOUNTAIN_TRAILS_DATASET_KEY,
-        bundles=bundles,
-        authoritative_snapshot_complete=True,
-        source_entity_type=MOUNTAIN_TRAIL_COURSE_ENTITY_TYPE,
-        retire_absent_from_snapshot=True,
-        superseded=SupersededSourceEntities(
-            source_entity_type=MOUNTAIN_TRAIL_SEGMENT_ENTITY_TYPE,
-            by_superseding_entity_id=_course_segment_map(bundles),
-            present_source_entity_ids=mountain_trail_segment_source_ids(records) | covered,
-        ),
-        record_sync_state=False,
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-    )
-    return await _record_course_sync(
-        context,
-        provider=KRFOREST_PROVIDER_NAME,
-        dataset_key=KRFOREST_MOUNTAIN_TRAILS_DATASET_KEY,
-        covered=covered,
-        source_segment_count=len(records),
-        course_count=len(bundles),
-        result=result,
-    )
-
-
-COURSE_SEGMENT_COVERAGE_MIN: Final[float] = 0.5
-"""코스가 덮은 원천 구간 비율의 하한. 이보다 낮으면 원천 모양이 바뀐 것으로 보고 멈춘다."""
-
-
-def _course_segment_map(bundles: Sequence[Any]) -> dict[str, frozenset[str]]:
-    """코스 entity id → 그 코스가 계보로 가진 원천 구간 id(``payload.segment_source_ids``).
-
-    은퇴를 코스 단위로 들고 가야 주소 검증 drop으로 싣지 못한 코스의 구간을 빼고 은퇴시킬 수 있다
-    (:class:`~kortravelmap.infra.feature_repo.SupersededSourceEntities`).
-    """
-    segments: dict[str, frozenset[str]] = {}
-    for bundle in bundles:
-        detail = getattr(bundle.feature, "detail", None)
-        payload = getattr(detail, "payload", None)
-        if isinstance(payload, dict):
-            segments[str(bundle.source_record.source_entity_id)] = frozenset(
-                str(value) for value in payload.get("segment_source_ids", ())
-            )
-    return segments
-
-
-def _course_segment_ids(bundles: Sequence[Any]) -> set[str]:
-    """코스 bundle들이 계보로 가진 원천 구간 id의 합집합."""
-    covered: set[str] = set()
-    for segments in _course_segment_map(bundles).values():
-        covered |= segments
-    return covered
-
-
-def _covered_course_segments(
-    context: AssetExecutionContext,
-    *,
-    provider: str,
-    dataset_key: str,
-    course_bundles: Sequence[Any],
-    source_segment_count: int,
-) -> set[str]:
-    """코스가 덮은 원천 구간 id. 덮은 비율이 하한 미만이면 적재 전에 멈춘다(ADR-128).
-
-    은퇴 대상은 **이 집합만**이다 — 코스가 만들어지지 않은 구간(산 코드·코스명 없음, geometry
-    결함 구간뿐인 묶음)은 손대지 않아 원천 일부가 바뀌어도 지도에서 길이 통째로 사라지지 않는다.
-    """
-    if source_segment_count == 0:
-        # 빈 원천은 "길이 다 사라졌다"가 아니라 "받기·파싱이 무너졌다"일 수 있다
-        # (헤더·인코딩·빈 zip). 커버리지 비율로는 걸리지 않으므로(0의 50%는 0) 따로 멈춘다 —
-        # 그대로 가면 코스 부재 은퇴와 구간 부재 은퇴가 dataset 전체를 내린다
-        # (T-HIKE-COURSE-FOLLOWUP c, KNPS area 빈 snapshot 가드와 같은 판단).
-        raise Failure(
-            description=(
-                f"{provider}/{dataset_key}: 원천 구간 0행 — 빈 snapshot으로 코스·구간을 은퇴시키지 "
-                "않는다. 원천 받기·파싱을 확인할 것(적재하지 않음)."
-            ),
-            metadata={"source_records": 0},
-        )
-    covered = _course_segment_ids(course_bundles)
-    if len(covered) < COURSE_SEGMENT_COVERAGE_MIN * source_segment_count:
-        raise Failure(
-            description=(
-                f"{provider}/{dataset_key}: 코스가 원천 구간 {source_segment_count}건 중 "
-                f"{len(covered)}건만 덮었다 — 원천 모양이 바뀌었는지 확인할 것(적재하지 않음)."
-            )
-        )
-    context.log.info(
-        "%s/%s: 코스 %d건이 원천 구간 %d건 중 %d건을 덮는다",
-        provider,
-        dataset_key,
-        len(course_bundles),
-        source_segment_count,
-        len(covered),
-    )
-    return covered
-
-
-async def _record_course_sync(
-    context: AssetExecutionContext,
-    *,
-    provider: str,
-    dataset_key: str,
-    covered: set[str],
-    source_segment_count: int,
-    course_count: int,
-    result: DagsterFeatureLoadResult,
-) -> DagsterFeatureLoadResult:
-    """코스 적재의 sync 성공을 코스 계수와 함께 기록한다(ADR-128).
-
-    코스가 덮은 구간 route의 은퇴는 코스 적재와 **같은 transaction**에서 seal 전에 끝났다
-    (``_load(superseded=...)`` → ``load_authoritative_feature_snapshot``). 예전에는 은퇴를 별도
-    transaction으로 돌려, 적재 transaction이 잡은 seal 기대값(은퇴 전)이 child 완료 seal(은퇴
-    후)과 어긋나 은퇴가 있는 첫 run마다 ``provider load input changed before child
-    completion``으로 실패했다. 이제 결과의 seal 값이 은퇴까지 반영한 최종 상태다.
-    """
-    retired = result.load.superseded_retired
-    context.log.info(
-        "%s/%s: 코스 %d건 적재와 같은 transaction에서 구간 route %d건 은퇴",
-        provider,
-        dataset_key,
-        course_count,
-        retired,
-    )
-    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
-    await _record_feature_sync_success(
-        context,
-        client,
-        provider=provider,
-        dataset_key=dataset_key,
-        cursor_extra={
-            **_feature_result_cursor_extra(result),
-            "course_segments_covered": len(covered),
-            "course_segments_source": source_segment_count,
-            "segment_routes_retired": retired,
-        },
-        observation_receipt=result.observation_receipt,
-    )
-    return result
-
-
-@asset(
-    group_name="features_route",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"krforest_mountain_trails"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_route_krforest_mountain_trails(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_route_krforest_mountain_trails)
-
-
-async def run_feature_route_krforest_dulle_trails(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    """산림청 둘레길 SHP route를 적재한다(C05A)."""
-    records = await _record_list(context, "krforest_dulle_trails")
-    fetched_at = await _fetched_at(context)
-    bundles = await _transform_reusing_geo(
-        context,
-        dulle_trails_to_bundles,
-        records,
-        fetched_at=fetched_at,
-        reverse_geocoder=_reverse_geocoder(context),
-    )
-    return await _load(
-        context,
-        provider=KRFOREST_PROVIDER_NAME,
-        dataset_key=KRFOREST_DULLE_TRAILS_DATASET_KEY,
-        bundles=bundles,
-        authoritative_snapshot_complete=True,
-        source_entity_type="dulle_trail_segment",
-        retire_absent_from_snapshot=True,
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-    )
-
-
-@asset(
-    group_name="features_route",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"krforest_dulle_trails"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_route_krforest_dulle_trails(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_route_krforest_dulle_trails)
 
 
 async def _durunubi_course_records(context: AssetExecutionContext) -> list[Any]:
@@ -1396,79 +833,6 @@ async def feature_route_tourapi_durunubi_courses(
     return await run_tracked_feature_asset(context, run_feature_route_tourapi_durunubi_courses)
 
 
-async def run_feature_notice_krforest_landslide_forecast_issues(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    """산사태 예보발령·해제 notice snapshot을 적재한다(C05D)."""
-
-    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
-    records = await _record_list(context, "krforest_landslide_forecast_issues")
-    fetched_at = await _fetched_at(context)
-    bundles = landslide_forecast_issues_to_bundles(records, fetched_at=fetched_at)
-    active_lineage_keys = {
-        bundle.source_record.source_entity_id
-        for bundle in bundles
-        if bundle.feature.detail is not None
-        and bool(bundle.feature.detail.payload.get("active"))
-    }
-    reconciled: NoticeReconcileResult | None = None
-
-    async def load_snapshot_atomically(
-        validated_bundles: Sequence[Any],
-        _geo: GeoLoadContext | None,
-    ) -> FeatureLoadResult:
-        # notice 활성 집합은 geo를 쓰지 않는다(geo_applied 전부 False) — 스탬프 대상이 아니다.
-        nonlocal reconciled
-        atomic_load = getattr(client, "load_authoritative_notice_snapshot", None)
-        if not callable(atomic_load):
-            raise RuntimeError("산사태 notice snapshot은 atomic snapshot load client가 필요하다.")
-        outcome = cast(
-            NoticeFeatureLoadResult,
-            await atomic_load(
-                bundles=validated_bundles,
-                provider=KRFOREST_PROVIDER_NAME,
-                dataset_key=KRFOREST_LANDSLIDE_FORECAST_DATASET_KEY,
-                source_entity_type=LANDSLIDE_FORECAST_SOURCE_ENTITY_TYPE,
-                active_lineage_keys=active_lineage_keys,
-                observed_at=fetched_at,
-            ),
-        )
-        reconciled = outcome.reconcile
-        return outcome.load
-
-    result = await _load(
-        context,
-        provider=KRFOREST_PROVIDER_NAME,
-        dataset_key=KRFOREST_LANDSLIDE_FORECAST_DATASET_KEY,
-        bundles=bundles,
-        authoritative_snapshot_complete=True,
-        load_all=load_snapshot_atomically,
-        geo_applied=GeoApplied(reverse=False, geocode=False),
-    )
-    if reconciled is None:
-        raise RuntimeError("산사태 notice atomic load가 reconcile 결과를 반환하지 않았다.")
-    context.log.info(
-        "산사태 notice %d건 적재, %d건 종료, %d건 재개.",
-        len(bundles),
-        reconciled.closed,
-        reconciled.reopened,
-    )
-    return result
-
-
-@asset(
-    group_name="features_notice",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"krforest_landslide_forecast_issues"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-)
-async def feature_notice_krforest_landslide_forecast_issues(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(
-        context, run_feature_notice_krforest_landslide_forecast_issues
-    )
-
-
 async def run_feature_place_standard_museums(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
@@ -1557,24 +921,94 @@ async def feature_place_standard_tourist_attractions(
     )
 
 
+#: 운영자가 원천 변화를 확인한 run 한 번만 주차장 대조의 상한을 넘기는 run tag — 값 ``true``.
+PARKING_MATCH_OVERRIDE_TAG: Final = "kor_travel_map.allow_parking_match_change"
+
+
+async def _parking_rows(
+    context: AssetExecutionContext, source: object
+) -> list[tuple[Any, str]]:
+    """적재할 주차장 행과 그 식별값(``core.parking_match``).
+
+    replay는 저장된 원본을 다시 변환할 뿐이라 저장된 식별값을 그대로 쓴다. fetch는 파일의 모든 행을
+    저장된 장소와 대조한다 — 적재 transaction을 열기 전에 다 읽는다.
+    """
+    records = [
+        record
+        async for batch in _record_batches(context, "standard_parking_lots", batch_size=1000)
+        for record in batch
+    ]
+    if isinstance(source, ReplayRecordStream):
+        return list(zip(records, source.entity_ids, strict=True))
+
+    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
+    current = await client.read_all_current_source_records(
+        provider=STANDARD_DATA_PROVIDER_NAME, dataset_key=DATASET_KEY_PARKING_LOTS
+    )
+    # 한 번의 적재는 관측 시각이 같다. 하루는 여유다 — 월 1회 자료라 앞선 적재와 섞이지 않는다.
+    since = max((row.observed_at for row in current), default=None)
+    match = match_parking_lots(
+        [
+            StoredParking(
+                entity_id=row.source_entity_id,
+                facts=parking_facts(row.raw_data),
+                recent=since is not None and since - row.observed_at < timedelta(days=1),
+            )
+            for row in current
+        ],
+        [parking_item_facts(record) for record in records],
+    )
+    metadata: dict[str, Any] = {
+        f"parking_{label}": count for label, count in match.counts.items()
+    }
+    if match.held_entity_ids:
+        metadata["parking_held_entity_ids"] = list(match.held_entity_ids[:20])
+        context.log.warning(
+            f"주차장 {match.counts['held']}행은 저장된 어느 장소인지 정하지 못해 싣지 않는다. "
+            f"저장된 장소는 그대로 둔다(예: {', '.join(match.held_entity_ids[:3])})"
+        )
+    if (refusal := match.refusal()) is not None:
+        metadata["override_tag"] = PARKING_MATCH_OVERRIDE_TAG
+        if not _run_tag_is_true(context, PARKING_MATCH_OVERRIDE_TAG):
+            raise Failure(
+                description=(
+                    f"주차장을 하나도 싣지 않았다: {refusal}. 원천이 정말 바뀌었으면 run tag "
+                    f"{PARKING_MATCH_OVERRIDE_TAG}=true로 한 번만 넘긴다"
+                ),
+                metadata=metadata,
+                allow_retries=False,
+            )
+        context.log.warning(f"run tag로 주차장 상한을 넘긴다: {refusal}")
+    context.log.info(f"주차장 대조: {dict(match.counts)}")
+    _add_output_metadata(context, metadata)
+    return [
+        (record, entity_id)
+        for record, entity_id in zip(records, match.entity_ids, strict=True)
+        if entity_id is not None
+    ]
+
+
 async def run_feature_place_standard_parking_lots(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
     """전국주차장표준데이터 record를 place Feature로 적재한다(ADR-034 보조)."""
     source = await _resource_value(context, "standard_parking_lots")
     await prefetch_replay(source)
+    rows = await _parking_rows(context, source)
     fetched_at = await _fetched_at(context)
     # batch마다 새로 만들지 않는다 — 같은 주소를 다시 묻지 않게 run 동안 한 캐시(#1459 §4).
     address_geocoder = _address_geocoder(context)
 
     async def _bundle_batches() -> AsyncIterator[Sequence[Any]]:
-        async for records in _record_batches(context, "standard_parking_lots", batch_size=100):
+        for start in range(0, len(rows), 100):
+            batch = rows[start : start + 100]
             yield apply_replay_provenance(
                 source,
                 await _transform_reusing_geo(
                     context,
                     parking_lots_to_bundles,
-                    records,
+                    [record for record, _ in batch],
+                    entity_ids=[entity_id for _, entity_id in batch],
                     fetched_at=fetched_at,
                     reverse_geocoder=_reverse_geocoder(context),
                     address_geocoder=address_geocoder,
@@ -1692,7 +1126,7 @@ async def run_feature_place_standard_traditional_markets(
 
     원천은 포털 공개 파일 전량(1,393행, 서비스키 불필요)이다. snapshot을 한 번에 받아
     ``retire_absent_from_snapshot``으로 적재한다 — 다음 적재에 없는 시장은 은퇴한다
-    (krforest와 같은 경로). 0행 snapshot은 "없음"이 아니라 "못 받았음"이므로 은퇴 전에
+    0행 snapshot은 "없음"이 아니라 "못 받았음"이므로 은퇴 전에
     실패시킨다. replay는 원천을 관측하지 않은 run이라 은퇴·봉인·sync 성공 기록을 하지 않는다.
     """
     source = await _resource_value(context, "standard_traditional_markets")
@@ -1918,8 +1352,8 @@ SNAPSHOT_SHRINK_OVERRIDE_TAG: Final = "kor_travel_map.allow_snapshot_shrink"
 _TERMINAL_AUTH_HTTP_STATUSES: Final[frozenset[int]] = frozenset({401, 403})
 
 
-def snapshot_shrink_override(context: AssetExecutionContext) -> bool:
-    """이 run에 :data:`SNAPSHOT_SHRINK_OVERRIDE_TAG` = ``true``가 붙어 있는가.
+def _run_tag_is_true(context: AssetExecutionContext, tag: str) -> bool:
+    """이 run에 ``tag`` = ``true``가 붙어 있는가.
 
     큐 runner의 직접 context에는 run이 없다 — 늘 ``False``다.
     """
@@ -1929,7 +1363,12 @@ def snapshot_shrink_override(context: AssetExecutionContext) -> bool:
         return False
     if not isinstance(tags, Mapping):
         return False
-    return str(tags.get(SNAPSHOT_SHRINK_OVERRIDE_TAG, "")).strip().lower() == "true"
+    return str(tags.get(tag, "")).strip().lower() == "true"
+
+
+def snapshot_shrink_override(context: AssetExecutionContext) -> bool:
+    """이 run에 :data:`SNAPSHOT_SHRINK_OVERRIDE_TAG` = ``true``가 붙어 있는가."""
+    return _run_tag_is_true(context, SNAPSHOT_SHRINK_OVERRIDE_TAG)
 
 
 def tourapi_extra_snapshot_guard(context: AssetExecutionContext) -> SnapshotShrinkGuard | None:
@@ -2948,19 +2387,9 @@ FEATURE_LOAD_ASSETS: Final = [
     feature_event_krheritage_events,
     feature_place_mois_licenses,
     feature_place_knps_points,
-    feature_geometry_knps_records,
-    feature_place_krforest_recreation_forests,
-    feature_place_krforest_arboretums,
-    feature_place_krforest_welfare,
-    feature_place_knps_geosites,
     feature_place_datagokr_river_museums,
     feature_place_datagokr_visiting_breweries,
-    feature_place_krmount_points,
-    feature_route_krmount_courses,
-    feature_route_krforest_mountain_trails,
-    feature_route_krforest_dulle_trails,
     feature_route_tourapi_durunubi_courses,
-    feature_notice_krforest_landslide_forecast_issues,
     feature_place_standard_museums,
     feature_place_standard_tourist_attractions,
     feature_place_standard_parking_lots,
@@ -3005,15 +2434,12 @@ async def _load_snapshot_batches(
         "bool | str", await _resource_value(context, "strict_address", default="strict")
     )
 
-    # 숲길 지점은 승인 목록만 갱신하므로 전체 봉인과 누락 finding 종료를 생략한다.
-    complete = not replay and dataset_key != "krmount_points"
-
     async def _load_all(
         items: AsyncIterable[Sequence[Any]], geo: GeoLoadContext | None
     ) -> FeatureLoadResult:
         return await client.load_feature_bundle_batches(
             items,
-            curation_dataset=(provider, dataset_key) if complete else None,
+            curation_dataset=None if replay else (provider, dataset_key),
             geo=geo,
             membership_shrink_guard=membership_shrink_guard,
         )
@@ -3026,7 +2452,7 @@ async def _load_snapshot_batches(
         dataset_key=dataset_key,
         strict_address=strict_address,
         load_all=_load_all,
-        authoritative_snapshot_complete=complete,
+        authoritative_snapshot_complete=not replay,
         **(await _geo_run_inputs(context, geo_applied)),
     )
     if not replay:
@@ -3072,7 +2498,6 @@ async def _load(
     authoritative_snapshot_complete: bool,
     source_entity_type: str | None = None,
     retire_absent_from_snapshot: bool = False,
-    superseded: SupersededSourceEntities | None = None,
     retained_source_entity_ids: Collection[str] = (),
     absent_retire_guard: SnapshotShrinkGuard | None = None,
     record_sync_state: bool = True,
@@ -3100,7 +2525,6 @@ async def _load(
         authoritative_snapshot_complete=authoritative_snapshot_complete,
         source_entity_type=source_entity_type,
         retire_absent_from_snapshot=retire_absent_from_snapshot,
-        superseded=superseded,
         retained_source_entity_ids=retained_source_entity_ids,
         absent_retire_guard=absent_retire_guard,
         load_all=load_all,
@@ -3152,10 +2576,7 @@ async def _exact_sync_membership(
     카탈로그 drift 검사는 "manifest == 실행 가능 집합"이 아니라 **"manifest ⊆ 실행
     가능 집합"**이다. run은 operation의 실행 가능 scope 중 일부만 실행 manifest로
     선언할 수 있고(``EXECUTION_SCOPES_TAG``), 그때 두 집합은 같지 않다. 같기를
-    요구하면 dataset을 여러 개 묶은 operation의 적재가 여기서 죽는다 —
-    ``0089_tvn33_expand_seed``는 ``feature_place_knps_points_job``과
-    ``feature_geometry_knps_records_job``에 각각 dataset 5개를 결박하는데 asset은
-    run 1회에 1개만 적재한다.
+    요구하면 dataset을 여러 개 묶은 operation의 적재가 여기서 죽는다.
     """
 
     resource_membership = await _resource_value(
@@ -3185,7 +2606,7 @@ async def _exact_sync_membership(
             boundary=boundary,
             reason="membership_snapshot_changed",
         )
-    # 한 operation이 여러 dataset을 다루는 경우가 있다(예: KNPS point는 5개).
+    # 한 operation이 여러 dataset을 다루는 경우가 있다.
     # 그래서 "정확히 하나"로는 고를 수 없고, **이번 호출이 적재한 dataset**으로
     # 좁힌다. operation은 여전히 guard가 준 것이므로 label에서 역산하는 것이
     # 아니다 — guard가 고정한 manifest 안에서 고르기만 한다.
@@ -3559,61 +2980,23 @@ async def _resource_value(
 
 
 async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterFeatureLoadResult:
-    import asyncio
-
-    from kortravelmap.providers.travel_content import (
-        PLACES,
-        InvalidTrack,
-        mountain_route,
-        place_bundles,
-    )
+    from kortravelmap.providers.travel_content import PLACES, place_bundles
 
     fetched = await _fetched_at(context)
-    routes = key == "krmount_courses"
-    provider = "python-krmount-api" if routes else PLACES[key][0]
-    reverse = _reverse_geocoder(context)
+    provider = PLACES[key][0]
 
     async def batches() -> AsyncIterator[Sequence[Any]]:
         seen: set[str] = set()
-        skipped = 0
-        point_rows: Counter[str] = Counter()
-        usable_points: Counter[str] = Counter()
         unlocated: list[str] = []
         async for rows in _record_batches(context, key, batch_size=32):
-            bundles = []
-            if routes:
-                for number, track in rows:
-                    try:
-                        bundle = await asyncio.to_thread(
-                            mountain_route, number, track, fetched_at=fetched
-                        )
-                    except InvalidTrack:
-                        skipped += 1
-                        continue
-                    if reverse and bundle.feature.coord:
-                        address = await reverse(bundle.feature.coord)
-                        if address is not None:
-                            bundle = bundle.model_copy(
-                                update={
-                                    "feature": bundle.feature.model_copy(
-                                        update={"address": address}
-                                    )
-                                }
-                            )
-                    bundles.append(bundle)
-            else:
-                bundles = await _transform_reusing_geo(
-                    context,
-                    partial(place_bundles, key),
-                    rows,
-                    fetched_at=fetched,
-                    reverse_geocoder=reverse,
-                    address_geocoder=_address_geocoder(context),
-                )
-                skipped += len(rows) - len(bundles)
-                if key == "krmount_points":
-                    point_rows.update(number for number, _ in rows)
-                    usable_points.update(b.source_record.raw_data["dataset_id"] for b in bundles)
+            bundles = await _transform_reusing_geo(
+                context,
+                partial(place_bundles, key),
+                rows,
+                fetched_at=fetched,
+                reverse_geocoder=_reverse_geocoder(context),
+                address_geocoder=_address_geocoder(context),
+            )
             for bundle in bundles:
                 identity = bundle.source_record.source_entity_id
                 if identity in seen:
@@ -3623,20 +3006,9 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
                     unlocated.append(bundle.feature.name)
             if bundles:
                 yield bundles
-        if key == "krmount_points":
-            # 한 자료의 지점이 여러 묶음에 걸칠 수 있어 임시 저장이 끝날 때 검사한다.
-            for number, count in point_rows.items():
-                context.log.info(f"{key} {number}: {usable_points[number]}/{count} usable points")
-            missing = point_rows.keys() - usable_points.keys()
-            if missing:
-                raise Failure(
-                    description=f"{key}: no usable points for {', '.join(sorted(missing))}"
-                )
-        if key == "datagokr_visiting_breweries" and skipped:
-            raise Failure(description=f"{key}: incomplete conversion")
         if not seen:
             raise Failure(description=f"{key}: empty conversion")
-        context.log.info(f"{key}: {len(seen)} features, {skipped} non-spatial or invalid records")
+        context.log.info(f"{key}: {len(seen)} features")
         if key == "datagokr_visiting_breweries":
             # 좌표가 없으면 중복 탐지에 오르지 않는다. 운영자가 기존 장소와 직접 비교할 이름이다.
             context.log.info(

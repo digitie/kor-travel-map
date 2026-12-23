@@ -27,9 +27,8 @@ export type MapAccess = NonNullable<Awaited<ReturnType<typeof readMapAccess>>>;
 // Map의 서비스 토큰과 배포별 파괴적 동작 제한은 서버가 판정한다. 행의 비활성 사유와 확인 문구도 유지한다.
 const supported = {
   run: new Set(["run.cancel", "run.force_terminate", "run.reexecute"]),
-  schedule: new Set([
-    "schedule.start", "schedule.stop", "schedule.reset", "schedule.set_cron", "schedule.clear_cron", "job.launch",
-  ]),
+  // 주기는 수집 화면에서 바꾼다. 지금 주기와 변경 번호를 함께 보내야 저장된다.
+  schedule: new Set(["schedule.start", "schedule.stop", "job.launch"]),
   sensor: new Set(["sensor.start", "sensor.stop"]),
   failure: new Set(["failure.ack", "failure.mute", "failure.unmute"]),
   // parity §3.2·§3.3 — 작업 행(import_job·update_request)·생성(work_item)·데이터셋 행.

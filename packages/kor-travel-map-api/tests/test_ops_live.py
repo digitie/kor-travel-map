@@ -76,6 +76,16 @@ def test_missing_secret_falls_back_to_unsignable_process_key() -> None:
     assert len(hub.ticket_keys) == 32
 
 
+def test_an_empty_secret_from_compose_starts_the_api_and_rejects_every_ticket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KT_OPS_LIVE_TICKET_SECRET", "")
+    settings = ApiSettings(_env_file=None)
+    assert settings.ops_live_ticket_secret is None
+    # 빈 값으로 서명한 ticket도 통과하지 못한다.
+    assert len(build_ops_live_hub(settings).ticket_keys) == 32
+
+
 @pytest.mark.parametrize(
     "value",
     [

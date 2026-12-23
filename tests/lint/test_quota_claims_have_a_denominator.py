@@ -21,99 +21,38 @@
 **문자열 슬라이싱으로 판정하지 않는다.** 첫 판에서 그렇게 했다가 적대 리뷰에
 잡혔다 — 마지막 삼중따옴표 뒤만 남기는 방식이라, 함수 안에 삼중따옴표가 하나 더 생기는 순간
 검사 구간이 본문 밖으로 밀려나 아무것도 보지 못했고, 그 상태로 초록이었다. 지금은
-AST로 **반환되는 문자열**과 **Field의 description**을 직접 읽는다.
+AST로 **Field의 description**을 읽고, 화면의 설명은 수집 목록의 값을 그대로 읽는다.
 """
 
 from __future__ import annotations
 
-import ast
 import re
 from pathlib import Path
 
 import pytest
 
+from kortravelmap.core.dagster_collections import CATALOG
+
 pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[2]
-_GRAPHQL = (
-    _ROOT
-    / "packages"
-    / "kor-travel-map-api"
-    / "src"
-    / "kortravelmap"
-    / "api"
-    / "dagster_graphql.py"
-)
 _SETTINGS = _ROOT / "src" / "kortravelmap" / "settings.py"
-_QUOTA_DOC = _ROOT / "docs" / "etl" / "upstream-quota.md"
 
 #: 운영자에게 돌려주는 문자열에서 "N%" 모양을 찾는다.
 _PERCENT_CLAIM = re.compile(r"\d+\s*%")
 
 
-def _function(path: Path, name: str) -> ast.AsyncFunctionDef | ast.FunctionDef:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef)
-            and node.name == name
-        ):
-            return node
-    raise AssertionError(f"{path.name}에서 `{name}`을 찾지 못했다 — 유도가 낡았다")
+def test_the_collection_screen_makes_no_ratio_claim() -> None:
+    """수집 화면의 설명은 분자도 분모도 없이 비율을 말하지 않는다."""
 
-
-def _returned_text(node: ast.AST) -> list[str]:
-    """이 함수가 **반환하는** 문자열 조각을 전부 모은다.
-
-    docstring은 제외된다(``Return``의 하위가 아니므로). f-string 조각과 이어붙인
-    리터럴도 각각 잡히므로 ``"약 " + "90% 이하"`` 같은 회피가 통하지 않는다.
-    """
-
-    pieces: list[str] = []
-    for child in ast.walk(node):
-        if not isinstance(child, ast.Return) or child.value is None:
-            continue
-        for part in ast.walk(child.value):
-            if isinstance(part, ast.Constant) and isinstance(part.value, str):
-                pieces.append(part.value)
-    return pieces
-
-
-def test_the_derivation_actually_found_the_returned_text() -> None:
-    """유도의 전제. 비면 아래 단언이 공허하다."""
-
-    pieces = _returned_text(_function(_GRAPHQL, "_schedule_note"))
-    assert pieces, "`_schedule_note`가 반환하는 문자열을 하나도 찾지 못했다"
-    assert sum(len(piece) for piece in pieces) > 40, (
-        f"반환 문자열이 너무 짧다({pieces!r}) — 유도를 의심하라"
-    )
-
-
-def test_the_schedule_note_makes_no_ratio_claim() -> None:
-    """분자도 분모도 없이 비율을 말하지 않는다."""
-
-    offenders = [
+    texts = [
         piece
-        for piece in _returned_text(_function(_GRAPHQL, "_schedule_note"))
-        if _PERCENT_CLAIM.search(piece)
+        for spec in CATALOG.specs
+        for piece in (spec.label, spec.provides, spec.recommended.reason, spec.edit.locked_reason)
+        if isinstance(piece, str)
     ]
-    assert offenders == [], (
-        f"schedule note가 분모 없는 비율을 말한다: {offenders}. "
-        "비율을 말하려면 분자(주기당 요청 수)와 분모(오퍼레이션당 일일 한도)를 "
-        "둘 다 갖고 계산해라."
-    )
-
-
-def test_the_schedule_note_points_at_the_measured_denominators() -> None:
-    """비율 대신 실측 표를 가리킨다 — 그 표가 실재해야 한다."""
-
-    relative = _QUOTA_DOC.relative_to(_ROOT).as_posix()
-    pieces = _returned_text(_function(_GRAPHQL, "_schedule_note"))
-    assert any(relative in piece for piece in pieces), (
-        f"schedule note가 `{relative}`를 가리키지 않는다 — 운영자가 "
-        "한도를 확인할 자리가 없어진다."
-    )
-    assert _QUOTA_DOC.is_file(), f"{relative}가 실재하지 않는다"
+    assert len(texts) > 60
+    assert [piece for piece in texts if _PERCENT_CLAIM.search(piece)] == []
 
 
 def test_the_api_call_log_is_not_advertised_as_an_upstream_counter() -> None:

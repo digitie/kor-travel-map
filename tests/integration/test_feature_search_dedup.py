@@ -428,7 +428,7 @@ async def test_effective_group_sql_matches_core_function(
 
 
 async def test_search_turns_jit_off_for_its_transaction(migrated_session: AsyncSession) -> None:
-    """검색은 JIT 컴파일이 실행보다 비싸다(prod "부산 맛집" 7.6 s 중 7.2 s).
+    """검색은 JIT 컴파일이 실행보다 비싸다.
 
     이 transaction에서만 끈다.
     """
@@ -742,8 +742,8 @@ async def test_demoted_primary_predicate_is_never_a_hashed_subplan(
 ) -> None:
     """접기 대표 판정은 행마다 ``source_links``를 찍는다 — MCST 집합 전체를 해시하지 않는다.
 
-    prod 2026-11-21: ``EXISTS``가 autoanalyze 뒤 hashed SubPlan으로 뒤집혀 질의마다 MCST primary
-    88,526행으로 해시를 지었다("부산 맛집" 382→575 ms).
+    ``EXISTS``로 두면 통계가 갱신된 뒤 hashed SubPlan으로 뒤집혀 질의마다 MCST primary 전부로
+    해시를 지었다.
 
     pg18의 JSON ``Subplan Name``에는 "hashed"가 없다 — hashed 여부는 그 SubPlan을
     **참조하는 식**에만 ``(hashed SubPlan N)``으로 찍힌다. 그래서 VERBOSE 계획에서 판정

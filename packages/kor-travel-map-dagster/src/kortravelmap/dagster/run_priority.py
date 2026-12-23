@@ -65,25 +65,15 @@ RUN_PRIORITY_VALUES: Final[frozenset[int]] = frozenset(
 
 JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     # ── feature 적재(PG) ─────────────────────────────────────────────────
-    "feature_notice_krforest_landslide_forecast_issues_job": HOURLY_PRIORITY,  # 하루 6회
     "feature_event_visitkorea_festivals_job": BATCH_PRIORITY,  # 매일
     "feature_place_visitkorea_tourist_attractions_job": BATCH_PRIORITY,  # 매일
     "feature_place_tourapi_gocamping_job": BATCH_PRIORITY,  # 매주
     "feature_place_krheritage_items_job": BATCH_PRIORITY,  # 매월
-    "feature_event_krheritage_events_job": BATCH_PRIORITY,  # 매월
+    "feature_event_krheritage_events_job": BATCH_PRIORITY,  # 매주
     "feature_place_mois_licenses_job": BATCH_PRIORITY,  # 매월 + 이어 달리기
-    "feature_place_knps_points_job": BATCH_PRIORITY,  # 매월(dataset별)
-    "feature_geometry_knps_records_job": BATCH_PRIORITY,  # 매월(dataset별)
-    "feature_place_krforest_recreation_forests_job": BATCH_PRIORITY,  # 매월
-    "feature_place_krforest_arboretums_job": BATCH_PRIORITY,  # 매월
-    "feature_place_krforest_welfare_job": BATCH_PRIORITY,
-    "feature_place_knps_geosites_job": BATCH_PRIORITY,
+    "feature_place_knps_points_job": BATCH_PRIORITY,  # 매월
     "feature_place_datagokr_river_museums_job": BATCH_PRIORITY,
     "feature_place_datagokr_visiting_breweries_job": BATCH_PRIORITY,
-    "feature_place_krmount_points_job": BATCH_PRIORITY,
-    "feature_route_krmount_courses_job": BATCH_PRIORITY,
-    "feature_route_krforest_mountain_trails_job": BATCH_PRIORITY,  # 매월
-    "feature_route_krforest_dulle_trails_job": BATCH_PRIORITY,  # 매월
     "feature_route_tourapi_durunubi_courses_job": BATCH_PRIORITY,  # 매월(ADR-130)
     "feature_place_standard_museums_job": BATCH_PRIORITY,  # 매월
     "feature_place_standard_tourist_attractions_job": BATCH_PRIORITY,  # 매월
@@ -113,8 +103,7 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "manual_provider_dedup_detection": BATCH_PRIORITY,  # 매일
     "place_wikipedia_supplements": BATCH_PRIORITY,  # 매월(ADR-131, 기본 STOPPED)
     "tourapi_photo_gallery_images_job": BATCH_PRIORITY,  # 매주(관광사진 장소 이미지, ADR-130)
-    # 성공 run 뒤 sensor가 띄우는 root 완결 sweep. 산사태 notice(5)의 root도 완결하지만
-    # 하는 일은 장부 정리라 0으로 둔다.
+    # 성공 run 뒤 sensor가 띄우는 root 완결 sweep. 장부 정리라 0으로 둔다.
     "feature_operation_completion": BATCH_PRIORITY,
     # 완주 게이트 탐침(검증). 큐가 5·10 run으로 차 있으면 게이트 상한 안에 못 뜰 수 있다.
     "map_run_heartbeat": BATCH_PRIORITY,

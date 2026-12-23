@@ -26,7 +26,7 @@ const BACKEND_UNAVAILABLE: ProblemDetail = {
 const DESKTOP = { width: 1280, height: 800 } as const;
 const MOBILE = { width: 390, height: 844 } as const;
 const BASE_LINKS = 23; // 운영 권한과 무관한 홈·도메인·앱 확장·시스템·보안 메뉴
-const FULL_LINKS = BASE_LINKS + 7;
+const FULL_LINKS = BASE_LINKS + 8;
 
 /**
  * 공통 관리자 셸(@kor-travel/ui 0.2.3 `AdminShell`) 채택 계약.

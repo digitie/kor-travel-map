@@ -50,7 +50,9 @@ class SourceRecord(BaseModel):
     )
     dataset_key: str = Field(
         min_length=1,
-        description="provider 내 dataset 식별자 (예: ``'festival'``, ``'knps_trails'``).",
+        description=(
+            "provider 내 dataset 식별자 (예: ``'festival'``, ``'knps_cultural_resources'``)."
+        ),
     )
     source_entity_type: str = Field(
         min_length=1,

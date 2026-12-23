@@ -1,0 +1,304 @@
+"""수집 화면의 조회와 주기 저장을 실제 DB와 가짜 Dagster로 본다.
+
+가짜 Dagster는 켜짐·꺼짐을 바꾸는 요청을 받으면 시험을 실패시킨다. 주기를 바꾸고 되돌리는 일은
+일부러 꺼 둔 일정의 상태를 건드리지 않아야 한다.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import uuid4
+
+import httpx
+import pytest
+from kortravelcommon.ops.action_store import ActionStore
+from kortravelmap.api import db as api_db
+from kortravelmap.api.admin_roles import ADMIN_ROLES_HEADER
+from kortravelmap.api.app import create_app
+from kortravelmap.api.auth import ADMIN_ACTOR_HEADER, ADMIN_PROXY_SECRET_HEADER
+from kortravelmap.api.ops_actions import ACTION_SPECS
+from kortravelmap.api.ops_bridge import MAP_LEDGER
+from kortravelmap.api.ops_collections import (
+    POLICY_OFF_MESSAGE,
+    build_map_collections,
+    read_schedule_settings,
+)
+from kortravelmap.api.ops_dagster import MapDagsterGraphQL
+from kortravelmap.api.ops_dataset_schedule import DatasetScheduleIndex, DatasetScheduleState
+from kortravelmap.api.settings import ApiSettings
+from pydantic import SecretStr
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from kortravelmap.core.dagster_collections import CATALOG, DEFAULT_SCHEDULE_CRONS
+
+pytestmark = pytest.mark.integration
+
+_LOCATION = "kortravelmap.dagster.definitions"
+_REPOSITORY = "__repository__"
+_PLACE = "feature_place_standard_museums_monthly_schedule"
+_LICENSES = "feature_place_mois_licenses_monthly_schedule"
+_DEFAULT = DEFAULT_SCHEDULE_CRONS[_PLACE]
+_CHANGED = "5 2 11 * *"
+_SECRET = "proxy-secret"
+_OPS_TOKEN = "ops-read-token-for-tests-only-000000"
+
+
+@dataclass
+class _Dagster:
+    """저장한 주기를 다시 읽을 때 싣는다. 켜짐·꺼짐은 저장된 값 그대로다."""
+
+    engine: AsyncEngine
+    stopped: set[str] = field(default_factory=set)
+    loaded: dict[str, tuple[str | None, int]] = field(default_factory=dict)
+    reloads: int = 0
+    documents: list[str] = field(default_factory=list)
+
+    async def respond(self, request: httpx.Request) -> httpx.Response:
+        query = json.loads(request.content)["query"]
+        self.documents.append(query)
+        return httpx.Response(200, json={"data": await self._data(query)})
+
+    async def _data(self, query: str) -> dict[str, Any]:
+        if "mutation" in query:
+            assert "reloadRepositoryLocation" in query, query
+            self.reloads += 1
+            settings = await read_schedule_settings(self.engine)
+            self.loaded = {name: (row.cron, row.revision) for name, row in settings.items()}
+            return {"change": {"locationOrLoadError": {"__typename": "RepositoryLocation"}}}
+        if "KtOpsScheduleTargets" in query:
+            return {"repositoryOrError": {"__typename": "Repository", "schedules": [
+                {"name": name, "pipelineName": _job(name), "tags": []}
+                for name in DEFAULT_SCHEDULE_CRONS
+            ]}}
+        if "OpsServerSchedules" in query:
+            return {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [{
+                "name": _REPOSITORY, "location": {"name": _LOCATION},
+                "schedules": [self._schedule(name) for name in DEFAULT_SCHEDULE_CRONS],
+            }]}}
+        if "OpsActiveRuns" in query:
+            return {"runs": {"__typename": "Runs", "results": []}}
+        return {}
+
+    def _schedule(self, name: str) -> dict[str, Any]:
+        cron, revision = self.loaded.get(name, (None, 0))
+        default = DEFAULT_SCHEDULE_CRONS[name]
+        return {
+            "name": name, "cronSchedule": cron or default, "executionTimezone": "Asia/Seoul",
+            "pipelineName": _job(name),
+            "scheduleState": {"status": "STOPPED" if name in self.stopped else "RUNNING"},
+            "metadataEntries": [
+                {"label": "kortravel/default_cron", "text": default},
+                {"label": "kortravel/cron_source", "text": "setting" if cron else "default"},
+                {"label": "kortravel/cron_revision", "text": str(revision)},
+            ],
+        }
+
+
+def _job(schedule: str) -> str:
+    return schedule.removesuffix("_monthly_schedule") + "_job"
+
+
+@dataclass
+class _Screen:
+    http: httpx.AsyncClient
+    dagster: _Dagster
+    engine: AsyncEngine
+
+    async def items(self, headers: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
+        response = await self.http.get("/v1/ops/collections", headers=headers or _headers("admin"))
+        assert response.status_code == 200, response.text
+        return {item["schedule"]: item for item in response.json()["data"]["items"]}
+
+    async def save(
+        self, cron: str | None, revision: int, *, schedule: str = _PLACE,
+        shown: str | None = None, headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        params: dict[str, Any] = {
+            "expected_revision": revision,
+            "expected_cron": shown or DEFAULT_SCHEDULE_CRONS[schedule],
+        }
+        if cron is not None:
+            params["cron"] = cron
+        return await self.http.post(
+            "/v1/ops/actions",
+            json={
+                "action": "schedule.clear_cron" if cron is None else "schedule.set_cron",
+                "target": {"kind": "schedule", "id": schedule},
+                "reason": "새 시간표에 맞춤", "params": params,
+            },
+            headers={**(headers or _headers("admin")), "Idempotency-Key": str(uuid4())},
+        )
+
+
+def _headers(role: str) -> dict[str, str]:
+    return {
+        ADMIN_ACTOR_HEADER: "tester", ADMIN_PROXY_SECRET_HEADER: _SECRET, ADMIN_ROLES_HEADER: role,
+    }
+
+
+def _app(engine: AsyncEngine, dagster: _Dagster, *, editable: bool) -> Any:
+    settings = ApiSettings(
+        admin_proxy_secret=SecretStr(_SECRET), public_api_key_required=False, vworld_api_key=None,
+        ops_read_token=SecretStr(_OPS_TOKEN),
+        # 셋은 함께 있어야 한다. 이 시험은 읽기 키만 쓴다.
+        ops_cancel_token=SecretStr("ops-cancel-token-for-tests-only-0000"),
+        ops_fixture_token=SecretStr("ops-fixture-token-for-tests-only-000"),
+        dagster_repository_location_name=_LOCATION, dagster_repository_name=_REPOSITORY,
+    )
+    app = create_app(settings)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(dagster.respond))
+    graphql = MapDagsterGraphQL(
+        client, "http://dagster.test/graphql", location=_LOCATION, repository=_REPOSITORY
+    )
+    app.state.ops_dagster_client = client
+    app.state.ops_dagster_graphql = graphql
+    if editable:
+        # 운영 브리지가 띄울 때 만드는 것과 같다.
+        app.state.map_collections = build_map_collections(
+            settings=settings, engine=engine, graphql=graphql, client=client,
+            audit=ActionStore(engine, MAP_LEDGER, fingerprint_key=b"test" * 8),
+            resources=None, editable=True,
+        )
+    return app
+
+
+@pytest.fixture
+async def screen(
+    api_runtime_engine: AsyncEngine, migrated_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[_Screen]:
+    monkeypatch.setattr(api_db, "_get_engine", lambda: api_runtime_engine)
+    dagster = _Dagster(migrated_engine)
+    app = _app(api_runtime_engine, dagster, editable=True)
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://test"
+        ) as http:
+            yield _Screen(http, dagster, migrated_engine)
+    finally:
+        await app.state.ops_dagster_client.aclose()
+        async with migrated_engine.begin() as connection:
+            await connection.execute(text("DELETE FROM ops.dagster_schedule_settings"))
+
+
+async def test_change_and_restore_keep_stopped_schedules_stopped(screen: _Screen) -> None:
+    """꺼 둔 일정의 주기를 바꾸고 되돌려도 꺼진 채다. 상태를 바꾸는 요청은 한 번도 없다."""
+    screen.dagster.stopped = {_PLACE, _LICENSES}
+    before = await screen.items()
+    assert before.keys() == DEFAULT_SCHEDULE_CRONS.keys()
+    assert before[_PLACE]["enabled"] is before[_LICENSES]["enabled"] is False
+
+    saved = await screen.save(_CHANGED, 0)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["data"]["result"] == "accepted"
+    changed = (await screen.items())[_PLACE]
+    assert (changed["current"]["cron"], changed["revision"]) == (_CHANGED, 1)
+    assert (changed["applied"], changed["enabled"]) == (True, False)
+    row = (await read_schedule_settings(screen.engine))[_PLACE]
+    assert (row.cron, row.base_cron, row.updated_by) == (_CHANGED, _DEFAULT, "tester")
+    assert row.applied
+
+    restored = await screen.save(None, 1, shown=_CHANGED)
+    assert restored.status_code == 200, restored.text
+    after = await screen.items()
+    assert after[_PLACE]["current"]["cron"] == _DEFAULT
+    assert after[_PLACE]["enabled"] is after[_LICENSES]["enabled"] is False
+    assert screen.dagster.reloads == 2
+    mutations = [query for query in screen.dagster.documents if "mutation" in query]
+    assert len(mutations) == 2
+    assert not any(
+        word in query
+        for query in mutations
+        for word in ("resetSchedule", "startSchedule", "stopRunningSchedule")
+    )
+
+
+def test_no_action_clears_a_stored_schedule_state() -> None:
+    assert "schedule.reset" not in ACTION_SPECS
+
+
+async def test_locked_too_often_and_stale_changes_are_refused(screen: _Screen) -> None:
+    locked = await screen.save("0 3 5 * *", 0, schedule=_LICENSES)
+    assert (locked.status_code, locked.json()["code"]) == (409, "SCHEDULE_LOCKED")
+    often = await screen.save("5 2 * * *", 0)
+    assert (often.status_code, often.json()["code"]) == (409, "INTERVAL_OUT_OF_RANGE")
+    wrong = await screen.save("99 2 11 * *", 0)
+    assert wrong.json()["code"] == "PARAM_INVALID_CRON"
+    stale = await screen.save(_CHANGED, 4)
+    assert (stale.status_code, stale.json()["code"]) == (409, "REVISION_CONFLICT")
+    assert await read_schedule_settings(screen.engine) == {}
+    assert screen.dagster.reloads == 0
+
+
+async def test_only_administrators_change_a_schedule(screen: _Screen) -> None:
+    viewer = _headers("viewer")
+    service = {"X-Kor-Travel-Map-Ops-Token": _OPS_TOKEN, "X-Kor-Travel-Map-Ops-Scope": "ops:read"}
+    for headers in (viewer, service):
+        shown = await screen.items(headers)
+        assert not any(item["allowed_actions"] for item in shown.values())
+        refused = await screen.save(_CHANGED, 0, headers=headers)
+        assert refused.status_code == 403, refused.text
+    assert (await screen.http.get("/v1/ops/collections")).status_code == 401
+    assert await read_schedule_settings(screen.engine) == {}
+
+
+async def test_collection_with_its_policy_off_is_marked_and_cannot_change(
+    screen: _Screen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def off(_session: object) -> dict[str, dict[str, bool]]:
+        return {_job(_PLACE): {"standard_museums": False}}
+
+    monkeypatch.setattr("kortravelmap.api.ops_collections.list_operation_refresh_states", off)
+    item = (await screen.items())[_PLACE]
+    assert POLICY_OFF_MESSAGE in json.dumps(item, ensure_ascii=False)
+    refused = await screen.save(_CHANGED, 0)
+    assert refused.status_code == 409, refused.text
+    assert await read_schedule_settings(screen.engine) == {}
+
+
+async def test_process_without_the_bridge_only_shows(
+    api_runtime_engine: AsyncEngine, migrated_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api_db, "_get_engine", lambda: api_runtime_engine)
+    dagster = _Dagster(migrated_engine)
+    app = _app(api_runtime_engine, dagster, editable=False)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app), base_url="http://test"
+    ) as http:
+        view = _Screen(http, dagster, migrated_engine)
+        shown = (await view.items())[_PLACE]
+        assert shown["current"]["cron"] == _DEFAULT
+        refused = await view.save(_CHANGED, 0)
+        assert refused.status_code in (409, 503), refused.text
+    await app.state.ops_dagster_client.aclose()
+    assert await read_schedule_settings(migrated_engine) == {}
+
+
+async def test_other_views_read(screen: _Screen) -> None:
+    for path in ("/timeline", "/live", f"/{_PLACE}", f"/{_PLACE}/preview?cron=5 2 11 * *"):
+        response = await screen.http.get(f"/v1/ops/collections{path}", headers=_headers("viewer"))
+        assert response.status_code == 200, (path, response.text)
+        assert response.headers["cache-control"] == "no-store"
+
+
+async def test_slower_schedule_moves_the_freshness_limit(screen: _Screen) -> None:
+    """한 달에서 두 달로 늘리면 신선도 기준도 두 배가 되고, 바꾼 때부터 센다."""
+    assert next(s for s in CATALOG.specs if s.schedule == _PLACE).edit.max_interval is not None
+    assert (await screen.save("5 2 11 */2 *", 0)).status_code == 200
+    settings = await read_schedule_settings(screen.engine)
+    state = DatasetScheduleState("dagster_operation_key_tag", "RUNNING", (_PLACE,), (_PLACE,), None)
+    index = DatasetScheduleIndex("ok", (), {"museums": state}).with_settings(settings)
+    slowed = index.for_operation_keys(("museums",))
+    assert 1.9 < slowed.slower < 2.1
+    assert slowed.slower_since is not None
+    assert datetime.now(UTC) - slowed.slower_since < timedelta(minutes=1)
+    faster = {_PLACE: settings[_PLACE].__class__(**{
+        **{name: getattr(settings[_PLACE], name) for name in settings[_PLACE].__slots__},
+        "applied_cron": "5 2 1,15 * *",
+    })}
+    same = DatasetScheduleIndex("ok", (), {"museums": state}).with_settings(faster)
+    assert same.for_operation_keys(("museums",)).slower == 1.0

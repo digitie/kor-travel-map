@@ -20,7 +20,6 @@ import importlib
 import json
 import logging
 import pathlib
-import re
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -43,9 +42,7 @@ from kortravelmap.infra.outbound_http import (
     DATAGOKR_CALL_TARGET,
     KHOA_CALL_TARGET,
     KNPS_CALL_TARGET,
-    KRFOREST_CALL_TARGET,
     KRHERITAGE_CALL_TARGET,
-    KRMOUNT_CALL_TARGET,
     MCST_CALL_TARGET,
     VISITKOREA_CALL_TARGET,
     aclose_outbound_transport,
@@ -53,6 +50,9 @@ from kortravelmap.infra.outbound_http import (
     outbound_provider_transport,
 )
 from kortravelmap.infra.provider_credentials import effective_credential
+from kortravelmap.providers.knps import (
+    DATASET_KEY_CULTURAL_RESOURCES as KNPS_CULTURAL_RESOURCES_DATASET_KEY,
+)
 from kortravelmap.providers.tourapi_durunubi import DurunubiCourseRecord
 from kortravelmap.providers.visitkorea import festival_window_start
 from kortravelmap.providers.visitkorea_attractions import (
@@ -96,13 +96,7 @@ __all__ = [
     "KhoaBeachSnapshotIncomplete",
     "fetch_khoa_beaches",
     "fetch_seoul_open_data_bookstores",
-    "fetch_knps_geometry_records",
-    "fetch_knps_point_records",
-    "fetch_krforest_arboretums",
-    "fetch_krforest_dulle_trails",
-    "fetch_krforest_landslide_forecast_issues",
-    "fetch_krforest_mountain_trails",
-    "fetch_krforest_recreation_forests",
+    "fetch_knps_cultural_resources",
     "fetch_krheritage_events",
     "fetch_krheritage_items",
     "KRHERITAGE_DETAIL_FAILURE_MAX",
@@ -130,12 +124,8 @@ __all__ = [
     "fetch_visitkorea_tourist_attractions",
     "fetch_tourapi_photo_gallery_rows",
     "TourApiPhotoGalleryIncomplete",
-    "fetch_krforest_welfare",
-    "fetch_knps_geosites",
     "fetch_datagokr_river_museums",
     "fetch_datagokr_visiting_breweries",
-    "fetch_krmount_points",
-    "fetch_krmount_courses",
     "fetch_tourapi_durunubi_courses",
     "DurunubiSnapshotIncomplete",
     "VisitKoreaAttractionSnapshotIncomplete",
@@ -759,304 +749,20 @@ def fetch_mois_license_records(
         engine.dispose()
 
 
-async def fetch_knps_point_records(
+async def fetch_knps_cultural_resources(
     settings: KorTravelMapSettings,
 ) -> AsyncIterator[Any]:
-    """KNPS point file dataset record를 knps public client로 stream한다.
+    """국립공원 문화자원 파일의 typed record(``KnpsPlaceRecord``)를 흘린다.
 
-    ``settings.knps_point_dataset_key``의 keyless file dataset을 받아
-    ``client.files.read_place_records(key)``의 typed record(``KnpsPlaceRecord``,
-    krtour ``KnpsPointRecord`` Protocol 충족 — provider가 헤더 정규화)를 yield한다.
-    krtour 측 best-guess 컬럼 매핑이 아니라 provider(python-knps-api>=0.2)의 typed
-    record를 직접 소비한다(ADR-044). 다운로드/파싱은 async이므로 async generator다.
-    dataset key가 카탈로그에 없으면 명확히 실패한다(keyless라 credential은 없음).
+    원천은 공개 파일이라 키가 없다. 헤더 정규화와 좌표 해석은 python-knps-api가 한다(ADR-044).
     """
-    dataset_key = settings.knps_point_dataset_key
     knps = cast(Any, importlib.import_module("knps"))
     provider_transport = outbound_provider_transport(KNPS_CALL_TARGET)
     client = knps.KnpsClient(http_transport=provider_transport)
     try:
         note_upstream_request()
-        records = await client.files.read_place_records(dataset_key)
+        records = await client.files.read_place_records(KNPS_CULTURAL_RESOURCES_DATASET_KEY)
         for record in records:
-            yield record
-    finally:
-        try:
-            await client.aclose()
-        finally:
-            await aclose_outbound_transport(provider_transport)
-
-
-async def fetch_knps_geometry_records(
-    settings: KorTravelMapSettings,
-) -> AsyncIterator[Any]:
-    """KNPS geometry(route/area) file dataset record를 stream한다.
-
-    ``settings.knps_geometry_dataset_key`` dataset을
-    ``client.files.read_geo_records(key)``로 받아 typed record(``KnpsGeoRecord``,
-    krtour ``KnpsGeometryRecord`` Protocol 충족, geometry는 WGS84 WKT)를 yield한다.
-    SHP polygon dataset은 provider의 ``geo`` extra가 필요할 수 있다.
-    """
-    dataset_key = settings.knps_geometry_dataset_key
-    knps = cast(Any, importlib.import_module("knps"))
-    provider_transport = outbound_provider_transport(KNPS_CALL_TARGET)
-    client = knps.KnpsClient(http_transport=provider_transport)
-    try:
-        note_upstream_request()
-        records = await client.files.read_geo_records(dataset_key)
-        for record in records:
-            yield record
-    finally:
-        try:
-            await client.aclose()
-        finally:
-            await aclose_outbound_transport(provider_transport)
-
-
-#: krforest 페이지네이션의 **절대** 상한. ``num_of_rows=1000``이므로 1장 = 1,000행이다.
-#: 선언 건수(``total_count``)를 알면 헬퍼가 그 아래에서 상한을 잡는다.
-#:
-#: **처음 적은 전제가 낡아서 prod를 멈췄다.** 그 자리에 "이 네 dataset은 10장
-#: 근처도 아니다 — 휴양림·산악기상·산불위험·산사태 모두 수천 행대"라고 적었는데,
-#: 산사태 예보발령은 그 뒤로 자라 2026-09-19 실측에서 **10,562건**을 선언했다.
-#: 상한 10장(=10,000행)에 걸려 `ProviderPaginationOverrun`으로 job이 매번
-#: 실패했다. 검사기가 제 일을 한 것이지만(조용한 절단 대신 시끄러운 실패),
-#: 숫자의 근거가 **그때 한 번 센 값**이었던 것이 문제다.
-#:
-#: 그래서 숫자를 올리면서 근거를 :data:`_KRFOREST_LARGEST_DECLARED_ROWS`로
-#: 꺼내 둔다 — 상한이 그 값의 두 배를 넘는지 검사가 센다. 다음에 어떤 dataset이
-#: 이 여유를 먹으면 **prod가 아니라 CI에서** 먼저 말한다.
-#:
-#: **남은 구조 문제**: 산사태 예보발령은 발령마다 행이 쌓이는 append-only 피드라
-#: 계속 자란다. run마다 전 이력을 다시 걷는 지금 형태는 절대 상한을 언젠가 또
-#: 먹는다 — 증분 수집(최근 발령분만)으로 바꾸는 것이 옳은 처방이고, 그것은
-#: 이 상수와 별건이다.
-#:
-#: **라이브러리 iterator를 버린 이유는 폭주가 아니라 조용한 절단이다.** 처음 이
-#: 자리에 "``max_pages``를 주지 않으면 10,000페이지까지 간다"고 적었는데 **거꾸로**였다
-#: (적대 리뷰 지적). ``krforest``의 ``iter_pages``는
-#: ``page_ceiling = min(max(ceil(total_count / num_of_rows), 1), 10_000)``이라
-#: 10,000은 **추정치의 천장**이지 fallback이 아니다. 그리고 응답에 ``totalCount``가
-#: 없으면 ``_http.py``가 ``total_count = len(items)``로 채우므로 추정치가 **1**이 되고,
-#: 라이브러리는 1페이지만 읽고 **조용히 ``return``한다**. 10,000에 닿으려면 upstream이
-#: 천만 건 이상을 선언해야 한다.
-#:
-#: 즉 실제 위험은 "쿼터 폭주"가 아니라 **행 누락이 성공으로 보이는 것**이다. 이
-#: 저장소의 헬퍼는 짧은 페이지를 마지막 페이지로 읽지 않고, 상한을 넘기면
-#: ``ProviderPaginationOverrun``으로 시끄럽게 실패한다.
-#:
-#: ``max_pages``가 아니라 ``absolute_max_pages``로 넘긴다. 전자는 천장이 아니라
-#: **바닥**이라 upstream이 선언한 건수가 그 위로 올려 버린다 — 처음에 그것을
-#: ``max_pages``로 줬다가, 선언 건수를 10억으로 둔 테스트가 1,000페이지를 전부 걷는
-#: 것을 보고 알았다.
-#: 지금까지 **실제로 관측한** krforest 최대 선언 건수.
-#:
-#: 2026-09-19 산사태 예보발령 10,562건(`ProviderPaginationOverrun` 문구에서 읽음).
-#: 나머지 셋(휴양림·산악기상·산불위험)은 이번에 다시 재지 않았다 — 이 값은
-#: "우리가 본 것"이지 "상류의 상한"이 아니다.
-_KRFOREST_LARGEST_DECLARED_ROWS: Final = 10_562
-
-_KRFOREST_MAX_PAGES: Final = 40
-
-
-async def _iter_krforest_records(
-    endpoint: Callable[..., Awaitable[Any]],
-    *,
-    label: str,
-    num_of_rows: int = 1000,
-    budget: upstream_retry.RetryBudget | None = None,
-) -> AsyncIterator[Any]:
-    """krforest 페이지 API를 **상한이 있는** 저장소 공통 규칙으로 순회한다.
-
-    페이지마다 호출 단위 재시도 경계를 지난다 — ``ForestNoDataError``(``failure_kind="no_data"``)
-    는 일시 오류가 아니므로 재시도 없이 그대로 페이지 끝 판정으로 간다.
-    """
-
-    krforest = cast(Any, importlib.import_module("krforest"))
-    call_budget = budget if budget is not None else upstream_retry.RetryBudget()
-
-    async def _page(page_no: int) -> ProviderPage:
-        page = await provider_call_with_retry(
-            partial(endpoint, page_no=page_no, num_of_rows=num_of_rows),
-            label=f"{label} p{page_no}",
-            budget=call_budget,
-            count_retries=True,
-        )
-        return ProviderPage(items=page.items, total_count=page.total_count)
-
-    async for record in aiter_paginated_items(
-        _page,
-        num_of_rows=num_of_rows,
-        label=label,
-        absolute_max_pages=_KRFOREST_MAX_PAGES,
-        end_of_pages=(krforest.ForestNoDataError,),
-        # **첫 페이지 NODATA는 종료가 아니라 실패다.** 이 네 fetcher는 전부
-        # authoritative snapshot 적재로 흘러가고, 그중 산악기상·산불위험은
-        # `retire_absent_from_snapshot=True`로 적재된다 — 빈 snapshot 하나가 그
-        # source의 feature를 **전부 은퇴**시킨다. 종전 라이브러리 iterator는
-        # `ForestNoDataError`를 잡지 않아 asset이 시끄럽게 죽었고, 이 헬퍼로
-        # 옮기며 `end_of_pages`를 단 것이 그 신호를 삼켰다(2026-09-13 적대 리뷰).
-        first_page_end_of_pages_is_failure=True,
-        warn=_LOGGER.warning,
-    ):
-        yield record
-
-
-async def fetch_krforest_recreation_forests(
-    settings: KorTravelMapSettings,
-) -> AsyncIterator[Any]:
-    """전국휴양림표준데이터(15013111) 공개 파일을 서비스키 없이 stream한다.
-
-    Open API(``tn_pubr_public_rcrfrst_api``, 종전 krforest ``travel.standard_recreation_forests``)는
-    Map 운영 키와 krforest 라이브러리 키 **둘 다** 403이다(2026-12-02) — 이 asset은 그 뒤로
-    매번 실패했다. 포털 공개 파일은 키 없이 전체 snapshot(실측 186행)을 준다. 행은
-    ``python-datagokr-api``의 ``PublicRecreationForest``(``RecreationForestItem`` Protocol 충족)다.
-
-    dataset key(``krforest_recreation_forests``)와 provider 신원(``python-krforest-api``)은
-    레지스트리 신원이자 ``feature_id`` 입력이라 그대로 둔다 — 원천 라이브러리만 바뀐다.
-    행 선택(경상남도 도청 재등록·같은 키 — ``select_recreation_forest_rows``)은 asset이 snapshot
-    전량을 보고 한다. 여기서는 거르지 않고 원문 정렬 순서로만 내준다.
-    """
-    # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
-    datagokr = cast(Any, importlib.import_module("datagokr"))
-    provider_transport = outbound_provider_transport(DATAGOKR_CALL_TARGET)
-    client = datagokr.DataGoKrClient(http_transport=provider_transport)
-    try:
-        records = await _read_datagokr_standard_file(
-            settings, client.recreation_forest, label="datagokr recreation_forest file"
-        )
-    finally:
-        try:
-            await client.aclose()
-        finally:
-            await aclose_outbound_transport(provider_transport)
-    for record in _in_canonical_order(records):
-        yield record
-
-
-async def fetch_krforest_arboretums(
-    settings: KorTravelMapSettings,
-) -> AsyncIterator[Any]:
-    """휴양림 수목원 SHP record를 krforest public client로 stream한다.
-
-    ``ForestClient.travel.recreation_forest_arboretums()``(SHP 다운로드+파싱, WGS84
-    point)의 record(``ForestSpatialPoint``, krtour ``ForestSpatialItem`` Protocol
-    충족)를 yield한다. SHP 파싱은 provider의 ``geo`` extra가 필요할 수 있다(배포
-    환경 의존, 실 fetch 검증은 T-212e). file 다운로드도 data.go.kr key를 쓴다.
-    """
-    secret = effective_credential(settings, "data_go_kr_service_key")
-    if secret is None:
-        raise ProviderCredentialMissing(
-            "krforest arboretums live fetch에는 "
-            "KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY (source DATA_GO_KR_SERVICE_KEY)가 "
-            "필요하다."
-        )
-    api_key = secret.get_secret_value()
-
-    krforest = cast(Any, importlib.import_module("krforest"))
-    provider_transport = outbound_provider_transport(KRFOREST_CALL_TARGET)
-    client = krforest.ForestClient(api_key=api_key, http_transport=provider_transport)
-    try:
-        # 호출 1회가 provider 안에서 popup 페이지 + 본문 파일 >=2건을 받는다.
-        # 그 배수는 provider 내부라 여기서는 1로 센다 - 그래서 이름이 `_min`이다.
-        note_upstream_request()
-        records = await client.travel.recreation_forest_arboretums()
-        for record in records:
-            yield record
-    finally:
-        try:
-            await client.aclose()
-        finally:
-            await aclose_outbound_transport(provider_transport)
-
-
-async def fetch_krforest_mountain_trails(
-    settings: KorTravelMapSettings,
-) -> AsyncIterator[Any]:
-    """산림청 등산로 SHP route feature를 `ForestSpatialFeature`로 stream한다."""
-
-    secret = effective_credential(settings, "data_go_kr_service_key")
-    if secret is None:
-        raise ProviderCredentialMissing(
-            "krforest mountain trails live fetch에는 "
-            "KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY (source DATA_GO_KR_SERVICE_KEY)가 "
-            "필요하다."
-        )
-    krforest = cast(Any, importlib.import_module("krforest"))
-    provider_transport = outbound_provider_transport(KRFOREST_CALL_TARGET)
-    client = krforest.ForestClient(
-        api_key=secret.get_secret_value(), http_transport=provider_transport
-    )
-    try:
-        # SHP 다운로드 1회가 provider 안에서 popup 페이지 + 본문 파일 >=2건을
-        # 받는다. 그 배수는 provider 내부라 여기서는 1로 센다 - 이름이 `_min`인
-        # 이유이고, 위 arboretums와 같은 형태다.
-        note_upstream_request()
-        records = await client.travel.forest_trail_file_features()
-        for record in records:
-            yield record
-    finally:
-        try:
-            await client.aclose()
-        finally:
-            await aclose_outbound_transport(provider_transport)
-
-
-async def fetch_krforest_dulle_trails(
-    settings: KorTravelMapSettings,
-) -> AsyncIterator[Any]:
-    """산림청 둘레길 SHP route feature를 `ForestSpatialFeature`로 stream한다."""
-
-    secret = effective_credential(settings, "data_go_kr_service_key")
-    if secret is None:
-        raise ProviderCredentialMissing(
-            "krforest dulle trails live fetch에는 "
-            "KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY (source DATA_GO_KR_SERVICE_KEY)가 "
-            "필요하다."
-        )
-    krforest = cast(Any, importlib.import_module("krforest"))
-    provider_transport = outbound_provider_transport(KRFOREST_CALL_TARGET)
-    client = krforest.ForestClient(
-        api_key=secret.get_secret_value(), http_transport=provider_transport
-    )
-    try:
-        # SHP 다운로드 1회가 provider 안에서 popup 페이지 + 본문 파일 >=2건을
-        # 받는다. 그 배수는 provider 내부라 여기서는 1로 센다 - 이름이 `_min`인
-        # 이유이고, 위 arboretums와 같은 형태다.
-        note_upstream_request()
-        records = await client.travel.dulle_trail_features()
-        for record in records:
-            yield record
-    finally:
-        try:
-            await client.aclose()
-        finally:
-            await aclose_outbound_transport(provider_transport)
-
-
-async def fetch_krforest_landslide_forecast_issues(
-    settings: KorTravelMapSettings,
-) -> AsyncIterator[Any]:
-    """산사태 예보발령·해제 typed row를 페이지 단위로 stream한다(C05D)."""
-
-    secret = effective_credential(settings, "data_go_kr_service_key")
-    if secret is None:
-        raise ProviderCredentialMissing(
-            "krforest landslide forecast live fetch에는 "
-            "KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY (source DATA_GO_KR_SERVICE_KEY)가 "
-            "필요하다."
-        )
-    krforest = cast(Any, importlib.import_module("krforest"))
-    provider_transport = outbound_provider_transport(KRFOREST_CALL_TARGET)
-    client = krforest.ForestClient(
-        api_key=secret.get_secret_value(), http_transport=provider_transport
-    )
-    try:
-        async for record in _iter_krforest_records(
-            client.safety.landslide_forecast_issues,
-            label="krforest safety.landslide_forecast_issues",
-            budget=provider_call_retry_budget(settings, expected_calls=_KRFOREST_MAX_PAGES),
-        ):
             yield record
     finally:
         try:
@@ -1822,8 +1528,8 @@ async def fetch_standard_parking_lots(
     Open API(``tn_pubr_prkplce_info_api``)는 운영 키가 활용신청되지 않아 403
     (``SERVICE_KEY_IS_NOT_REGISTERED_ERROR``)이다 — 마지막 성공 2026-11-03. 포털 공개
     파일은 키를 받지 않는다(2026-11-10 실측 18,994행). 행은 같은 ``PublicParkingLot``
-    모델이고 자연키 ``prkplce_no``도 같은 값이라 feature identity가 바뀌지 않는다(prod
-    17,986 entity 중 17,875가 파일에 있다).
+    모델이다. ``prkplce_no``가 같은 행이 여럿이라(기관마다 같은 번호를 쓴다) 거르지 않고 모두
+    내준다 — 어느 장소인지는 적재가 저장된 장소와 대조해 정한다(``core.parking_match``).
     """
     # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
     datagokr = cast(Any, importlib.import_module("datagokr"))
@@ -1838,7 +1544,7 @@ async def fetch_standard_parking_lots(
             await client.aclose()
         finally:
             await aclose_outbound_transport(provider_transport)
-    for record in _one_row_per_parking_number(records):
+    for record in records:
         yield record
 
 
@@ -1855,34 +1561,9 @@ def _in_canonical_order(records: Sequence[Any]) -> list[Any]:
     자연키 ``이름::도로명``이 같은 행이 박물관 26·관광지 18개 키에 있고 내용이 다르다
     (2026-11-10 실측). 적재는 같은 키를 나중 행으로 덮으므로 파일 순서가 바뀌면 남는 행이
     바뀐다 — 순서를 원문으로 고정하면 같은 행이 남는다. 키는 변환이 만들므로 여기서 거르지
-    않는다(주차장은 번호가 원천 필드라 거른다).
+    않는다.
     """
     return sorted(records, key=_canonical_raw)
-
-
-def _one_row_per_parking_number(records: Sequence[Any]) -> list[Any]:
-    """같은 ``prkplce_no``의 행 중 하나만 남긴다 — 파일 순서와 무관하게 같은 행을.
-
-    공개 파일의 ``PRKPLCE_NO``는 18,994행 중 17,878개만 고유하고 같은 번호의 행 내용이 다르다
-    (2026-11-10 실측 1,030개 번호). 적재는 같은 번호를 한 entity로 덮으므로 남는 행이 순서에
-    달리면 run마다 내용이 뒤집힐 수 있다. 원문(``raw``)을 정렬 JSON으로 만든 값이 가장 작은 행을
-    고른다. 번호 없는 행은 그대로 둔다(변환이 이름·주소로 키를 만든다). 순서는 처음 나온 자리.
-    """
-    chosen: dict[str, tuple[str, int]] = {}
-    for index, record in enumerate(records):
-        number = getattr(record, "prkplce_no", None)
-        if not number:
-            continue
-        digest = _canonical_raw(record)
-        kept = chosen.get(number)
-        if kept is None or digest < kept[0]:
-            chosen[number] = (digest, index)
-    keep = {index for _, index in chosen.values()}
-    return [
-        record
-        for index, record in enumerate(records)
-        if not getattr(record, "prkplce_no", None) or index in keep
-    ]
 
 
 #: TourAPI 축제 목록 한 페이지 행 수. ``searchFestival2``는 1,000행 페이지를 준다 — 수집 창
@@ -2840,70 +2521,3 @@ async def fetch_datagokr_visiting_breweries(settings: KorTravelMapSettings) -> A
             yield row
 
 
-async def fetch_krforest_welfare(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
-    from krforest import ForestClient
-
-    async with (
-        _travel_transport(KRFOREST_CALL_TARGET) as logged,
-        ForestClient(http_transport=logged, files_only=True) as client,
-    ):
-        for institution in await client.travel.forest_welfare_institutions():
-            yield institution
-
-
-async def fetch_knps_geosites(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
-    from knps import KnpsClient
-
-    async with (
-        _travel_transport(KNPS_CALL_TARGET) as logged,
-        KnpsClient(
-            http_transport=logged,
-        ) as client,
-    ):
-        for place in await client.files.read_place_records("geosites"):
-            yield place
-
-
-async def fetch_krmount_points(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
-    from krmount import OPEN_APIS, MountClient
-
-    # 승인은 자료 번호별이다. 요청 전에 목록을 검사하고 SDK 추가 항목은 자동 채택하지 않는다.
-    raw_ids = settings.krmount_point_dataset_ids
-    if not re.fullmatch(r"[0-9]{8}(?:,[0-9]{8}){0,16}", raw_ids):
-        raise ValueError("KOMOUNT: 잘못된 숲길 지점 자료 번호 목록")
-    numbers = raw_ids.split(",")
-    if len(set(numbers)) != len(numbers) or not set(numbers).issubset(OPEN_APIS):
-        raise ValueError("KOMOUNT: 중복 또는 미등록 숲길 지점 자료 번호")
-
-    secret = effective_credential(settings, "data_go_kr_service_key")
-    if not secret:
-        raise ProviderCredentialMissing("KOMOUNT service key required")
-    async with MountClient(
-        transport=_travel_transport(KRMOUNT_CALL_TARGET), service_key=secret.get_secret_value()
-    ) as client:
-        for number in numbers:
-            observed = False
-            async for record in client.iter_records(number):
-                observed = True
-                yield number, record
-            if not observed:
-                raise ValueError(f"KOMOUNT {number}: 빈 지점 응답")
-
-
-async def fetch_krmount_courses(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
-    from itertools import islice
-
-    from krmount import GPX_DATASETS, MountClient, iter_gpx
-
-    async with MountClient(
-        transport=_travel_transport(KRMOUNT_CALL_TARGET),
-    ) as client:
-        for number in GPX_DATASETS:
-            tracks = iter_gpx(await client.download(number))
-            count = 0
-            while batch := await asyncio.to_thread(list, islice(tracks, 32)):
-                count += len(batch)
-                for track in batch:
-                    yield number, track
-            if not count:
-                raise ValueError(f"KOMOUNT {number}: empty GPX archive")

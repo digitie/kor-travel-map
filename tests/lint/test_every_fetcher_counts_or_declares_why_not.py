@@ -92,14 +92,8 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
     {
         "fetch_datagokr_file_data_records",
         "fetch_khoa_beaches",
-        "fetch_knps_geometry_records",
-        "fetch_knps_point_records",
+        "fetch_knps_cultural_resources",
         "fetch_kor_travel_concierge_youtube_features",
-        "fetch_krforest_arboretums",
-        "fetch_krforest_dulle_trails",
-        "fetch_krforest_landslide_forecast_issues",
-        "fetch_krforest_mountain_trails",
-        "fetch_krforest_recreation_forests",
         "fetch_krheritage_events",
         "fetch_krheritage_items",
         "fetch_mcst_culture_records",
@@ -113,12 +107,8 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_standard_city_parks",
         "fetch_standard_rural_experience_villages",
         # ADR-130 두루누비 — 목록 두 개(`_durunubi_list`)와 코스별 GPX를 호출마다 센다.
-        "fetch_krforest_welfare",
-        "fetch_knps_geosites",
         "fetch_datagokr_river_museums",
         "fetch_datagokr_visiting_breweries",
-        "fetch_krmount_points",
-        "fetch_krmount_courses",
         "fetch_tourapi_durunubi_courses",
         "fetch_visitkorea_attraction_details",
         "fetch_visitkorea_detail_ops",
@@ -222,7 +212,7 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: 관광 7종은 SDK transport 또는 Transport export 요청 시도마다 센다.
 #: Map #1706 — Weather export 진입점 4개 종료.
 #: Map #1707 — 수집기 10개 제거. 남은 진입점 전수를 대조한다.
-_EXPECTED_FULLY_COUNTED: int = 37
+_EXPECTED_FULLY_COUNTED: int = 27
 
 
 def _module_trees() -> dict[str, ast.Module]:
@@ -343,7 +333,7 @@ def _counting_definitions() -> set[tuple[str, str]]:
     """``note_upstream_request``를 **직접 또는 간접으로** 부르는 정의.
 
     전이 폐쇄를 도는 이유는 대부분의 fetcher가 헬퍼를 통해 세기 때문이다
-    (``iter_paginated_items``·``_iter_krforest_records``·``_OpinetCallBudget.spend``).
+    (``iter_paginated_items``·``aiter_paginated_items``·``_OpinetCallBudget.spend``).
     호출측에는 bare name밖에 없으므로 폐쇄는 leaf 이름으로 전파하되, 키는
     ``(모듈, qualname)``으로 유지해 어느 정의가 세는지를 구분한다.
     """
@@ -413,7 +403,8 @@ def test_the_universe_cannot_shrink_without_editing_this_file() -> None:
     # 2026-10-24 27 → 31: ADR-114 2단계 weather 상태 fetcher 넷.
     # 2026-10-26 31 → 32: Rest 단일응답 진입점을 명시 등록한다.
     # 2026-10-28 32 → 31: ADR-117이 그 Rest 스냅샷 진입점을 지웠다(코드 삭제).
-    assert len(_EXPECTED_FETCHERS) >= 31, (
+    # 2026-12-23 31 → 29: 숲·산 진입점이 ADR-139로 사라졌다.
+    assert len(_EXPECTED_FETCHERS) >= 29, (
         f"진입점 목록이 {len(_EXPECTED_FETCHERS)}개로 줄었다. 진짜로 사라진 "
         "진입점이면 이 하한도 함께 낮춰라 — 그 편집이 리뷰에 보여야 한다."
     )

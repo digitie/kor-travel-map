@@ -6,10 +6,10 @@ import { travelGroup, travelOptions, travelPlaceLabel } from "./travel-map";
 for (const clustered of [true, false]) {
   it(`여행 필터를 URL과 캐시 키에 반영한다 (clustered=${clustered})`, () => {
     const box = { min_lon: 127, max_lon: 128, min_lat: 36, max_lat: 37, zoom: 14 };
-    const params = { ...box, ...travelOptions["100대 명산"] };
+    const params = { ...box, ...travelOptions["두루누비"] };
     const path = adminFeaturesInBoundsPath(params, { clustered });
-    expect(path).toContain("geometry_source=krmount_gpx");
-    expect(path).toContain("dataset_id=15098177");
+    expect(path).toContain("geometry_source=tourapi_durunubi_gpx");
+    expect(path).toContain("dataset_id=15101974");
     expect(adminFeaturesInBoundsPath({ ...box, ...travelOptions["졸음쉼터"] }, { clustered }))
       .toContain("travel_place=rest_area");
     const keys = Object.values(travelOptions).map((option) =>

@@ -3,8 +3,8 @@
 /**
  * 스케줄 탭 — 공용 `ScheduleBoard`(parity §2.1) + 고른 대상의 운영 동작 이력(`ActionHistory`, G2).
  *
- * cron override 편집·해제(`schedule.set_cron`·`schedule.clear_cron`), 즉시 실행(`job.launch`), 시작·중지·상태
- * reset은 모두 서버가 행에 내려 준 동작이다. 결과 미상(`unknown`) 동작은 이력에서 운영자가 확정한다
+ * 시작·중지와 즉시 실행(`job.launch`)은 서버가 행에 내려 준 동작이다. 주기는 `/ops/collections`에서 바꾼다.
+ * 결과 미상(`unknown`) 동작은 이력에서 운영자가 확정한다
  * (`POST {ops}/actions/{id}/resolve`) — 옛 schedule claim 해소를 대신한다. deep link `?schedule=<이름>`(센서는
  * `?schedule=sensor:<이름>`)이 고른 행이다.
  */

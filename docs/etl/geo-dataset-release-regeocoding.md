@@ -237,11 +237,10 @@ dataset 단위 all-or-nothing 한 transaction이고 pool을 claim하지 않으�
    AND is_enabled` ⋈ `provider_datasets.is_active`(`head-schema.sql:18458-18470`) → `(operation_key,
    provider_dataset_id)` 쌍(**항목 모양 — 구현 T-GR-04 결정**: 항목 1행 = Dagster run 1개다.
    `(operation_key, run_config)`가 같은 dataset은 `provider_dataset_ids` 배열 하나로 묶인다 — MCST는
-   dataset 13개가 run 1개, KNPS는 dataset마다 run_config가 달라 항목 5개. `attempt_seq`는 같은 행에서
+   dataset 13개가 run 1개. `attempt_seq`는 같은 행에서
    단조 증가하고 UNIQUE에 넣지 않는다 — 시도 이력은 Dagster run tag가 갖는다; 단순성). geo 의존 여부는 `GEO_DEPENDENT_OPERATION_KEYS`(결정 3 — pool lint의 AST 유도와 집합
    동등으로 고정된 core 상수)로 본다.
-   KNPS처럼 job 1개에 dataset 5개가 결박된 operation은 dataset마다 항목 1개 + **run_config를 dataset마다**
-   (`knps_schedule_binding`의 꼴, `schedules.py:158-165`). 쿼터 민감 dataset은 `source_mode=replay`(결정 7).
+   쿼터 민감 dataset은 `source_mode=replay`(결정 7).
    `DISABLED_FEATURE_LOAD_OPERATION_KEYS`(`schedules.py:556-560`)는 `skipped(disabled)` — 센서·수동 `/detect`
    모두 같은 함수.
 4. **직렬 진행, tick당 최대 1건.** Skip 조건이 먼저다 — 활성 `feature_update_request_worker` run이 있으면

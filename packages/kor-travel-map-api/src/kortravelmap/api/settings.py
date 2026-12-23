@@ -7,10 +7,12 @@ import re
 import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from kortravelcommon.origins import normalize_origin
+from kortravelcommon.service_tokens import NEXT_SUFFIX, ServiceKey, Slot
 from pydantic import (
     AliasChoices,
     BaseModel,
@@ -32,7 +34,8 @@ __all__ = [
     "InboundCredential",
     "inbound_credential_problems",
     "ops_telemetry_setting_problems",
-    "inbound_credentials",
+    "cache_target_service_keys",
+    "inbound_service_keys",
 ]
 
 
@@ -141,6 +144,53 @@ _INBOUND_DIGEST_CREDENTIALS: tuple[tuple[str, str, str], ...] = (
     ),
 )
 
+#: 부르는 쪽과 따로 배포하면서 바꿀 수 있는 키의 설정 필드. 필드마다 다음 키(이름 뒤에 ``_next``)를
+#: 하나 더 받고, 지금 키와 다음 키의 권한은 같다. 관리 화면의 비밀, 지표 토큰, 서명 키는 해당 없다.
+_ROTATING_TOKENS: tuple[str, ...] = (
+    "service_token",
+    "ops_read_token",
+    "ops_cancel_token",
+    "ops_logs_token",
+    "ops_fixture_token",
+)
+_ROTATING_DIGESTS: tuple[str, ...] = (
+    "pinvi_ai_research_token_sha256",
+    "pinvi_admin_features_read_token_sha256",
+    "pinvi_curation_snapshot_token_sha256",
+    "pinvi_curation_cutover_mapping_token_sha256",
+    "feature_request_token_sha256",
+    "feature_reference_reconciliation_read_token_sha256",
+    "feature_reference_reconciliation_ack_token_sha256",
+)
+_NEXT_FIELD = NEXT_SUFFIX.lower()
+_CACHE_TARGET_KEY_PREFIX = "cache-target:"
+#: 요청 기록과 감사 기록에 남길 이름. 여기 없는 키는 권한 이름을 그대로 쓴다.
+_SERVICE_ACTORS: dict[str, str] = {
+    "ops:read": "service:pinvi",
+    "ops:cancel": "service:pinvi",
+    "ops:logs": "service:pinvi",
+    "ops:fixture": "service:docker-manager",
+    "pinvi:ai-research:submit": "service:pinvi:ai-research:submit",
+    "pinvi:admin-features:read": "service:pinvi:admin-features:read",
+    "pinvi:curation-snapshot:read": "service:pinvi",
+    "pinvi:curation-cutover:read": "service:pinvi:curation-cutover",
+    "feature-request:submit": "service:feature-request",
+    "feature-reference-reconciliation:read": "service:feature-reference-reconciliation",
+    "feature-reference-reconciliation:ack": "service:feature-reference-reconciliation",
+}
+
+
+def _next_key(field_name: str) -> Any:
+    """교체 중에 함께 받는 다음 키의 설정 필드."""
+
+    env = f"KOR_TRAVEL_MAP_API_{field_name.upper()}"
+    return Field(
+        default=None,
+        validation_alias=AliasChoices(f"{env}{NEXT_SUFFIX}", f"{field_name}{_NEXT_FIELD}"),
+        description=f"``{env}``의 다음 키. 키를 바꾸는 동안에만 둔다.",
+    )
+
+
 CacheTargetServiceScope = Literal[
     "cache-target:command",
     "cache-target:read",
@@ -213,6 +263,10 @@ class CacheTargetServicePrincipalSetting(BaseModel):
             "원문 service token의 lowercase SHA-256 hex. 원문 token은 설정에 저장하지 않는다."
         ),
     )
+    next_token_sha256: str | None = Field(
+        default=None,
+        description="다음 키의 SHA-256. 키를 바꾸는 동안에만 둔다.",
+    )
     scopes: list[CacheTargetServiceScope] = Field(
         min_length=1,
         description="이 principal이 사용할 수 있는 cache-target scope 목록.",
@@ -232,10 +286,10 @@ class CacheTargetServicePrincipalSetting(BaseModel):
             )
         return value
 
-    @field_validator("token_sha256")
+    @field_validator("token_sha256", "next_token_sha256")
     @classmethod
-    def _validate_token_sha256(cls, value: str) -> str:
-        if _LOWER_SHA256_HEX_PATTERN.fullmatch(value) is None:
+    def _validate_token_sha256(cls, value: str | None) -> str | None:
+        if value is not None and _LOWER_SHA256_HEX_PATTERN.fullmatch(value) is None:
             raise ValueError("cache target service token digest must be lowercase SHA-256 hex")
         return value
 
@@ -249,7 +303,7 @@ class CacheTargetServicePrincipalSetting(BaseModel):
             raise ValueError("cache target service scopes must be unique")
         unknown = set(value) - _CACHE_TARGET_SERVICE_SCOPES
         if unknown:
-            raise ValueError("unknown cache target service scopes: " + ", ".join(sorted(unknown)))
+            raise ValueError("cache target service scopes contain an unknown scope")
         if frozenset(value) not in _CACHE_TARGET_SERVICE_SCOPES_ROLE:
             raise ValueError("cache target service scopes must match one exact role profile")
         return value
@@ -403,6 +457,7 @@ class InboundCredential:
     name: str
     sha256: str
     scope: str
+    slot: Slot = "current"
 
 
 def _inbound_credential_inventory(
@@ -412,58 +467,125 @@ def _inbound_credential_inventory(
 
     ``model_copy``/``model_construct`` 우회 객체도 읽으므로 속성은 ``getattr``로만 본다.
     compose의 ``${X:-}``가 넣는 빈 문자열은 미설정이다(빈 값 둘을 같은 자격 증명으로
-    오판하면 기동이 막힌다).
+    오판하면 기동이 막힌다). 바꿀 수 있는 키는 다음 키도 바로 뒤에 넣는다.
     """
 
     credentials: list[InboundCredential] = []
     problems: list[str] = []
+
+    def add(name: str, current: object, following: object, scope: str) -> None:
+        if isinstance(current, str) and current:
+            credentials.append(InboundCredential(name, current, scope))
+        if isinstance(following, str) and following:
+            if not current:
+                problems.append(f"next {name} needs a current one")
+            credentials.append(InboundCredential(f"next {name}", following, scope, "next"))
+
     for name, field_name, env_name, scope in _INBOUND_RAW_CREDENTIALS:
-        try:
-            raw = _optional_secret_text(getattr(settings, field_name, None), setting_name=env_name)
-        except ValueError as exc:
-            problems.append(str(exc))
-            continue
-        if raw:
-            credentials.append(
-                InboundCredential(name, hashlib.sha256(raw.encode("utf-8")).hexdigest(), scope)
-            )
+        found: list[str | None] = [None, None]
+        fields = [(field_name, env_name)]
+        if field_name in _ROTATING_TOKENS:
+            fields.append((field_name + _NEXT_FIELD, env_name + NEXT_SUFFIX))
+        for index, (field, env) in enumerate(fields):
+            try:
+                raw = _optional_secret_text(getattr(settings, field, None), setting_name=env)
+            except ValueError as exc:
+                problems.append(str(exc))
+                continue
+            if raw:
+                found[index] = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        add(name, found[0], found[1], scope)
     for principal in getattr(settings, "cache_target_service_principals", None) or ():
-        if isinstance(principal, Mapping):
-            digest = principal.get("token_sha256")
-            principal_id = principal.get("principal_id")
-        else:
-            digest = getattr(principal, "token_sha256", None)
-            principal_id = getattr(principal, "principal_id", None)
-        if isinstance(digest, str) and digest:
-            credentials.append(
-                InboundCredential(
-                    f"cache target principal {principal_id} token digest",
-                    digest,
-                    f"cache-target:{principal_id}",
-                )
-            )
+        read = principal.get if isinstance(principal, Mapping) else partial(_attribute, principal)
+        principal_id = read("principal_id")
+        add(
+            f"cache target principal {principal_id} token digest",
+            read("token_sha256"),
+            read("next_token_sha256"),
+            f"{_CACHE_TARGET_KEY_PREFIX}{principal_id}",
+        )
     for name, field_name, scope in _INBOUND_DIGEST_CREDENTIALS:
-        digest = getattr(settings, field_name, None)
-        if isinstance(digest, str) and digest:
-            credentials.append(InboundCredential(name, digest, scope))
+        following = (
+            getattr(settings, field_name + _NEXT_FIELD, None)
+            if field_name in _ROTATING_DIGESTS
+            else None
+        )
+        add(name, getattr(settings, field_name, None), following, scope)
     return credentials, problems
 
 
-def inbound_credentials(settings: object) -> tuple[InboundCredential, ...]:
-    """auth의 403 판정이 쓰는 목록. 형태가 틀린 항목은 빠진다(기동 검증이 이미 거부한다)."""
+def _attribute(target: object, name: str) -> object:
+    return getattr(target, name, None)
 
-    return tuple(_inbound_credential_inventory(settings)[0])
+
+def inbound_service_keys(settings: object) -> tuple[ServiceKey, ...]:
+    """설정된 inbound 자격 증명을 공용 확인 함수가 받는 키로. 이름은 권한과 같다.
+
+    cache-target principal은 이름을 따로 쓰므로 ``cache_target_service_keys``에 있다. 형태가 틀린
+    값은 빠진다(기동 검증이 이미 거부한다).
+    """
+
+    digests: dict[str, dict[Slot, str]] = {}
+    for item in _inbound_credential_inventory(settings)[0]:
+        if not item.scope.startswith(_CACHE_TARGET_KEY_PREFIX):
+            digests.setdefault(item.scope, {})[item.slot] = item.sha256
+    return tuple(
+        ServiceKey(
+            scope,
+            current_sha256=found.get("current"),
+            next_sha256=found.get("next"),
+            scopes=[scope],
+            actor=_SERVICE_ACTORS.get(scope),
+        )
+        for scope, found in digests.items()
+    )
+
+
+def cache_target_service_keys(settings: ApiSettings) -> tuple[ServiceKey, ...]:
+    """cache-target principal마다 키 하나. 이름이 ``principal_id``라 소비자 결박을 다시 찾는다."""
+
+    return tuple(
+        ServiceKey(
+            principal.principal_id,
+            current_sha256=principal.token_sha256,
+            next_sha256=principal.next_token_sha256,
+            scopes=principal.scopes,
+            actor="service:cache-target",
+        )
+        for principal in settings.cache_target_service_principals
+    )
 
 
 def inbound_credential_problems(settings: object) -> list[str]:
-    """설정된 inbound 자격 증명이 모두 서로 다른지 본다. 이름만 보고하고 값은 내지 않는다."""
+    """설정된 inbound 자격 증명이 모두 서로 다른지 본다. 이름만 보고하고 값은 내지 않는다.
+
+    지금 키와 다음 키가 같은 것은 문제가 아니다. 교체를 끝내고 다음 키를 비우지 않은 상태다.
+    """
 
     credentials, problems = _inbound_credential_inventory(settings)
     first_by_digest: dict[str, InboundCredential] = {}
     for credential in credentials:
         earlier = first_by_digest.setdefault(credential.sha256, credential)
-        if earlier is not credential:
+        if earlier is not credential and earlier.scope != credential.scope:
             problems.append(f"{credential.name} must be distinct from {earlier.name}")
+    return problems
+
+
+def _unusable_token_problems(settings: object) -> list[str]:
+    """운영에서 받지 않을 서비스 키(짧은 값, 예시 값)를 env 이름과 사유로만 알린다."""
+
+    problems: list[str] = []
+    for field_name in _ROTATING_TOKENS:
+        env = f"KOR_TRAVEL_MAP_API_{field_name.upper()}"
+        key = ServiceKey(
+            field_name,
+            getattr(settings, field_name, None),
+            getattr(settings, field_name + _NEXT_FIELD, None),
+        )
+        problems += [
+            f"{env}{NEXT_SUFFIX if slot == 'next' else ''} is not usable: {reason}"
+            for slot, reason in key.problems
+        ]
     return problems
 
 
@@ -727,6 +849,7 @@ class ApiSettings(BaseSettings):
             "operator는 proxy SSO). env ``KOR_TRAVEL_MAP_API_SERVICE_TOKEN``."
         ),
     )
+    service_token_next: SecretStr | None = _next_key("service_token")
     cache_target_service_principals: list[CacheTargetServicePrincipalSetting] = Field(
         default_factory=list,
         description=(
@@ -806,6 +929,23 @@ class ApiSettings(BaseSettings):
             "``KOR_TRAVEL_MAP_API_FEATURE_REFERENCE_RECONCILIATION_ACK_TOKEN_SHA256``."
         ),
     )
+    pinvi_ai_research_token_sha256_next: str | None = _next_key("pinvi_ai_research_token_sha256")
+    pinvi_admin_features_read_token_sha256_next: str | None = _next_key(
+        "pinvi_admin_features_read_token_sha256"
+    )
+    pinvi_curation_snapshot_token_sha256_next: str | None = _next_key(
+        "pinvi_curation_snapshot_token_sha256"
+    )
+    pinvi_curation_cutover_mapping_token_sha256_next: str | None = _next_key(
+        "pinvi_curation_cutover_mapping_token_sha256"
+    )
+    feature_request_token_sha256_next: str | None = _next_key("feature_request_token_sha256")
+    feature_reference_reconciliation_read_token_sha256_next: str | None = _next_key(
+        "feature_reference_reconciliation_read_token_sha256"
+    )
+    feature_reference_reconciliation_ack_token_sha256_next: str | None = _next_key(
+        "feature_reference_reconciliation_ack_token_sha256"
+    )
     cursor_signing_secret: SecretStr | None = Field(
         default=None,
         description=(
@@ -880,6 +1020,10 @@ class ApiSettings(BaseSettings):
             "독립이고 서로 달라야 한다. 미설정이면 이 principal이 없다."
         ),
     )
+    ops_read_token_next: SecretStr | None = _next_key("ops_read_token")
+    ops_cancel_token_next: SecretStr | None = _next_key("ops_cancel_token")
+    ops_fixture_token_next: SecretStr | None = _next_key("ops_fixture_token")
+    ops_logs_token_next: SecretStr | None = _next_key("ops_logs_token")
     ops_principal_required: bool = Field(
         default=False,
         description=(
@@ -962,7 +1106,15 @@ class ApiSettings(BaseSettings):
         return data
 
     @field_validator(
-        "ops_read_token", "ops_cancel_token", "ops_fixture_token", "ops_logs_token", mode="before"
+        "ops_read_token",
+        "ops_read_token_next",
+        "ops_cancel_token",
+        "ops_cancel_token_next",
+        "ops_fixture_token",
+        "ops_fixture_token_next",
+        "ops_logs_token",
+        "ops_logs_token_next",
+        mode="before",
     )
     @classmethod
     def _validate_ops_token_shape(cls, value: object) -> object:
@@ -982,14 +1134,18 @@ class ApiSettings(BaseSettings):
         return value
 
     @field_validator(
-        "ops_alert_telegram_bot_token", "ops_alert_telegram_chat_id", "ops_app_name",
+        "ops_live_ticket_secret",
+        "ops_alert_telegram_bot_token",
+        "ops_alert_telegram_chat_id",
+        "ops_app_name",
         mode="before",
     )
     @classmethod
     def _blank_ops_console_env_is_unset(cls, value: object, info: ValidationInfo) -> object:
         """Manager ``ops_console`` 블록의 ``${KT_OPS_…:-}``가 넣는 빈 값은 미설정이다.
 
-        비밀이 없는 배포는 경보가 꺼질 뿐(``disabled``) 기동은 막지 않는다. 앱 이름은 기본값.
+        비밀이 없는 배포는 경보가 꺼지고(``disabled``) 실시간 채널이 ticket을 모두 거절할 뿐,
+        기동은 막지 않는다. 앱 이름은 기본값.
         """
         raw = value.get_secret_value() if isinstance(value, SecretStr) else value
         if isinstance(raw, str) and raw.strip() == "":
@@ -1139,13 +1295,8 @@ class ApiSettings(BaseSettings):
         return self
 
     @field_validator(
-        "pinvi_ai_research_token_sha256",
-        "pinvi_admin_features_read_token_sha256",
-        "pinvi_curation_snapshot_token_sha256",
-        "pinvi_curation_cutover_mapping_token_sha256",
-        "feature_request_token_sha256",
-        "feature_reference_reconciliation_read_token_sha256",
-        "feature_reference_reconciliation_ack_token_sha256",
+        *_ROTATING_DIGESTS,
+        *(name + _NEXT_FIELD for name in _ROTATING_DIGESTS),
         mode="before",
     )
     @classmethod
@@ -1213,15 +1364,6 @@ class ApiSettings(BaseSettings):
             "True면 public REST surface(`/v1/features`, `/v1/public`, `/v1/categories`, "
             "`/v1/providers`, `/v1/curated-*`)에 DB 등록 Map 전용 API key header "
             "검증을 적용한다. trusted admin frontend proxy 또는 service-token 요청은 우회한다."
-        ),
-    )
-    public_api_key_cache_ttl_s: int = Field(
-        default=30,
-        ge=0,
-        le=3600,
-        description=(
-            "active public API key hash를 process-local 메모리에 보관하는 TTL초. "
-            "생성/폐기 시 즉시 무효화하고, public hot path는 TTL 동안 DB 조회를 생략한다."
         ),
     )
     vworld_api_key: SecretStr | None = Field(
@@ -1757,6 +1899,8 @@ class ApiSettings(BaseSettings):
                 "KOR_TRAVEL_MAP_API_SERVICE_TOKEN must be at least 32 characters "
                 "without surrounding whitespace when set"
             )
+
+        problems += _unusable_token_problems(self)
 
         if problems:
             raise ValueError(

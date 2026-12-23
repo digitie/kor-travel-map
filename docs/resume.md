@@ -1,7 +1,7 @@
 ## 2026-12-18 — 공용화 2단계 채택(PR #1685, common py 1.8.1·ui 1.6.1 정식 고정)
 
 - 운영 화면 parity·관리 세션/BFF·AC-17 roles fail-closed·백업 표·지도 표시 불가 채택. 이 PR의 새 migration 없음(480은 main).
-- 다음: live e2e `ops-c7-schedule-write`·`ops-c7-update-request-write`·`ops-c7-read-auth`를 새 화면으로 다시 쓴 뒤 옛 쓰기 route 삭제.
+- 다음: live e2e `ops-c7-update-request-write`·`ops-c7-read-auth`를 새 화면으로 다시 쓴 뒤 옛 쓰기 route 삭제.
 
 ## 2026-12-13 — 공용 운영 콘솔 P1(T-OPS-CONSOLE)
 
@@ -379,20 +379,20 @@
 ## 2026-11-27 — 대표 원천 쓰기 시점 유지(ADR-125, alembic 459, T-READ-13)
 
 - 관리자 `sort=provider`·dataset 필터·nearby·dedup 검토가 trigger로 유지되는 `feature.feature_primary_sources`를 읽는다. 규칙은
-  "가장 먼저 붙은 primary 연결"(종전 관측 시각 규칙은 817건의 대표가 적재마다 바뀌었다). 합성 prod 규모: provider 정렬 7.6 s →
-  4 ms, 드문 dataset + 이름 28.8 s → 2 ms. F10 정합성 검사. OpenAPI 변경 없음.
+  "가장 먼저 붙은 primary 연결"(종전 관측 시각 규칙은 817건의 대표가 적재마다 바뀌었다). provider 정렬과 드문 dataset의
+  이름 정렬이 빨라졌다. F10 정합성 검사. OpenAPI 변경 없음.
 - 다음: 다음 회전에 싣는다 — Manager one-shot migration, **writer drain 뒤**(migration이 `features`·`source_links` 쓰기를
-  3~6 s 막는다, 5 s 안에 잠금을 못 잡으면 통째로 되돌아간다). 회전 뒤 F10 0건, 관리자 provider 정렬·드문 dataset + 이름 정렬 실측을 journal에.
+  잠시 막는다, 5 s 안에 잠금을 못 잡으면 통째로 되돌아간다). 회전 뒤 F10 0건, 관리자 provider 정렬·드문 dataset + 이름 정렬이 빨라졌는지 확인.
 
 ## 2026-11-27 — 관리자 feature 목록 정렬 지연 수정(키 단계 → 페이지 → 꾸밈 단계)
 
-- `sort=kind|provider|issue_count`가 43만 행마다 표시용 LATERAL을 돌아 유휴 12.7~18.6 s(부하 중 39 s)였다. 표시 값을 페이지 행에만
-  붙이고 `provider` 키는 집합 선택, 목록 문장은 custom plan 강제·JIT 끔 → prod 읽기 전용 0.13·2.1·0.55 s. name cursor 대소문자
+- `sort=kind|provider|issue_count`가 모든 행마다 표시용 LATERAL을 돌아 느렸다. 표시 값을 페이지 행에만
+  붙이고 `provider` 키는 집합 선택, 목록 문장은 custom plan 강제·JIT 끔. name cursor 대소문자
   결함도 고침.
   OpenAPI·migration 없음.
 - 다음: 다음 API 이미지 회전에 싣는다. 회전 뒤 n150 API 로그의 `slow_request route=/v1/admin/features`가 사라졌는지,
-  관리자 화면에서 종류·원천·이슈 정렬이 몇 초 안에 뜨는지 확인. 후속 후보: 대표 원천을 쓰기 경로에서 유지(provider 정렬 hash
-  ~127 MB 제거), 드문 `provider_dataset_id` 필터 + 이름 정렬 ~3 s.
+  관리자 화면에서 종류·원천·이슈 정렬이 몇 초 안에 뜨는지 확인. 후속 후보: 대표 원천을 쓰기 경로에서 유지(provider 정렬의 hash
+  제거), 드문 `provider_dataset_id` 필터 + 이름 정렬.
 
 ## 2026-11-25 — 읽기 전용 live 스펙 drift 정비
 
@@ -525,7 +525,7 @@
 
 ## 2026-11-23 — 읽기 성능 원장 정리(T-READ-12 완료·06 보류·07 스냅샷)
 
-- `T-READ-12` 완료(t1122a, Map `7a44cf94`, zoom 7 p50/p95 185/642 → 158/191 ms). `T-READ-06`은 기준 미달 보류·브랜치
+- `T-READ-12` 완료(t1122a, Map `7a44cf94`). `T-READ-06`은 기준 미달 보류·브랜치
   `feat/t-read-06-search-keys` 보존. `T-READ-07` 첫 스냅샷은 2026-11-18에 찍혀 있었다. journal 2026-10-24~28 절을 10j로 분리.
 - 다음: 2026-12-03 무렵 `T-READ-07` 둘째 스냅샷, 운영 회전 뒤 `T-READ-09`·`10` harness 재측정. `T-READ-06` 기준 조정은 소유자 결정.
 
@@ -549,8 +549,8 @@
 
 ## 2026-11-21 — T-READ-12 저배율 집계 generic plan 전환 수정(배포 대기)
 
-- zoom 7 sido 집계가 연결의 prepared statement 6번째 실행부터 generic plan(GiST 직렬, 685–902 ms)으로 넘어가던 것을 집계
-  문장 동안만 `plan_cache_mode=force_custom_plan`으로 막았다(custom 147–191 ms). probe에 case별 warm-up 추가.
+- zoom 7 sido 집계가 연결의 prepared statement 6번째 실행부터 generic plan(GiST 직렬)으로 넘어가던 것을 집계
+  문장 동안만 `plan_cache_mode=force_custom_plan`으로 막았다. probe에 case별 warm-up 추가.
 - 다음: 운영 회전 뒤 warm-up 포함 probe로 zoom 7 서버 p50을 다시 재 T-READ-12를 닫는다.
 
 ## 2026-11-21 — 관리자 프런트 ui 0.2.4 채택(Map 탭 focus override 제거)
@@ -561,10 +561,10 @@
 
 ## 2026-11-21 — T-READ-11 검색 MCST 판정 hashed SubPlan 회귀 수정(배포 대기)
 
-- "부산 맛집" p50 382 → 575 ms 회귀의 원인은 autoanalyze 뒤 `dedup_ordered`의 `EXISTS`가 hashed SubPlan(MCST primary
-  88,526행 해시, ~176 ms)으로 뒤집힌 것. 상관 스칼라 부분질의 `(SELECT true … LIMIT 1) IS NOT NULL`로 바꿨다(읽기 전용
-  실측 585 → 383 ms, 같은 51행; 서울 맛집 144 → 157 ms). OpenAPI·migration 없음.
-- 다음: 소유자의 다음 Map 회전에 싣고 harness로 "부산 맛집" p50을 다시 잰다(T-READ-06 목표 229.5 ms는 그와 별개).
+- 지역 검색이 느려진 원인은 autoanalyze 뒤 `dedup_ordered`의 `EXISTS`가 hashed SubPlan으로 뒤집혀 MCST primary 전부로
+  해시를 지은 것. 상관 스칼라 부분질의 `(SELECT true … LIMIT 1) IS NOT NULL`로 바꿨다(결과 행은 같다).
+  OpenAPI·migration 없음.
+- 다음: 소유자의 다음 Map 회전에 싣고 harness로 좁은 지역 검색을 다시 잰다(T-READ-06 목표는 그와 별개).
 
 ## 2026-11-19 — 관리자 프런트 공통 AdminShell(ui 0.2.3) 채택
 
@@ -575,33 +575,32 @@
 ## 2026-11-19 — T-READ-10 후속(alembic 455) 구현, T-101 재개, 운영 반영 대기
 
 - 소유자가 T-101(사전 집계) 제외를 풀었다(2026-11-19). 좁은 집계 표 `feature.feature_cluster_points` + 동기 trigger +
-  병렬 집계로 n150 합성 전국 sido 전 kind 711 → 255 ms(종전 1,297), point-only 254 → 107 ms. exact-viewport 그대로, OpenAPI
-  변경 없음. migration 455는 세 표 쓰기를 backfill 동안 막는다(prod 10~20 s 추정) — 적재 정지 뒤 배포.
-- 다음: 소유자 묶음 회전 → harness(`--skip-seed`, `jit=off`)로 acceptance(전 kind < 300 ms, point-only ≤ 150 ms)와 T-101을
+  병렬 집계로 전국 sido 집계를 줄였다. exact-viewport 그대로, OpenAPI
+  변경 없음. migration 455는 세 표 쓰기를 backfill 동안 막는다 — 적재 정지 뒤 배포.
+- 다음: 소유자 묶음 회전 → harness(`--skip-seed`, `jit=off`)로 acceptance와 T-101을
   닫는다. `T-READ-06` migration과 head가 겹치면 나중에 머지되는 쪽이 `down_revision`을 다시 잇는다.
 
 ## 2026-11-19 — T-READ-09 100 km nearby 구현(PR, 운영 회전 대기)
 
-- 원인: 반경 안 전 행(100 km에서 20만)에 primary source LATERAL을 돌고 나서 51행을 잘랐다(LATERAL 201,401회 ≈ 5초).
-  page 행에만 LATERAL을 붙이고 거리순을 GiST KNN(`<->`, 후보 `FETCH FIRST … WITH TIES`)으로 바꿨다. prod 읽기 전용 EXPLAIN
-  p50 5,200 ms → 4.5 ms. 결과는 종전 SQL과 같다(통합 oracle 시험 + prod 대조). OpenAPI 변화 없음.
+- 원인: 반경 안 전 행에 primary source LATERAL을 돌고 나서 51행을 잘랐다.
+  page 행에만 LATERAL을 붙이고 거리순을 GiST KNN(`<->`, 후보 `FETCH FIRST … WITH TIES`)으로 바꿨다. 결과는 종전 SQL과 같다(통합 oracle 시험 + prod 대조). OpenAPI 변화 없음.
 - 다음: 소유자의 Map 회전에 싣고, 회전 뒤 harness "100km nearby"를 다시 재 acceptance 첫·셋째 항목을 닫는다.
-- 남는 느린 경로(마감 안): 100 km **이름순**은 반경 안 전 행 정렬이라 p50 ≈ 1.2초(종전 ≈ 9초).
+- 남는 느린 경로(마감 안): 100 km **이름순**은 반경 안 전 행 정렬이다.
 
 ## 2026-11-19 — T-READ-10 구현(alembic 454), 운영 반영 대기
 
 - 전국 저배율 집계: route geometry 대표점·범위 STORED 생성 컬럼(alembic `454_route_cluster_markers`, route 표 다시 쓰기
-  — prod 232 MB 30~60 s `ACCESS EXCLUSIVE` 추정, route 적재 정지 뒤 배포)과 집계 HashAggregate. n150 합성 42만 행에서
-  전국 sido 전 kind 1,214 → 705 ms, point-only 397 → 250 ms. 결과는 종전 SQL과 같다(통합 시험). OpenAPI 변경 없음.
-- 다음: 소유자 묶음 회전에 실은 뒤 harness(`--skip-seed`, `jit=off`)로 acceptance(전 kind ≤ 800 ms, point-only ≤ 300 ms)를
+  — `ACCESS EXCLUSIVE`, route 적재 정지 뒤 배포)과 집계 HashAggregate.
+  결과는 종전 SQL과 같다(통합 시험). OpenAPI 변경 없음.
+- 다음: 소유자 묶음 회전에 실은 뒤 harness(`--skip-seed`, `jit=off`)로 acceptance를
   닫는다. `T-READ-06`도 migration을 더하므로 나중에 머지되는 쪽이 `down_revision`을 다시 잇는다.
 
 ## 2026-11-19 — 읽기 기준선(T-READ-01) 완료, 다음은 T-READ-06·09·10
 
 - 운영 t1118e에서 조용한 창·적재 중 기준선을 쟀다([보고서](reports/2026-11-19-read-baseline.md)). `T-READ-01`·`02`·`05`(채택 안
   함)를 닫았다. 판정은 두 창에서 같았다.
-- 진행 중(소유자 승인, 다른 에이전트 병렬): `T-READ-06`(이름 정규화 37%·56% → 사전 계산 키, 부산 맛집 p50 382.5 ms가
-  229.5 ms 이하로), `T-READ-09`(100 km nearby p50 5.2초 > 마감 4.5초), `T-READ-10`(전국 sido 전 kind 집계 p50 1.23초).
+- 진행 중(소유자 승인, 다른 에이전트 병렬): `T-READ-06`(이름 정규화 → 사전 계산 키, 좁은 지역 검색을 기준선보다 40%
+  이상 줄인다), `T-READ-09`(100 km nearby가 마감을 넘음), `T-READ-10`(전국 sido 전 kind 집계).
 - 남은 것: `T-READ-07` 첫 색인 스냅샷(14일 뒤 둘째), `T-READ-08` ③(적재 24시간 뒤 all-visible).
 
 ## 2026-11-18 — 운영 회전 t1118e(Map `8e90e56e` + PinVi `0a1d90c7`)
@@ -713,7 +712,7 @@ ui 0.2.1·tokens 0.1.2·vworld-map-web 1.0.4 vendor(PR agent/common-candidate-12
 
 ## 2026-11-12 — 검색 순위 3단계(alembic 451)
 
-- 회전에 묶는다. 451은 빈 표만 만든다(receipt CHECK lock_timeout 1 s). **채우기**: 회전 뒤 Dagster `consistency_dedup_refresh` job을 한 번 수동 실행(아니면 매일 05:45 KST 스케줄). 계산은 읽기 전용 집계 약 5 s(prod 2026-11-12) + 첫 실행 약 34만 행 INSERT(이 표만, Feature 표는 ACCESS SHARE 읽기). 채우기 전에는 모든 행이 인지도 1이라 순위가 2단계와 같다.
+- 회전에 묶는다. 451은 빈 표만 만든다(receipt CHECK lock_timeout 1 s). **채우기**: 회전 뒤 Dagster `consistency_dedup_refresh` job을 한 번 수동 실행(아니면 매일 05:45 KST 스케줄). 계산은 읽기 전용 집계 + 첫 실행의 전체 INSERT(이 표만, Feature 표는 ACCESS SHARE 읽기). 채우기 전에는 모든 행이 인지도 1이라 순위가 2단계와 같다.
 
 ## 2026-11-12 — 검색 순위 2단계
 
@@ -895,7 +894,7 @@ n150 슬롯2에서 기존 cache를 재사용해 명시 file 설치/실제 UI94+t
 
 ## 2026-11-10 — #1475 admin 검색 trigram(447)
 
-- 회전에 묶는다(직접 회전 금지). 447은 SHARE 잠금으로 인덱스 6개 빌드(prod 추정 50~75 s, 쓰기만 대기) — 배포 동안 Feature 적재 큐를 멈춘다. OpenAPI 바이트 동일, PinVi 재vendor 불필요.
+- 회전에 묶는다(직접 회전 금지). 447은 SHARE 잠금으로 인덱스 6개 빌드(쓰기만 대기) — 배포 동안 Feature 적재 큐를 멈춘다. OpenAPI 바이트 동일, PinVi 재vendor 불필요.
 
 ## 2026-11-11 — #1468 A R4 전환 실행기(alembic 448)
 

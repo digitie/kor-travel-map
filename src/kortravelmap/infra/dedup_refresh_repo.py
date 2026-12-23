@@ -408,8 +408,8 @@ async def list_route_overlap_pairs(
 ) -> list[tuple[DedupPoint, DedupPoint, float]]:
     """왼쪽 선 길이 중 오른쪽 선 ``buffer_m`` 버퍼 안 비율이 ``min_overlap_ratio`` 이상인 쌍.
 
-    왼쪽 선마다 가장 많이 겹치는 오른쪽 선 하나만 낸다(#1468 — 국립공원 안 산림청 등산로 ↔
-    KNPS 탐방로). 반환은 ``(left, right, overlap_ratio)``. ``left.limit``이 쌍 수 상한이다.
+    왼쪽 선마다 가장 많이 겹치는 오른쪽 선 하나만 낸다(#1468). 반환은
+    ``(left, right, overlap_ratio)``. ``left.limit``이 쌍 수 상한이다.
     """
     _validate_scope(left)
     _validate_scope(right)

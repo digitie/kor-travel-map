@@ -42,34 +42,25 @@ from kortravelmap.dagster.refresh_policy_gate import (
     skip_run,
 )
 from kortravelmap.dagster.resources import PROVIDER_RECORD_RESOURCE_DEFINITIONS
-from kortravelmap.dagster.schedules import (
-    FEATURE_LOAD_SCHEDULE_SPECS,
-    KNPS_DATASET_SCHEDULE_SPECS,
-    _execution_scope_tags,
-)
 
-_WELFARE = "feature_place_krforest_welfare"
-_POINTS = "feature_place_knps_points"
+_MUSEUMS = "feature_place_standard_museums"
 _FILE_DATA = "feature_place_datagokr_file_data"
+#: 공공데이터 파일 asset 하나를 자료별 job이 나눠 쓴다. 책방이 asset의 기본값이다.
+_BOOKSTORES_KEY = "datagokr_seoul_bookstores"
+_MUSLIM_KEY = "datagokr_gyeonggi_muslim_friendly_restaurants"
+_JEJU_KEY = "datagokr_jeju_local_restaurants"
+_BOOKSTORES, _MUSLIM, _JEJU = (
+    f"feature_place_{key}" for key in (_BOOKSTORES_KEY, _MUSLIM_KEY, _JEJU_KEY)
+)
 _OPERATION_TAG = "kor_travel_map.operation_key"
 _ASSETS = {key for item in FEATURE_OPERATION_HANDLERS.values() for key in item.asset_keys}
 
 _STATES = {
-    f"{_WELFARE}_job": {"krforest_welfare": False},
-    f"{_POINTS}_job": {
-        "knps_visitor_centers": False,
-        "knps_campgrounds": False,
-        "knps_restrooms": False,
-        "knps_shelters": False,
-        "knps_cultural_resources": True,
-    },
+    f"{_MUSEUMS}_job": {"datagokr_museums": False},
+    f"{_BOOKSTORES}_job": {_BOOKSTORES_KEY: False},
+    f"{_MUSLIM}_job": {_MUSLIM_KEY: False},
+    f"{_JEJU}_job": {_JEJU_KEY: True},
 }
-
-
-def _landslide_operation() -> str:
-    return next(
-        spec.job_name for spec in FEATURE_LOAD_SCHEDULE_SPECS if "landslide" in spec.job_name
-    )
 
 
 def _run(**values: Any) -> Any:
@@ -88,17 +79,16 @@ def _run(**values: Any) -> Any:
 
 
 def _disabled(run: Any, declared: tuple[str, ...] = ()) -> tuple[str, ...]:
-    states = {**_STATES, _landslide_operation(): {"krforest_landslide_forecast_issues": True}}
     groups = run_operation_groups(run, run.tags.get(_OPERATION_TAG))
-    return disabled_datasets(run, states, groups=groups, declared=declared)
+    return disabled_datasets(run, _STATES, groups=groups, declared=declared)
 
 
-def _knps_config(dataset_key: str, records: str | None = None) -> dict[str, Any]:
+def _file_config(dataset_key: str, records: str | None = None) -> dict[str, Any]:
     """``records``를 주면 이름과 레코드가 서로 다른 자료를 고른다."""
     return {
         "resources": {
-            "knps_point_dataset_key": {"config": {"dataset_key": dataset_key}},
-            "knps_point_records": {
+            "datagokr_file_data_dataset_key": {"config": {"dataset_key": dataset_key}},
+            "datagokr_file_data_records": {
                 "config": {"dataset_key": dataset_key if records is None else records}
             },
         }
@@ -108,67 +98,41 @@ def _knps_config(dataset_key: str, records: str | None = None) -> dict[str, Any]
 @pytest.mark.parametrize(
     "run",
     [
-        _run(job_name=f"{_WELFARE}_job", tags={_OPERATION_TAG: f"{_WELFARE}_job"}),
-        _run(job_name=f"{_WELFARE}_job"),
-        _run(asset_selection={AssetKey(_WELFARE)}),
+        _run(job_name=f"{_MUSEUMS}_job", tags={_OPERATION_TAG: f"{_MUSEUMS}_job"}),
+        _run(job_name=f"{_MUSEUMS}_job"),
+        _run(asset_selection={AssetKey(_MUSEUMS)}),
     ],
     ids=["job", "tag 없는 job", "asset"],
 )
 def test_every_way_to_start_a_disabled_dataset_is_stopped(run: Any) -> None:
-    assert _disabled(run) == ("krforest_welfare",)
+    assert _disabled(run) == ("datagokr_museums",)
 
 
-def test_landslide_forecast_still_runs() -> None:
-    operation = _landslide_operation()
-    assert _disabled(_run(job_name=operation, tags={_OPERATION_TAG: operation})) == ()
-
-
-def test_knps_job_is_judged_by_the_dataset_it_will_load() -> None:
-    """KNPS job 하나를 자료마다 나눠 쓴다. 문화자원만 켜져 있다."""
-    job = {"job_name": f"{_POINTS}_job", "tags": {_OPERATION_TAG: f"{_POINTS}_job"}}
-    cultural, shelters = "knps_cultural_resources", "knps_shelters"
-    assert _disabled(_run(**job, run_config=_knps_config(cultural))) == ()
-    assert _disabled(_run(**job, run_config=_knps_config(shelters))) == (shelters,)
+def test_a_shared_asset_is_judged_by_the_dataset_it_will_load() -> None:
+    selected = {"asset_selection": {AssetKey(_FILE_DATA)}}
+    assert _disabled(_run(**selected, run_config=_file_config(_JEJU_KEY))) == ()
+    assert _disabled(_run(**selected, run_config=_file_config(_MUSLIM_KEY))) == (_MUSLIM_KEY,)
     # run_config가 없으면 resource가 읽는 기본값이다. 선언이 달라도 실제로 읽을 자료를 본다.
-    assert _disabled(_run(**job)) == ("knps_visitor_centers",)
-    assert _disabled(_run(**job), (cultural,)) == ("knps_visitor_centers",)
-    assert _disabled(_run(**job, run_config=_knps_config(cultural)), (shelters,)) == ()
-    selected = {"asset_selection": {AssetKey(_POINTS)}}
-    assert _disabled(_run(**selected, run_config=_knps_config(cultural))) == ()
-    assert _disabled(_run(**selected)) == ("knps_visitor_centers",)
+    assert _disabled(_run(**selected)) == (_BOOKSTORES_KEY,)
+    assert _disabled(_run(**selected), (_JEJU_KEY,)) == (_BOOKSTORES_KEY,)
+    assert _disabled(_run(**selected, run_config=_file_config(_JEJU_KEY)), (_MUSLIM_KEY,)) == ()
 
 
-@pytest.mark.parametrize("selected", [{}, {"asset_selection": {AssetKey(_POINTS)}}])
-def test_a_knps_run_stops_if_either_resource_picks_a_disabled_dataset(
+@pytest.mark.parametrize(
+    "selected", [{"job_name": f"{_JEJU}_job"}, {"asset_selection": {AssetKey(_FILE_DATA)}}]
+)
+def test_a_run_stops_if_either_resource_picks_a_disabled_dataset(
     selected: dict[str, Any],
 ) -> None:
     """자료 이름과 레코드를 resource 둘이 따로 고른다. 비운 쪽은 기본값(꺼짐)을 읽는다."""
-    run = selected or {"job_name": f"{_POINTS}_job"}
-    cultural, shelters = "knps_cultural_resources", "knps_shelters"
-    for config in (_knps_config(cultural, shelters), _knps_config(shelters, cultural)):
-        assert _disabled(_run(**run, run_config=config)) == (shelters,)
-    for config in (_knps_config(cultural, ""), _knps_config("", cultural)):
-        assert _disabled(_run(**run, run_config=config)) == ("knps_visitor_centers",)
-    only_name = _knps_config(cultural)
-    del only_name["resources"]["knps_point_records"]
-    assert _disabled(_run(**run, run_config=only_name)) == ("knps_visitor_centers",)
-
-
-def test_schedules_left_running_are_stopped_except_cultural_resources() -> None:
-    """켜진 채 저장된 schedule이 쏜 run도 같은 자리에서 갈린다."""
-    ran = {
-        spec.execution_scopes[0].dataset_key
-        for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS)
-        if spec.job_name == f"{_POINTS}_job"
-        and not _disabled(
-            _run(
-                job_name=spec.job_name,
-                tags={_OPERATION_TAG: spec.job_name, **_execution_scope_tags(spec)},
-                run_config=spec.run_config,
-            )
-        )
-    }
-    assert ran == {"knps_cultural_resources"}
+    on, off = _JEJU_KEY, _MUSLIM_KEY
+    for config in (_file_config(on, off), _file_config(off, on)):
+        assert _disabled(_run(**selected, run_config=config)) == (off,)
+    for config in (_file_config(on, ""), _file_config("", on)):
+        assert _disabled(_run(**selected, run_config=config)) == (_BOOKSTORES_KEY,)
+    only_name = _file_config(on)
+    del only_name["resources"]["datagokr_file_data_records"]
+    assert _disabled(_run(**selected, run_config=only_name)) == (_BOOKSTORES_KEY,)
 
 
 def test_a_job_with_several_datasets_stops_only_when_all_are_off() -> None:
@@ -184,16 +148,15 @@ def test_a_job_with_several_datasets_stops_only_when_all_are_off() -> None:
 
 
 def test_one_disabled_asset_stops_a_mixed_selection() -> None:
-    landslide = _landslide_operation().removesuffix("_job")
-    selection = {AssetKey(_WELFARE), AssetKey(landslide)}
-    assert _disabled(_run(asset_selection=selection)) == ("krforest_welfare",)
+    selection = {AssetKey(_MUSEUMS), AssetKey("feature_place_khoa_beaches")}
+    assert _disabled(_run(asset_selection=selection)) == ("datagokr_museums",)
 
 
 @pytest.mark.parametrize("nothing", [None, frozenset()])
 def test_asset_job_without_a_selection_covers_every_asset(nothing: frozenset[Any] | None) -> None:
     run = _run(asset_selection=nothing)
-    assert _disabled(run) == ("knps_visitor_centers", "krforest_welfare")
-    assert len(run_operation_groups(run, None)) == len(_ASSETS) == 31
+    assert _disabled(run) == ("datagokr_museums", _BOOKSTORES_KEY)
+    assert len(run_operation_groups(run, None)) == len(_ASSETS) == 21
     checks_only = _run(asset_selection=nothing, asset_check_selection={"check"})
     assert run_operation_groups(checks_only, None) == ()
 
@@ -250,11 +213,11 @@ def _definitions(states: dict[str, dict[str, bool]], names: set[str], **job: Any
     )
 
 
-def _welfare_job() -> JobDefinition:
+def _museums_job() -> JobDefinition:
     """step을 자식 프로세스로 돌리고 재시도하는 운영과 같은 모양의 job."""
-    name = f"{_WELFARE}_job"
-    job = define_asset_job(name, selection=[_WELFARE], executor_def=RETRY_WAIT_EXECUTOR)
-    return _definitions(_STATES, {_WELFARE}, jobs=[job]).resolve_job_def(name)
+    name = f"{_MUSEUMS}_job"
+    job = define_asset_job(name, selection=[_MUSEUMS], executor_def=RETRY_WAIT_EXECUTOR)
+    return _definitions(_STATES, {_MUSEUMS}, jobs=[job]).resolve_job_def(name)
 
 
 def test_a_stopped_run_ends_canceled_without_retrying(
@@ -267,9 +230,9 @@ def test_a_stopped_run_ends_canceled_without_retrying(
     assert FEATURE_LOAD_RETRY_POLICY.delay == 60
     with DagsterInstance.local_temp(str(tmp_path)) as instance:
         result = execute_job(
-            reconstructable(_welfare_job),
+            reconstructable(_museums_job),
             instance=instance,
-            tags={_OPERATION_TAG: f"{_WELFARE}_job", "kor_travel_map.trigger_kind": "schedule"},
+            tags={_OPERATION_TAG: f"{_MUSEUMS}_job", "kor_travel_map.trigger_kind": "schedule"},
         )
         run = instance.get_run_by_id(result.run_id)
         assert run is not None
@@ -282,7 +245,7 @@ def test_a_stopped_run_ends_canceled_without_retrying(
     assert kinds.count(DagsterEventType.STEP_START) == 1
     assert DagsterEventType.STEP_UP_FOR_RETRY not in kinds
     assert stats.end_time - stats.start_time < 60
-    assert "갱신 정책이 꺼져 건너뜀: krforest_welfare" in messages
+    assert "갱신 정책이 꺼져 건너뜀: datagokr_museums" in messages
     assert policy_skipped(run)
     error = _terminal_error(run)
     assert error is not None
@@ -338,9 +301,9 @@ def test_every_loading_asset_stops_before_it_reads_anything(
 def test_a_closed_run_is_left_as_it_is(status: DagsterRunStatus) -> None:
     """공용 host나 운영자가 먼저 닫은 run을 다시 CANCELING으로 되돌리지 않는다."""
     with DagsterInstance.ephemeral() as instance:
-        run = instance.create_run_for_job(_welfare_job(), status=status)
-        with pytest.raises(Failure, match="krforest_welfare") as stopped:
-            skip_run(instance, run.run_id, ("krforest_welfare",))
+        run = instance.create_run_for_job(_museums_job(), status=status)
+        with pytest.raises(Failure, match="datagokr_museums") as stopped:
+            skip_run(instance, run.run_id, ("datagokr_museums",))
         after = instance.get_run_by_id(run.run_id)
     assert stopped.value.allow_retries is False
     assert after is not None

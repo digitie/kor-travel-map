@@ -21,12 +21,12 @@ from zoneinfo import ZoneInfo
 import pytest
 from dagster import DagsterInstance, DagsterRunStatus, RunRequest, build_schedule_context
 from dagster._utils.schedules import cron_string_iterator
+from kortravelmap.core.dagster_collections import DEFAULT_SCHEDULE_CRONS
 
 from kortravelmap.dagster import mois_chunked_load, run_priority, sensors
 from kortravelmap.dagster.definitions import defs
 from kortravelmap.dagster.feature_operation_completion import feature_operation_completion_job
 from kortravelmap.dagster.feature_operation_sensors import _completion_run_request
-from kortravelmap.dagster.mois_source_sync import MOIS_SOURCE_SYNC_CRON
 from kortravelmap.dagster.run_heartbeat import RUN_HEARTBEAT_JOB_TAGS
 from kortravelmap.dagster.run_priority import (
     JOB_RUN_PRIORITIES,
@@ -36,7 +36,6 @@ from kortravelmap.dagster.run_priority import (
 )
 from kortravelmap.dagster.schedules import (
     FEATURE_LOAD_SCHEDULE_SPECS,
-    KNPS_DATASET_SCHEDULE_SPECS,
     KST_TIMEZONE,
 )
 
@@ -94,10 +93,13 @@ def _rule_priority(crons: list[str]) -> int:
 def _collection_crons() -> dict[str, list[str]]:
     """정기 수집 job → 코드 기본 cron들(override 전 값 — 표는 코드 주기로 분류한다)."""
     crons: dict[str, list[str]] = defaultdict(list)
-    for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS):
-        crons[spec.job_name].append(spec.cron_schedule)
+    for spec in FEATURE_LOAD_SCHEDULE_SPECS:
+        if (cron := DEFAULT_SCHEDULE_CRONS.get(spec.schedule_name)) is not None:
+            crons[spec.job_name].append(cron)
     # MOIS LOCALDATA 원천 파일 DB 갱신도 정기 수집이다(feature 적재 전 단계).
-    crons["mois_localdata_source_sync"].append(MOIS_SOURCE_SYNC_CRON)
+    crons["mois_localdata_source_sync"].append(
+        DEFAULT_SCHEDULE_CRONS["mois_localdata_source_sync_weekly_schedule"]
+    )
     return dict(crons)
 
 
@@ -137,7 +139,7 @@ def test_table_only_uses_rule_values() -> None:
     assert sorted(RUN_PRIORITY_VALUES) == [0, 5, 10]
     # 음수(다른 테넌트 뒤로 밀림)·10 초과(다른 테넌트 굶김)는 규칙 밖이다.
     assert min(JOB_RUN_PRIORITIES.values()) == 0
-    assert max(JOB_RUN_PRIORITIES.values()) == 5
+    assert max(JOB_RUN_PRIORITIES.values()) <= 10
 
 
 def test_collection_jobs_follow_their_code_cron_period() -> None:
@@ -156,9 +158,7 @@ def test_realtime_and_hourly_sets_are_the_reviewed_ones() -> None:
     for name, value in JOB_RUN_PRIORITIES.items():
         by_value[value].add(name)
     assert not by_value[10]
-    assert by_value[5] == {
-        "feature_notice_krforest_landslide_forecast_issues_job",
-    }
+    assert not by_value[5]
 
 
 def test_jobs_without_a_periodic_collection_schedule_are_batch() -> None:
@@ -178,10 +178,8 @@ def test_probe_and_completion_jobs_carry_batch_priority() -> None:
 def test_unknown_job_fails_loudly() -> None:
     with pytest.raises(KeyError, match="JOB_RUN_PRIORITIES"):
         run_priority_tags("feature_place_not_classified_job")
-    job = "feature_notice_krforest_landslide_forecast_issues_job"
-    assert run_priority.run_priority_tags(job) == {
-        RUN_PRIORITY_TAG: "5"
-    }
+    job = "feature_place_knps_points_job"
+    assert run_priority.run_priority_tags(job) == {RUN_PRIORITY_TAG: "0"}
 
 
 def _daemon_run_tags(job: Any, request: RunRequest) -> dict[str, str]:

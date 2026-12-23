@@ -42,12 +42,6 @@ class _DatasetChoice(NamedTuple):
 
 
 _DATASET_CHOICES: Final[Mapping[str, _DatasetChoice]] = {
-    "feature_place_knps_points": _DatasetChoice(
-        ("knps_point_dataset_key", "knps_point_records"), "knps_point_dataset_key"
-    ),
-    "feature_geometry_knps_records": _DatasetChoice(
-        ("knps_geometry_dataset_key", "knps_geometry_records"), "knps_geometry_dataset_key"
-    ),
     "feature_place_datagokr_file_data": _DatasetChoice(
         ("datagokr_file_data_dataset_key", "datagokr_file_data_records"),
         "datagokr_file_data_dataset_key",
@@ -117,7 +111,7 @@ def disabled_datasets(
 ) -> tuple[str, ...]:
     """이 run을 멈추게 하는 자료. 비면 그대로 실행한다.
 
-    - 자료를 골라 싣는 asset(KNPS, 공공데이터 파일)은 고른 자료가 **하나라도** 꺼졌으면 멈춘다.
+    - 자료를 골라 싣는 asset(공공데이터 파일)은 고른 자료가 **하나라도** 꺼졌으면 멈춘다.
     - 여러 자료를 함께 싣는 asset은 실행 manifest가 선언한 자료(없으면 전부)가 **모두** 꺼졌을
       때만 멈춘다.
     - asset을 여럿 고른 run은 한 asset만 막혀도 멈춘다. 꺼진 자료를 빼고 다시 실행한다.

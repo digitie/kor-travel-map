@@ -5,7 +5,7 @@
 > **Map의 날씨 호출은 0이다(2026-10-01, ADR-104·ADR-105).** KMA(기상청)·에어코리아·KREX 휴게소
 > 기상(`restWeatherList`)·산림청 산악기상·산불위험예보를 Map은 더는 부르지 않는다 — weather kind 기능과
 > KMA 기상특보 notice 기능이 코드·DB·UI에서 지워졌다. 아래 해당 행과 산수는 기록이다. 산사태 예보
-> 발령(산림청, notice)은 날씨 출처가 아니라 남는다.
+> 발령(산림청, notice)은 2026-12-23에 forest로 옮겼다(ADR-139).
 >
 > **Map의 KMA(기상청) 호출은 0이다(2026-10-01, ADR-104).** KMA는 kor-travel-weather가
 > 소유한다. Map Dagster에는 KMA job·asset·schedule·sensor·runner spec이 없고, DB 카탈로그의
@@ -100,7 +100,7 @@ data.go.kr 마이페이지 → 활용신청 현황 → 각 신청의 **상세기
 | TourAPI 관광사진 `PhotoGalleryService1/galleryList1` (장소 이미지 보강, ADR-130) | 1,000(서비스) | **6,115**(2026-11-29, 1,000행 페이지) | 7 | 12(run 상한 — 넘으면 불완전 실패) | 1.2% |
 | 고캠핑 `GoCamping/basedList` (주 1회, ADR-130) | 1,000 | 운영 키 **3,133**(2026-11-29, 1,000행 페이지) | 4(페이지 상한 8) | 하루 ≤900(`KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_DAILY_BUDGET`, KST 날짜 장부 `gocamping`, 호출 직전마다 1건 예약) | 1% |
 | 산불위험예보 (2026-10-01 제거, ADR-105) | 1,000 | — | 0 | 0 | 0% |
-| 산악기상(2026-10-01 제거)·산사태 | 10,000 | — | 10 | 60 | 0.6% (산사태만) |
+| 산사태 예보 (2026-12-23 제거, ADR-139) | 10,000 | — | 0 | 0 | 0% |
 | khoa 해수욕장 | 10,000 | — | ~70 | (아래) | — |
 | krairport | 1,000 | — | **0** | 0 | 0% |
 

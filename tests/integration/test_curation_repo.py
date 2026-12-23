@@ -2053,6 +2053,60 @@ async def test_authoritative_reimport_does_not_resurrect_unresolved_archive(
     assert row["archived"] is True
 
 
+async def test_reimport_without_archived_rows_leaves_them_alone(
+    migrated_session: AsyncSession,
+) -> None:
+    """장소를 지우며 보관한 항목은 명단에서 빠진 뒤의 가져오기에도 그대로다."""
+    dataset_id = await _dataset_id(migrated_session, "csv-dropped-provider", "csv-dropped-dataset")
+
+    def row(number: int, key: str) -> ResolvedCurationImportRow:
+        return ResolvedCurationImportRow(
+            row_number=number,
+            collection_key="csv-dropped:2026",
+            theme_slug="csv-dropped",
+            theme_name="CSV 제외 테스트",
+            theme_group="test",
+            title="CSV 제외 테스트",
+            edition_key="2026",
+            provider_dataset_id=dataset_id,
+            source_name="CSV 제외 출처",
+            source_url=None,
+            source_item_key=key,
+            feature_id=None,
+            place_name=key,
+            address_hint=None,
+            sort_order=number,
+            item_title=None,
+            item_summary=None,
+            metadata={},
+        )
+
+    kept, dropped = row(2, "kept"), row(3, "dropped")
+    await import_curation_rows(migrated_session, rows=[kept, dropped], actor="importer")
+    # scripts/remove_forest_data.py가 남기는 모습.
+    await migrated_session.execute(
+        text(
+            "UPDATE feature.curation_items SET feature_id = NULL, source_record_key = NULL, "
+            "status = 'archived', archived_at = now(), updated_at = now() "
+            "WHERE external_item_id = 'dropped'"
+        )
+    )
+    items = text(
+        "SELECT external_item_id, status, archived_at, source_present, row_revision "
+        "FROM feature.curation_items WHERE external_item_id IN ('kept', 'dropped') ORDER BY 1"
+    )
+    before = (await migrated_session.execute(items)).all()
+
+    result = await import_curation_rows(migrated_session, rows=[kept], actor="importer")
+
+    assert (result["inserted"], result["updated"]) == (0, 0)
+    assert (await migrated_session.execute(items)).all() == before
+    assert [(item.external_item_id, item.status == "archived") for item in before] == [
+        ("dropped", True),
+        ("kept", False),
+    ]
+
+
 async def test_theme_resolution_uses_precreated_retained_catalog(
     migrated_engine: AsyncEngine,
 ) -> None:

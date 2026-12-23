@@ -215,7 +215,7 @@ DEDUP_CATEGORY_FAMILIES: Final[tuple[str, ...]] = ("0306",)
 """dedup에서 **하위 코드를 같은 범주로 보는** 분류 앞자리(ADR-130 결정 12, 2026-11-30 리뷰).
 
 캠핑장(``0306``)은 원천마다 같은 시설을 다른 하위 코드로 싣는다 — 고캠핑은 업종이 섞이면
-``03060000``, MOIS 야영장업·KNPS 야영장은 ``03060100``(오토캠핑) 등. 정확 일치로 비교하면 같은
+``03060000``, MOIS 야영장업은 ``03060100``(오토캠핑) 등. 정확 일치로 비교하면 같은
 캠핑장의 범주 성분이 0이 되어 점수가 0.80에서 막힌다. 그래서 이 앞자리 안의 코드는 그 앞자리의
 상위 코드(``03060000``)로 접어 비교한다. 접기는 :func:`category_similarity` 한 곳에서만 하므로
 큐 적재·F7 점수 회귀 감시·수동 dedup이 같은 식을 본다. 같은 범주 쌍은 이름만 같아도 0.65가 되므로
@@ -357,7 +357,6 @@ SOURCE_PRIORITY: Final[dict[str, int]] = {
     "python-mois-api": 50,  # 행정안전부 인허가
     "python-krheritage-api": 45,  # 국가유산청
     "python-knps-api": 45,  # 국립공원공단
-    "python-krforest-api": 45,  # 산림청
     # 공공 표준데이터 게이트(data.go.kr)
     "python-datagokr-api": 35,
     # 전국 표준데이터(박물관·관광지·축제·주차장) — 지자체가 표준 스키마로 등록한 시설 목록이라
@@ -381,13 +380,6 @@ DATASET_SOURCE_PRIORITY: Final[dict[tuple[str, str], int]] = {
     # ``(provider, dataset_key)``이고 값이 provider 값을 대신한다.
     # 문화유산은 국가유산청이 원장이다 — KNPS 문화자원은 공원 안 유산을 다시 적은 것.
     ("python-knps-api", "knps_cultural_resources"): 40,
-    # 같은 이름의 휴양림·수목원은 휴양림이 master다(산림청 같은 provider 안).
-    ("python-krforest-api", "krforest_arboretums"): 40,
-    # 자연휴양림은 산림청이 원장이다 — MOIS 숙박·관광숙박 인허가(50)보다 위(소유자 결정
-    # 2026-11-10, 휴양림 ↔ MOIS 숙박 쌍).
-    ("python-krforest-api", "krforest_recreation_forests"): 55,
-    # 국립공원 안 탐방로는 KNPS가 원장이다 — 산림청 등산로는 그 구간을 다시 적은 것.
-    ("python-krforest-api", "krforest_mountain_trails"): 40,
     # 찾아가는 양조장은 이미 있는 장소에 붙는 선정 명단이라 MCST 테마 목록과 같은 층이다.
     # TourAPI(30)·체험마을(35)과 합치면 먼저 있던 장소가 남는다.
     ("python-datagokr-api", "datagokr_visiting_breweries"): 20,

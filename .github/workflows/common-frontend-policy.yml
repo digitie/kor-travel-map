@@ -10,9 +10,9 @@ permissions:
   contents: read
 jobs:
   common-policy:
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@a2cb7f65fe8bec251cd8af3b0dd67daa044c970c
     with:
-      common-ref: f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
+      common-ref: a2cb7f65fe8bec251cd8af3b0dd67daa044c970c
       frontends: >-
         [{"package":"packages/kor-travel-map-admin/frontend/package.json","lock":"package-lock.json","workspace":"packages/kor-travel-map-admin/frontend","profile":"web"}]
       toolchain-manifests: >-

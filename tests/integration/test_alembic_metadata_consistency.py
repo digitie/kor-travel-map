@@ -106,7 +106,8 @@ async def _assert_mapped_check_definitions_match(url: str) -> None:
         port=parts.port,
         database=(parts.path or "/postgres").lstrip("/"),
     )
-    dialect = postgresql.dialect()
+    # 실행할 문장이 아니라 글자를 비교한다. 기본 paramstyle은 `%`를 두 번 적는다.
+    dialect = postgresql.dialect(paramstyle="named")
     quote = dialect.identifier_preparer.quote
     mismatches: list[str] = []
 
@@ -424,19 +425,43 @@ async def test_downgrade_to_an_older_image_keeps_the_pause(
                     target,
                 )
         assert await _raw_version(admin_dsn) == (_HEAD,)
+        assert await paused() == 0
+        # 489를 내리면 공개 키의 사용량 표 두 개만 사라진다.
+        await asyncio.to_thread(command.downgrade, config, "488_common_admin_tables")
+        assert await _raw_version(admin_dsn) == ("488_common_admin_tables",)
+        with_common = await tables()
+        assert head_tables - with_common == {
+            "ops.public_api_keys_counters",
+            "ops.public_api_keys_usage",
+        }
+        # 488을 내리면 부하 표만 사라지고 주기 표가 옛 이름으로 돌아온다.
+        await asyncio.to_thread(command.downgrade, config, "487_retire_forest_datasets")
+        assert await _raw_version(admin_dsn) == ("487_retire_forest_datasets",)
+        before_common = await tables()
+        assert with_common - before_common == {
+            "ops.collection_run_load",
+            "ops.collection_run_load_watch",
+            "ops.dagster_schedule_settings",
+        }
+        assert before_common - head_tables == {"ops.dagster_schedule_overrides"}
+        # 487을 내리면 숲·산 자료 18개의 정책이 꺼진 채로 돌아온다.
+        await asyncio.to_thread(command.downgrade, config, "486_mois_authority_identity")
+        assert await _raw_version(admin_dsn) == ("486_mois_authority_identity",)
+        assert await tables() == before_common
+        assert await paused() == 18
         await asyncio.to_thread(command.downgrade, config, "485_forest_overlap_pause")
         assert await _raw_version(admin_dsn) == ("485_forest_overlap_pause",)
-        assert head_tables - await tables() == move_tables
+        assert before_common - await tables() == move_tables
         # 484까지만 내리면 저장한 키가 남는다. 484 이미지로 돌아갈 때 쓴다.
         await asyncio.to_thread(command.downgrade, config, "484_provider_credentials")
         assert await _raw_version(admin_dsn) == ("484_provider_credentials",)
-        assert head_tables - await tables() == move_tables
-        assert await paused() == 12
+        assert before_common - await tables() == move_tables
+        assert await paused() == 18
         await asyncio.to_thread(command.downgrade, config, "483_cluster_notice_points")
         assert await _raw_version(admin_dsn) == ("483_cluster_notice_points",)
-        assert head_tables - await tables() == credential_tables | move_tables
-        assert await paused() == 12
+        assert before_common - await tables() == credential_tables | move_tables
+        assert await paused() == 18
         await asyncio.to_thread(command.upgrade, config, "head")
     assert await _raw_version(admin_dsn) == (_HEAD,)
     assert await tables() == head_tables
-    assert await paused() == 12
+    assert await paused() == 0

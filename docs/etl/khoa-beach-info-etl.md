@@ -16,7 +16,7 @@ dataset 이름이 `khoa_*`다, ADR-129 결정 1)를 `place` feature로 적재하
 | source_entity_type | `beach` |
 | 상세 테이블 | `feature_places` |
 | 코드 entrypoint | `kortravelmap.providers.khoa`, `kortravelmap.beaches` |
-| 갱신 주기 | 월 1회(schedule `feature_place_khoa_beaches_monthly_schedule`, 매월 4일 04:55 KST) |
+| 갱신 주기 | 월 1회(schedule `feature_place_khoa_beaches_monthly_schedule`, 매월 9일 03:30 KST) |
 | data.go.kr | `15058519` (제공 해양수산부 해양환경정책과, 이용허락범위 제한 없음) |
 | endpoint | `https://apis.data.go.kr/1192000/service/OceansBeachInfoService1/getOceansBeachInfo1` |
 
@@ -165,7 +165,7 @@ async def run_feature_place_khoa_beaches(context):
    있는 primary가 없는 Feature만 retired·suppressed로 내린다. TourAPI와 병합된 해수욕장은 Feature가 남고 해양수산부
    원천만 철회된다(ADR-133 — 대표가 살아 있는 원천으로 바뀌어 다시 투영된다). 원천에 돌아오면 철회가 풀린다.
 
-**배포(2026-12-04 기준).** schedule은 월간(`55 4 4 * *` KST)이라 기다리지 않는다 — 배포 뒤 `feature_place_khoa_beaches_job`을
+**배포(2026-12-04 기준).** schedule은 월간(지금은 `30 3 9 * *` KST)이라 기다리지 않는다 — 배포 뒤 `feature_place_khoa_beaches_job`을
 수동으로 한 번(KST 05:45~07:00 밖, #1626 전). prod 실측(2026-12-04): 활성 entity 275, 12-03 run 관측 273 — 기대는 위 두 곳만
 철회·은퇴, 공개 해수욕장 275 → 273. 확인 질의: 두 곳의 `source_entities.withdrawn_at`·연결 Feature `lifecycle_state`, 활성 entity
 수. 묶음 순서: #1625 + 수동 run → #1627 → #1617 → #1626 → PinVi 재vendor + T-WIKIPEDIA ⑤ → 해수욕장 병합 보류 해제.
@@ -189,7 +189,7 @@ MOIS 인허가에 같은 위치 / 명칭 해수욕장이 있는 경우:
 |------|----|
 | asset 이름 | `feature_place_khoa_beaches` |
 | JOB_SPEC | `kortravelmap.providers.khoa.JOB_SPEC` (beach) |
-| cron | `55 4 4 * *` KST (매월 4일 — 해수욕장 신규/변경 드뭄). 켜고 끄기는 Dagster schedule 토글(별도 env 없음) |
+| cron | `30 3 9 * *` KST (매월 9일 — 해수욕장 신규/변경 드뭄). 켜고 끄기는 Dagster schedule 토글(별도 env 없음) |
 | group | `features_place` |
 | ConcurrencyConfig | `khoa_api: max_concurrent=1` |
 

@@ -56,7 +56,6 @@ def test_action_tiers_follow_common_defaults() -> None:
         "job.launch": 2,
         "schedule.start": 1,
         "schedule.stop": 1,
-        "schedule.reset": 2,
         "schedule.set_cron": 2,
         "schedule.clear_cron": 2,
         "sensor.start": 1,
@@ -208,9 +207,10 @@ def test_failure_schedule_sensor_job_allowed_actions() -> None:
     assert acked["failure.ack"] == "ALREADY_ACKED"
     assert acked["failure.unmute"] == "NOT_MUTED"
     sched = {a.action: a.disabled_reason for a in schedule_allowed_actions(
-        status="RUNNING", default_status="RUNNING", principal=ADMIN)}
-    assert sched["schedule.start"] == "ALREADY_RUNNING"
-    assert sched["schedule.reset"] == "NOT_OVERRIDDEN"
+        status="RUNNING", principal=ADMIN)}
+    assert sched == {
+        "schedule.start": "ALREADY_RUNNING", "schedule.stop": None, "job.launch": None,
+    }
     sensors = {a.action: a.disabled_reason for a in sensor_allowed_actions(
         status="STOPPED", principal=ADMIN)}
     assert sensors == {"sensor.start": None, "sensor.stop": "ALREADY_STOPPED"}
@@ -739,9 +739,7 @@ def test_capabilities_and_lists_follow_current_access(
         principal = ActionPrincipal(actor, True, True, scopes)
         assert not run_allowed_actions(facts=_facts("STARTED"), principal=principal)
         assert not failure_allowed_actions(state="open", mute_until=None, principal=principal)
-        assert not schedule_allowed_actions(
-            status="RUNNING", default_status=None, principal=principal,
-        )
+        assert not schedule_allowed_actions(status="RUNNING", principal=principal)
         assert not sensor_allowed_actions(status="STOPPED", principal=principal)
         assert not job_allowed_actions(
             job_name="feature_sync", settings=app.state.settings, principal=principal,

@@ -147,8 +147,6 @@ def test_docker_compose_uses_persistent_dagster_storage_and_daemon() -> None:
 
     assert dagster["environment"]["KOR_TRAVEL_MAP_DAGSTER_PG_URL"]
     assert daemon["environment"]["KOR_TRAVEL_MAP_DAGSTER_PG_URL"]
-    assert dagster["environment"]["KOR_TRAVEL_MAP_DAGSTER_SCHEDULE_OVERRIDES_REQUIRED"] == "true"
-    assert daemon["environment"]["KOR_TRAVEL_MAP_DAGSTER_SCHEDULE_OVERRIDES_REQUIRED"] == "true"
     assert "dagster-db-init" in dagster["depends_on"]
     assert "dagster-db-init" in daemon["depends_on"]
     for service in (dagster, daemon):
@@ -544,6 +542,14 @@ def test_docker_compose_isolates_provider_credentials_from_api() -> None:
         # 원문 token은 어떤 Map runtime에도 전달하지 않는다.
         "KOR_TRAVEL_MAP_API_PINVI_CURATION_SNAPSHOT_TOKEN_SHA256",
         "KOR_TRAVEL_MAP_API_PINVI_CURATION_CUTOVER_MAPPING_TOKEN_SHA256",
+        # 키를 바꾸는 동안에만 두는 다음 키. 비어 있으면 쓰지 않는다.
+        "KOR_TRAVEL_MAP_API_SERVICE_TOKEN_NEXT",
+        "KOR_TRAVEL_MAP_API_OPS_READ_TOKEN_NEXT",
+        "KOR_TRAVEL_MAP_API_OPS_CANCEL_TOKEN_NEXT",
+        "KOR_TRAVEL_MAP_API_OPS_FIXTURE_TOKEN_NEXT",
+        "KOR_TRAVEL_MAP_API_OPS_LOGS_TOKEN_NEXT",
+        "KOR_TRAVEL_MAP_API_PINVI_CURATION_SNAPSHOT_TOKEN_SHA256_NEXT",
+        "KOR_TRAVEL_MAP_API_PINVI_CURATION_CUTOVER_MAPPING_TOKEN_SHA256_NEXT",
         # ADR-100: DB DSN은 `KOR_TRAVEL_MAP_API_` 접두어를 잃고
         # `KOR_TRAVEL_MAP_PG_DSN`이 됐으므로 이 접두어 집합에서 빠진다.
         # `:?` hard-require 형상은
@@ -691,6 +697,7 @@ def test_docker_compose_isolates_provider_credentials_from_api() -> None:
         "KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES",
         "KOR_TRAVEL_MAP_UI_ADMIN_PASSWORD_HASH",
         "KOR_TRAVEL_MAP_UI_SESSION_SECRET",
+        "KOR_TRAVEL_MAP_UI_TRUSTED_PROXY_HOPS",
         "KOR_TRAVEL_MAP_UI_TRUST_PROXY_HEADERS",
         "KOR_TRAVEL_MAP_UI_PUBLIC_ORIGINS",
     } <= set(frontend_environment)
@@ -3043,7 +3050,7 @@ def test_api_entrypoint_settings_credential_preflight_precedes_migration() -> No
     raw_rejection = entrypoint.index(
         "raw manual Feature create token must not enter API container"
     )
-    settings_preflight = entrypoint.index("API runtime settings credential preflight failed")
+    settings_preflight = entrypoint.index("kortravelmap.api.settings_check || exit 1")
     credential_unset = entrypoint.index(
         "unset \\\n  KOR_TRAVEL_MAP_API_ADMIN_FEATURE_CREATE_TOKEN_SHA256"
     )
@@ -3097,7 +3104,7 @@ def test_api_entrypoint_exposes_manual_create_settings_only_to_app_runtime(
         "  shift 2\n"
         f"  exec '{alembic_stub}' \"$@\"\n"
         "fi\n"
-        'if [ "${1:-}" = "-" ]; then\n'
+        'if [ "${1:-}" = "-m" ] && [ "${2:-}" = "kortravelmap.api.settings_check" ]; then\n'
         "  label=settings-preflight\n"
         "  cat >/dev/null\n"
         'elif [ "${1:-}" = "-m" ] '
@@ -3665,7 +3672,7 @@ def test_api_entrypoint_keeps_the_single_dsn_but_strips_the_schema_owner_switch(
         '  if [ "${3:-}" = "heads" ]; then echo "300 (head)"; fi\n'
         "  exit 0\n"
         "fi\n"
-        'if [ "${1:-}" = "-" ]; then\n'
+        'if [ "${1:-}" = "-m" ] && [ "${2:-}" = "kortravelmap.api.settings_check" ]; then\n'
         "  label=settings-preflight\n"
         "  cat >/dev/null\n"
         'elif [ "${1:-}" = "-m" ] && [ "${2:-}" = "uvicorn" ]; then\n'

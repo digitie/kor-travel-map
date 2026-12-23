@@ -13,7 +13,6 @@ from kortravelmap.core.snapshot_shrink import (
 )
 from kortravelmap.dto import FeatureBundle
 
-# 산은 공식 100대 명산 디렉터리로만 식별한다. 대표 코스는 봉우리로 바꾸지 않는다.
 # 수집 역할은 컬렉션을 조회만 한다. 공개 스냅샷은 항목 revision을 포함한 item_set_hash로 갱신된다.
 # 갱신은 원천 기록 키(제공자 소유 필드)만 같은 원천 개체의 현재 기록으로 옮긴다. 운영자가 고친 값,
 # 상태, 연결 결정은 그대로 둔다. 키를 옮기지 않으면 원천의 한 칸만 바뀌어도 공개 조건에서 빠져
@@ -65,7 +64,7 @@ WHERE c.collection_key=:collection AND c.archived_at IS NULL
 
 
 async def advance_pinned_memberships(
-    session: AsyncSession, dataset: str, previous_key: str, current_key: str
+    session: AsyncSession, previous_key: str, current_key: str
 ) -> None:
     """원천의 현재 기록이 바뀌면 그 원천에 고정된 항목의 버전을 올린다.
 
@@ -79,40 +78,21 @@ async def advance_pinned_memberships(
         UPDATE feature.curation_items AS i
         SET row_revision = i.row_revision + 1
         FROM feature.curation_collections AS c
-        WHERE c.collection_key = :collection AND i.collection_id = c.collection_id
+        WHERE c.collection_key = 'visiting-breweries' AND i.collection_id = c.collection_id
           AND i.source_record_key IN (:previous_key, :current_key)
           AND i.status = 'included' AND i.archived_at IS NULL AND i.source_present
         """),
-        {
-            "collection": (
-                "forest-top-100" if dataset == "krmount_courses" else "visiting-breweries"
-            ),
-            "previous_key": previous_key,
-            "current_key": current_key,
-        },
+        {"previous_key": previous_key, "current_key": current_key},
     )
 
 
 async def seed_travel_items(session: AsyncSession, batch: Sequence[FeatureBundle]) -> None:
     """feature-curation-write 잠금 안에서만 호출한다."""
-    # 산마다 첫 코스만 추가된다. 기존 대표 원천이 뒤에 올 수 있어 갱신 후보는
-    # 산명이 아닌 원천 식별자로 구분하고 SQL에서 기존 연결과 같은 원천만 갱신한다.
-    rows: dict[tuple[str, str], dict[str, Any]] = {}
+    rows: dict[str, dict[str, Any]] = {}
     for bundle in batch:
         src = bundle.source_record
-        if src.dataset_key == "krmount_courses":
-            name = src.raw_data.get("mountain_name")
-            if not name or src.raw_data.get("dataset_id") != "15098177":
-                continue
-            rows[src.dataset_key, src.source_entity_id] = dict(
-                collection="forest-top-100",
-                external_id=f"15098177:{name}",
-                name=name,
-                address=None,
-                source_key=src.source_record_key,
-            )
-        elif src.dataset_key == "datagokr_visiting_breweries":
-            rows[src.dataset_key, src.source_entity_id] = dict(
+        if src.dataset_key == "datagokr_visiting_breweries":
+            rows[src.source_entity_id] = dict(
                 collection="visiting-breweries",
                 external_id=f"15048756:{src.source_entity_id}",
                 name=bundle.feature.name,

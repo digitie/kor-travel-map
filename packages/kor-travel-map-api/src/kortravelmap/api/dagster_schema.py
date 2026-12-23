@@ -30,7 +30,6 @@ __all__ = [
     "DagsterScheduleCommandRequest",
     "DagsterScheduleCommandResponse",
     "DagsterScheduleClaimResolution",
-    "DagsterScheduleOverrideRequest",
     "DagsterSensor",
     "DagsterSummaryData",
     "DagsterSummaryResponse",
@@ -102,11 +101,6 @@ class DagsterSchedule(BaseModel):
     pipeline_name: str | None = None
     mode: str | None = None
     cron_schedule: str | None = None
-    default_cron_schedule: str | None = None
-    override_cron_schedule: str | None = None
-    effective_cron_schedule: str | None
-    override_saved: bool
-    override_effective: bool | None
     execution_timezone: str | None = None
     default_status: str | None = None
     can_reset: bool = False
@@ -115,7 +109,6 @@ class DagsterSchedule(BaseModel):
     selector_id: str | None = None
     repository_name: str | None = None
     repository_location_name: str | None = None
-    schedule_note: str | None = None
     can_run_now: bool
     disabled_reason: str | None
     recent_ticks: list[DagsterInstigationTick] = Field(default_factory=list)
@@ -267,17 +260,8 @@ class DagsterRunDetailResponse(BaseModel):
     meta: Meta
 
 
-class DagsterScheduleOverrideRequest(BaseModel):
-    """운영 화면 schedule cron override 요청."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    cron_schedule: str = Field(min_length=1, max_length=120)
-    reason: str | None = Field(default=None, max_length=500)
-
-
 class DagsterScheduleCommandRequest(BaseModel):
-    """Schedule start/stop/reset/run-now 명령 body."""
+    """Schedule start/stop/run-now 명령 body."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -294,16 +278,11 @@ class DagsterScheduleCommandData(BaseModel):
     graphql_url: str
     checked_at: datetime
     schedule_name: str
-    command: Literal["update", "default", "start", "stop", "reset", "run"]
+    command: Literal["start", "stop", "run"]
     cron_schedule: str | None = None
-    default_cron_schedule: str | None = None
-    override_cron_schedule: str | None = None
-    effective_cron_schedule: str | None
     schedule_status: str | None = None
     run_id: str | None = None
     run_status: str | None = None
-    save_status: Literal["not_applicable", "saved", "cleared"]
-    reload_status: Literal["not_requested", "succeeded", "failed"]
     effective_status: Literal["confirmed", "pending_verification", "mismatch", "unknown"]
     outcome_certainty: Literal["confirmed", "uncertain"] = "confirmed"
     audit_command_id: UUID | None = None

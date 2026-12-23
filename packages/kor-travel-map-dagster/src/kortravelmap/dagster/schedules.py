@@ -2,21 +2,13 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from kortravelcommon.dagster import RecoveryPolicy
 from kortravelcommon.dagster_jobs import JobFactory
-from kortravelmap.core.sync_scope import DATASET_WIDE_SYNC_SCOPE
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_DATASETS
-from kortravelmap.providers.knps import (
-    KNPS_LOADABLE_GEOMETRY_DATASET_KEYS,
-    KNPS_PLACE_DATASETS,
-)
-from kortravelmap.providers.knps import PROVIDER_NAME as KNPS_PROVIDER_NAME
-from kortravelmap.settings import KorTravelMapSettings
 
 from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
@@ -26,20 +18,13 @@ from dagster import (
 from .assets import (
     feature_event_krheritage_events,
     feature_event_visitkorea_festivals,
-    feature_geometry_knps_records,
-    feature_notice_krforest_landslide_forecast_issues,
     feature_place_datagokr_file_data,
     feature_place_datagokr_river_museums,
     feature_place_datagokr_visiting_breweries,
     feature_place_khoa_beaches,
-    feature_place_knps_geosites,
     feature_place_knps_points,
     feature_place_kor_travel_concierge_youtube,
-    feature_place_krforest_arboretums,
-    feature_place_krforest_recreation_forests,
-    feature_place_krforest_welfare,
     feature_place_krheritage_items,
-    feature_place_krmount_points,
     feature_place_mois_licenses,
     feature_place_standard_city_parks,
     feature_place_standard_museums,
@@ -50,9 +35,6 @@ from .assets import (
     feature_place_standard_traditional_markets,
     feature_place_tourapi_gocamping,
     feature_place_visitkorea_tourist_attractions,
-    feature_route_krforest_dulle_trails,
-    feature_route_krforest_mountain_trails,
-    feature_route_krmount_courses,
     feature_route_tourapi_durunubi_courses,
 )
 from .feature_operation_tracking import (
@@ -69,9 +51,6 @@ if TYPE_CHECKING:
         UnresolvedAssetJobDefinition,
     )
 
-_FRESHNESS_RUN_MAX_RUNTIME_SECONDS: Final[int] = 7_200
-"""고아 run 회수가 중요한 notice/OpiNet job의 개별 실행 상한."""
-
 
 @dataclass(frozen=True)
 class FeatureLoadScheduleSpec:
@@ -80,7 +59,6 @@ class FeatureLoadScheduleSpec:
     asset: AssetsDefinition
     job_name: str
     schedule_name: str
-    cron_schedule: str
     description: str
     run_config: Mapping[str, Any] | None = None
     max_runtime_seconds: int | None = None
@@ -101,15 +79,6 @@ class FeatureLoadScheduleSpec:
     """
 
 
-_DATAGOKR_FILEDATA_MONTHLY_CRONS: Final[tuple[str, ...]] = (
-    "52 4 4 * *",
-    "53 4 4 * *",
-    "54 4 4 * *",
-    "56 4 4 * *",
-)
-"""curated fileData 4개 dataset을 매월 4일 새벽에 순차 적재한다."""
-
-
 def _datagokr_file_data_run_config(dataset_key: str) -> dict[str, Any]:
     return {
         "resources": {
@@ -123,100 +92,18 @@ def _datagokr_file_data_run_config(dataset_key: str) -> dict[str, Any]:
     }
 
 
-@dataclass(frozen=True)
-class KnpsScheduleBinding:
-    """KNPS schedule 1개가 적재할 dataset — run_config와 실행 manifest의 공통 출처."""
-
-    dataset_key: str
-    run_config: dict[str, Any]
-    execution_scopes: tuple[DeclaredExecutionScope, ...]
-
-
-def knps_schedule_binding(
-    *,
-    setting_name: str,
-    dataset_key_resource: str,
-    records_resource: str,
-) -> KnpsScheduleBinding:
-    """운영자 설정에서 KNPS schedule dataset을 읽어 run_config와 선언을 함께 만든다.
-
-    ``KOR_TRAVEL_MAP_KNPS_POINT_DATASET_KEY`` / ``..._GEOMETRY_DATASET_KEY``는
-    schedule이 run_config를 갖기 전부터 있던 운영자 노브다. 그 값은
-    ``definitions._settings_value_resource``(``knps_*_dataset_key``)와
-    ``resources._build_knps_record_resource``(``knps_*_records``)의
-    ``configured or getattr(settings, setting_name)`` fallback에서 읽힌다. schedule이
-    run_config로 dataset을 상수에 못 박으면 두 resource 모두 ``configured`` 쪽을
-    타서 그 fallback이 영영 선택되지 않는다 — 노브가 조용히 죽는다.
-
-    그래서 dataset key를 상수로 두지 않고 여기서 **한 번** 읽어 run_config와 실행
-    manifest 선언을 같은 값에서 만든다. 노브를 눌러도 선언과 실행이 갈라질 수 없고,
-    ``schedules``의 사본과 ``settings`` 기본값이 따로 놀 여지도 없다.
-
-    읽는 시점은 module import(= Dagster code location 로드)다. job/schedule 정의와
-    그 tag가 그때 고정되므로 dataset key도 같은 시점이어야 한다 — cron override를
-    import 시점에 읽는 ``schedule_overrides.cron_for_schedule``과 같은 계약이다.
-    """
-    return knps_dataset_binding(
-        dataset_key=str(getattr(KorTravelMapSettings(), setting_name)),
-        dataset_key_resource=dataset_key_resource,
-        records_resource=records_resource,
-    )
-
-
-def knps_dataset_binding(
-    *,
-    dataset_key: str,
-    dataset_key_resource: str,
-    records_resource: str,
-) -> KnpsScheduleBinding:
-    """KNPS dataset 1개의 run_config와 실행 manifest 선언을 한 값에서 만든다."""
-    return KnpsScheduleBinding(
-        dataset_key=dataset_key,
-        run_config={
-            "resources": {
-                dataset_key_resource: {"config": {"dataset_key": dataset_key}},
-                records_resource: {"config": {"dataset_key": dataset_key}},
-            }
-        },
-        execution_scopes=(
-            DeclaredExecutionScope(
-                provider=KNPS_PROVIDER_NAME,
-                dataset_key=dataset_key,
-                sync_scope=DATASET_WIDE_SYNC_SCOPE,
-            ),
-        ),
-    )
-
-
-_KNPS_POINT_SCHEDULE: Final[KnpsScheduleBinding] = knps_schedule_binding(
-    setting_name="knps_point_dataset_key",
-    dataset_key_resource="knps_point_dataset_key",
-    records_resource="knps_point_records",
-)
-_KNPS_GEOMETRY_SCHEDULE: Final[KnpsScheduleBinding] = knps_schedule_binding(
-    setting_name="knps_geometry_dataset_key",
-    dataset_key_resource="knps_geometry_dataset_key",
-    records_resource="knps_geometry_records",
-)
-
-
 def _datagokr_file_data_schedule_specs() -> tuple[FeatureLoadScheduleSpec, ...]:
     return tuple(
         FeatureLoadScheduleSpec(
             asset=feature_place_datagokr_file_data,
             job_name=f"feature_place_{dataset_key}_job",
             schedule_name=f"feature_place_{dataset_key}_monthly_schedule",
-            cron_schedule=cron_schedule,
             description=(
                 f"data.go.kr curated fileData {dataset.label} place Feature 월 1회 적재."
             ),
             run_config=_datagokr_file_data_run_config(dataset_key),
         )
-        for cron_schedule, (dataset_key, dataset) in zip(
-            _DATAGOKR_FILEDATA_MONTHLY_CRONS,
-            DATAGOKR_FILEDATA_DATASETS.items(),
-            strict=True,
-        )
+        for dataset_key, dataset in DATAGOKR_FILEDATA_DATASETS.items()
     )
 
 
@@ -225,21 +112,18 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_krheritage_items,
         job_name="feature_place_krheritage_items_job",
         schedule_name="feature_place_krheritage_items_monthly_schedule",
-        cron_schedule="15 2 2 * *",
         description="국가유산 item place/area Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_event_krheritage_events,
         job_name="feature_event_krheritage_events_job",
         schedule_name="feature_event_krheritage_events_monthly_schedule",
-        cron_schedule="25 3 2 * *",
-        description="국가유산 행사 event Feature 월 1회 적재.",
+        description="국가유산 행사 event Feature 주 1회(수) 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_mois_licenses,
         job_name="feature_place_mois_licenses_job",
         schedule_name="feature_place_mois_licenses_monthly_schedule",
-        cron_schedule="35 4 2 * *",
         description=(
             "MOIS 인허가 place Feature 월 1회 재개형 적재 시작(ADR-108). run 하나는 시간 "
             "상한까지만 가고, 나머지는 feature_place_mois_licenses_continuation_sensor가 잇는다."
@@ -248,168 +132,75 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         # ``schedule_factory``) — 재개형이라 겹쳐도 틀리지는 않지만 GEO_HEAVY pool 뒤에 같은
         # 일을 하나 더 줄 세울 뿐이다.
     ),
-    # KNPS: ``0089_tvn33_expand_seed``가 이 두 operation에 각각 dataset 5개를
-    # 결박하지만 asset은 run 1회에 ``knps_*_dataset_key`` resource가 가리키는 1개만
-    # 적재한다. 그래서 실행 manifest와 run_config를 한 값에서 함께 만들어 선언과
-    # 실행이 갈라질 수 없게 한다. 이 spec은 운영자 노브가 고른 dataset을 돌리고,
-    # 나머지 dataset은 :data:`KNPS_DATASET_SCHEDULE_SPECS`가 하나씩 돌린다(#1450).
     FeatureLoadScheduleSpec(
         asset=feature_place_knps_points,
         job_name="feature_place_knps_points_job",
-        schedule_name="feature_place_knps_points_monthly_schedule",
-        cron_schedule="45 3 3 * *",
-        description="국립공원 point/place Feature 월 1회 적재.",
-        run_config=_KNPS_POINT_SCHEDULE.run_config,
-        execution_scopes=_KNPS_POINT_SCHEDULE.execution_scopes,
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_geometry_knps_records,
-        job_name="feature_geometry_knps_records_job",
-        schedule_name="feature_geometry_knps_records_monthly_schedule",
-        cron_schedule="15 4 3 * *",
-        description="국립공원 route/area geometry Feature 월 1회 적재.",
-        run_config=_KNPS_GEOMETRY_SCHEDULE.run_config,
-        execution_scopes=_KNPS_GEOMETRY_SCHEDULE.execution_scopes,
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_place_krforest_recreation_forests,
-        job_name="feature_place_krforest_recreation_forests_job",
-        schedule_name="feature_place_krforest_recreation_forests_monthly_schedule",
-        cron_schedule="5 4 4 * *",
-        description="전국 자연휴양림 place Feature 월 1회 적재.",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_place_krforest_arboretums,
-        job_name="feature_place_krforest_arboretums_job",
-        schedule_name="feature_place_krforest_arboretums_monthly_schedule",
-        cron_schedule="15 4 4 * *",
-        description="휴양림 수목원 place Feature 월 1회 적재.",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_place_krforest_welfare,
-        job_name="feature_place_krforest_welfare_job",
-        schedule_name="feature_place_krforest_welfare_monthly_schedule",
-        cron_schedule="15 3 10 * *",
-        description="산림복지진흥원 소속기관 월 1회 적재.",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_place_knps_geosites,
-        job_name="feature_place_knps_geosites_job",
-        schedule_name="feature_place_knps_geosites_monthly_schedule",
-        cron_schedule="15 3 11 * *",
-        description="국가지질공원 지질명소 월 1회 적재.",
+        # 이름은 국립공원 자료를 여럿 싣던 때의 것이다. Dagster에 저장된 상태와 바꾼 주기가
+        # 이름에 묶여 있어, 바꾸면 켜 둔 수집이 조용히 멈춘다.
+        schedule_name="feature_place_knps_points_cultural_resources_monthly_schedule",
+        description="국립공원 문화자원 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_datagokr_river_museums,
         job_name="feature_place_datagokr_river_museums_job",
         schedule_name="feature_place_datagokr_river_museums_monthly_schedule",
-        cron_schedule="15 3 12 * *",
         description="강문화관 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_datagokr_visiting_breweries,
         job_name="feature_place_datagokr_visiting_breweries_job",
         schedule_name="feature_place_datagokr_visiting_breweries_monthly_schedule",
-        cron_schedule="15 3 13 * *",
         description="찾아가는 양조장 월 1회 적재.",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_place_krmount_points,
-        job_name="feature_place_krmount_points_job",
-        schedule_name="feature_place_krmount_points_monthly_schedule",
-        cron_schedule="15 3 15 * *",
-        description="숲길 POI 월 1회 적재.",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_route_krmount_courses,
-        job_name="feature_route_krmount_courses_job",
-        schedule_name="feature_route_krmount_courses_monthly_schedule",
-        cron_schedule="15 3 16 * *",
-        description="숲길 GPX 코스 월 1회 적재.",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_route_krforest_mountain_trails,
-        job_name="feature_route_krforest_mountain_trails_job",
-        schedule_name="feature_route_krforest_mountain_trails_monthly_schedule",
-        cron_schedule="25 4 4 * *",
-        description="산림청 등산로 route Feature 월 1회 적재(C05A).",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_route_krforest_dulle_trails,
-        job_name="feature_route_krforest_dulle_trails_job",
-        schedule_name="feature_route_krforest_dulle_trails_monthly_schedule",
-        cron_schedule="35 4 4 * *",
-        description="산림청 둘레길 route Feature 월 1회 적재(C05A).",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_route_tourapi_durunubi_courses,
         job_name="feature_route_tourapi_durunubi_courses_job",
         schedule_name="feature_route_tourapi_durunubi_courses_monthly_schedule",
-        # 코스 175건·길 목록 2호출 + GPX 175파일(ADR-130). 원천 갱신이 드물어 월 1회. 04:45는
-        # 관광지 매일 적재와 같은 분이라 05:35로 비킨다(2026-11-30 리뷰). GPX 175파일(파일당
-        # 60초 상한, 동시 2)이 길게 늘어져도 pool을 반나절 쥐지 않게 run 상한 1시간.
-        cron_schedule="35 5 6 * *",
+        # GPX 175파일(파일당 60초 상한, 동시 2)이 길게 늘어져도 pool을 반나절 쥐지 않게 run 상한
+        # 1시간(ADR-130).
         hard_runtime_seconds=3_600,
         description="두루누비 걷기·자전거 코스 route Feature 월 1회 적재(ADR-130).",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_notice_krforest_landslide_forecast_issues,
-        job_name="feature_notice_krforest_landslide_forecast_issues_job",
-        schedule_name="feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
-        cron_schedule="20 1,5,9,13,17,21 * * *",
-        description="산림청 산사태 예보발령·해제 notice 하루 6회 적재(C05D).",
-        max_runtime_seconds=_FRESHNESS_RUN_MAX_RUNTIME_SECONDS,
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_museums,
         job_name="feature_place_standard_museums_job",
         schedule_name="feature_place_standard_museums_monthly_schedule",
-        cron_schedule="25 4 4 * *",
         description="전국박물관미술관표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_tourist_attractions,
         job_name="feature_place_standard_tourist_attractions_job",
         schedule_name="feature_place_standard_tourist_attractions_monthly_schedule",
-        cron_schedule="35 4 4 * *",
         description="전국관광지표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_parking_lots,
         job_name="feature_place_standard_parking_lots_job",
         schedule_name="feature_place_standard_parking_lots_monthly_schedule",
-        cron_schedule="45 4 4 * *",
         description="전국주차장표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_special_streets,
         job_name="feature_place_standard_special_streets_job",
         schedule_name="feature_place_standard_special_streets_monthly_schedule",
-        cron_schedule="50 4 4 * *",
         description="전국지역특화거리표준데이터 place anchor Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_traditional_markets,
         job_name="feature_place_standard_traditional_markets_job",
         schedule_name="feature_place_standard_traditional_markets_monthly_schedule",
-        # 원천은 연간 갱신이지만 기관별 등록분이 매월 초 전국 단위로 병합된다.
-        cron_schedule="40 5 5 * *",
         description="전국전통시장표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_city_parks,
         job_name="feature_place_standard_city_parks_job",
         schedule_name="feature_place_standard_city_parks_monthly_schedule",
-        # 원천 갱신주기는 연간이지만 기관별 등록분이 매월 초 전국 단위로 병합된다(ADR-132).
-        cron_schedule="50 5 5 * *",
         description="전국도시공원정보표준데이터 공원 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_rural_experience_villages,
         job_name="feature_place_standard_rural_experience_villages_job",
         schedule_name="feature_place_standard_rural_experience_villages_monthly_schedule",
-        # 원천 갱신주기는 반기지만 포털이 매월 초 병합한다 — 월 1회면 반기 갱신을 한 달 안에 받는다.
-        cron_schedule="55 5 5 * *",
         description="전국농어촌체험휴양마을표준데이터 체험마을 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
@@ -419,15 +210,12 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         # 목록은 매일 바뀌고(수정·신규), 상세는 `detailCommon2` run 예산 850건과
         # 상세 op(소개·이미지·무장애)별 하루 900건씩 채운다(#1459·ADR-126,
         # KST 날짜 장부로 건별 예약).
-        cron_schedule="45 4 * * *",
         description="TourAPI 관광지·문화시설·레포츠(12·14·28) place Feature 매일 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_tourapi_gocamping,
         job_name="feature_place_tourapi_gocamping_job",
         schedule_name="feature_place_tourapi_gocamping_weekly_schedule",
-        # 캠핑장 목록은 천천히 바뀐다 — 주 1회(월 05:15 KST). 목록 4호출(ADR-130 결정 10).
-        cron_schedule="15 5 * * 1",
         description="TourAPI 고캠핑 캠핑장 place Feature 주 1회 적재(ADR-130).",
     ),
     *_datagokr_file_data_schedule_specs(),
@@ -435,14 +223,12 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_khoa_beaches,
         job_name="feature_place_khoa_beaches_job",
         schedule_name="feature_place_khoa_beaches_monthly_schedule",
-        cron_schedule="55 4 4 * *",
         description="해양수산부 해수욕장정보 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_kor_travel_concierge_youtube,
         job_name="feature_place_kor_travel_concierge_youtube_job",
         schedule_name="feature_place_kor_travel_concierge_youtube_monthly_schedule",
-        cron_schedule="40 3 3 * *",
         description="kor-travel-concierge YouTube 장소 후보 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
@@ -451,7 +237,6 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         schedule_name="feature_event_visitkorea_festivals_daily_schedule",
         # 유일한 축제 원천(2026-11-10). 축제는 시기에 민감해 매일 받는다. 같은 ``detailCommon2``
         # 한도는 run 예산(관광지 850 + 축제 50)과 하루 900 장부가 지킨다 — 실행 순서와는 무관하다.
-        cron_schedule="35 4 * * *",
         description="TourAPI 축제·공연·행사(15) event Feature 매일 적재.",
     ),
     # MCST 파일데이터 (T-220 재배선, #395) — 저빈도 시설 데이터, 월 1회.
@@ -459,102 +244,10 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_mcst_culture,
         job_name="feature_place_mcst_culture_job",
         schedule_name="feature_place_mcst_culture_monthly_schedule",
-        cron_schedule="30 4 3 * *",
         description="MCST 파일데이터 CSV 등록 dataset place Feature 월 1회 적재(slug별 분리 적재).",
     ),
 )
 """현재 구현된 Feature provider asset의 기본 schedule 사양(job 1개당 1개)."""
-
-
-@dataclass(frozen=True)
-class _KnpsScheduleFamily:
-    """KNPS operation 1개 — dataset 여럿이 결박된 job과 그 dataset registry."""
-
-    job_name: str
-    dataset_keys: frozenset[str]
-    default: KnpsScheduleBinding
-    dataset_key_resource: str
-    records_resource: str
-
-
-_KNPS_SCHEDULE_FAMILIES: Final[tuple[_KnpsScheduleFamily, ...]] = (
-    _KnpsScheduleFamily(
-        job_name="feature_place_knps_points_job",
-        dataset_keys=frozenset(KNPS_PLACE_DATASETS),
-        default=_KNPS_POINT_SCHEDULE,
-        dataset_key_resource="knps_point_dataset_key",
-        records_resource="knps_point_records",
-    ),
-    _KnpsScheduleFamily(
-        job_name="feature_geometry_knps_records_job",
-        dataset_keys=KNPS_LOADABLE_GEOMETRY_DATASET_KEYS,
-        default=_KNPS_GEOMETRY_SCHEDULE,
-        dataset_key_resource="knps_geometry_dataset_key",
-        records_resource="knps_geometry_records",
-    ),
-)
-
-_KNPS_DATASET_SCHEDULE_STEP_MINUTES: Final[int] = 2
-"""같은 KNPS job의 dataset schedule 사이 간격(분). GEO_HEAVY pool에서 차례로 돈다."""
-
-
-def _shift_cron_minute(cron_schedule: str, minutes: int) -> str:
-    """``M H dom mon dow`` cron의 분만 민다. 시를 넘기면 거부한다(조용히 겹치지 않게)."""
-    minute, *rest = cron_schedule.split()
-    shifted = int(minute) + minutes
-    if shifted > 59:
-        raise ValueError(f"cron 분 {minute}+{minutes}가 시를 넘는다: {cron_schedule!r}")
-    return " ".join((str(shifted), *rest))
-
-
-def _knps_dataset_schedule_specs() -> tuple[FeatureLoadScheduleSpec, ...]:
-    """KNPS operation에 결박된 dataset 중 기본 spec이 돌리지 않는 것마다 schedule 1개.
-
-    기대 집합은 provider registry에서 유도한다 — 운영자 노브가 고른 dataset은 기본
-    spec이 이미 돌리므로 빠진다. 같은 job을 쓰고 run_config·실행 manifest만 다르다.
-
-    이름은 dataset key에서 나오므로 노브를 바꾸면 schedule 이름 집합이 바뀐다(Dagster
-    RUNNING 상태·DB cron override는 이름에 묶인다). cron은 기본 spec의 **코드 기본값**에서
-    민다 — 기본 spec의 override는 형제를 옮기지 않으며 각자 이름으로 override한다.
-    """
-    base = {spec.job_name: spec for spec in FEATURE_LOAD_SCHEDULE_SPECS}
-    specs: list[FeatureLoadScheduleSpec] = []
-    for family in _KNPS_SCHEDULE_FAMILIES:
-        spec = base[family.job_name]
-        prefix = family.job_name.removesuffix("_job")
-        others = sorted(family.dataset_keys - {family.default.dataset_key})
-        for index, dataset_key in enumerate(others, start=1):
-            binding = knps_dataset_binding(
-                dataset_key=dataset_key,
-                dataset_key_resource=family.dataset_key_resource,
-                records_resource=family.records_resource,
-            )
-            specs.append(
-                replace(
-                    spec,
-                    schedule_name=(
-                        f"{prefix}_{dataset_key.removeprefix('knps_')}_monthly_schedule"
-                    ),
-                    cron_schedule=_shift_cron_minute(
-                        spec.cron_schedule, index * _KNPS_DATASET_SCHEDULE_STEP_MINUTES
-                    ),
-                    description=f"{spec.description} dataset {dataset_key}.",
-                    run_config=binding.run_config,
-                    execution_scopes=binding.execution_scopes,
-                )
-            )
-    return tuple(specs)
-
-
-KNPS_DATASET_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
-    _knps_dataset_schedule_specs()
-)
-"""KNPS dataset별 추가 schedule 사양. job은 :data:`FEATURE_LOAD_SCHEDULE_SPECS`의 것을 쓴다.
-
-job 정의(와 그 tag·기본 config)는 기본 spec의 것이다 — admin "지금 실행"이 이 schedule의
-dataset을 돌리려면 schedule tag의 실행 manifest를 읽어 run_config를 만든다
-(``kortravelmap.api.dagster_schedule_service``).
-"""
 
 
 def _resolved_run_config(spec: FeatureLoadScheduleSpec) -> dict[str, object]:
@@ -708,42 +401,17 @@ job을 직접 돌리는 백필은 여전히 된다(그 경로는 이 runner를 �
 """
 
 _FEATURE_LOAD_JOBS_BY_NAME: Final = {job.name: job for job in FEATURE_LOAD_JOBS}
-_BASE_SCHEDULE_NAME_BY_JOB: Final = {
-    spec.job_name: spec.schedule_name for spec in FEATURE_LOAD_SCHEDULE_SPECS
-}
-
-_SCHEDULED_FEATURE_LOAD_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = tuple(
-    spec
-    for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS)
-    if spec.schedule_name not in DISABLED_FEATURE_LOAD_SCHEDULES
-    # KNPS dataset schedule은 기본 spec을 끄면 함께 꺼진다 — 시계 절반만 남지 않게.
-    and _BASE_SCHEDULE_NAME_BY_JOB[spec.job_name] not in DISABLED_FEATURE_LOAD_SCHEDULES
-)
-
-_JOB_SCHEDULE_COUNTS: Final = Counter(spec.job_name for spec in _SCHEDULED_FEATURE_LOAD_SPECS)
-
-SHARED_JOB_FEATURE_LOAD_SCHEDULES: Final[frozenset[str]] = frozenset(
-    spec.schedule_name
-    for spec in _SCHEDULED_FEATURE_LOAD_SPECS
-    if _JOB_SCHEDULE_COUNTS[spec.job_name] > 1
-)
-"""run_config만 바꿔 같은 job을 함께 쓰는 schedule — 공용 합치기(job 이름 단위)에서 뺀다.
-
-KNPS dataset schedule이 그렇다(같은 job, 2분 간격). job 단위로 합치면 앞 dataset run이
-대기·실행 중일 때 뒤 dataset tick이 합쳐져 그 달 적재가 빠진다(``schedule_factory`` docstring).
-"""
 
 FEATURE_LOAD_SCHEDULES: Final = [
     map_schedule(
         name=spec.schedule_name,
         job=_FEATURE_LOAD_JOBS_BY_NAME[spec.job_name],
-        default_cron=spec.cron_schedule,
-        coalesce=spec.schedule_name not in SHARED_JOB_FEATURE_LOAD_SCHEDULES,
         run_config=_resolved_run_config(spec),
         tags=_feature_load_schedule_tags(spec),
         description=spec.description,
     )
-    for spec in _SCHEDULED_FEATURE_LOAD_SPECS
+    for spec in FEATURE_LOAD_SCHEDULE_SPECS
+    if spec.schedule_name not in DISABLED_FEATURE_LOAD_SCHEDULES
 ]
 """Provider별 KST cron schedule 목록.
 

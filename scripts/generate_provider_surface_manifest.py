@@ -40,7 +40,6 @@ PROVIDER_PACKAGES: Mapping[str, str] = {
     "python-datagokr-api": "datagokr",
     "python-khoa-api": "khoa",
     "python-knps-api": "knps",
-    "python-krforest-api": "krforest",
     "python-krheritage-api": "krheritage",
     "python-mois-api": "mois",
     "python-visitkorea-api": "visitkorea",
@@ -48,10 +47,6 @@ PROVIDER_PACKAGES: Mapping[str, str] = {
 """핀 이름 → import 패키지 이름. ``Protocol`` 결박이 있는 provider만 넣는다."""
 
 PROVIDERS_WITHOUT_PROTOCOLS: Mapping[str, str] = {
-    "python-krmount-api": (
-        "travel_content는 Record와 GPX Track을 직접 소비하며 Protocol 결박이 없다. "
-        "실제 모델로 변환을 시험한다."
-    ),
     "seoulgokr": (
         "서울 책방 fetcher는 typed ``SeoulBookstore``의 속성이 아니라 ``raw`` 원천 행"
         "(``Mapping[str, Any]``)을 ``providers/datagokr_file_data.py`` dialect로 넘긴다. "

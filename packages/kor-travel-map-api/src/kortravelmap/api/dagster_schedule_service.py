@@ -1,4 +1,8 @@
-"""Dagster schedule override persistence and mutation application service."""
+"""Dagster schedule의 시작, 정지, 바로 실행과 그 감사 기록.
+
+주기를 바꾸는 일은 수집 화면(:mod:`kortravelmap.api.ops_collections`)이 한다. 저장된 켜짐·꺼짐을
+지우는 되돌리기(``resetSchedule``)는 두지 않는다. 일부러 꺼 둔 일정이 코드 기본값으로 다시 켜진다.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +19,8 @@ import httpx
 from kortravelmap.core.feature_operation import (
     DATASET_CONFIGURED_OPERATION_RESOURCES,
     EXECUTION_SCOPES_TAG,
+    schedule_policy_disabled,
+    single_declared_dataset_key,
 )
 from kortravelmap.infra.provider_refresh_policy_repo import list_operation_refresh_states
 from sqlalchemy import text
@@ -30,7 +36,6 @@ from kortravelmap.api.dagster_schema import (
     DagsterScheduleCommandData,
     DagsterScheduleCommandRequest,
     DagsterScheduleCommandResponse,
-    DagsterScheduleOverrideRequest,
 )
 from kortravelmap.api.response import make_meta
 from kortravelmap.api.settings import ApiSettings
@@ -47,19 +52,13 @@ __all__ = [
     "AuditedScheduleOperation",
     "ScheduleCommand",
     "ScheduleMutationGuard",
-    "delete_schedule_override",
     "execute_audited_schedule_command",
     "mutate_schedule_state",
-    "reset_schedule_default",
     "resolve_schedule_active_claim",
     "run_schedule_now",
-    "schedule_overrides",
-    "schedule_policy_disabled",
-    "upsert_schedule_override",
-    "update_schedule",
 ]
 
-ScheduleCommand = Literal["update", "default", "start", "stop", "reset", "run"]
+ScheduleCommand = Literal["start", "stop", "run"]
 ScheduleMutationGuard = Callable[[], Awaitable[None]]
 AuditedScheduleOperation = Callable[
     [ScheduleMutationGuard], Awaitable[DagsterScheduleCommandResponse]
@@ -83,7 +82,7 @@ class DagsterSchedulePolicyDisabled(DagsterScheduleValidationError):
 
 
 class DagsterScheduleStorageUnavailable(RuntimeError):
-    """schedule override/audit 영속 저장소를 안전하게 사용할 수 없다."""
+    """schedule audit 영속 저장소를 안전하게 사용할 수 없다."""
 
 
 class DagsterScheduleIdempotencyConflict(RuntimeError):
@@ -202,49 +201,6 @@ mutation KorTravelMapStopSchedule(
 }
 """
 
-_DAGSTER_RESET_SCHEDULE_MUTATION = """
-mutation KorTravelMapResetSchedule($selector: ScheduleSelector!) {
-  resetSchedule(scheduleSelector: $selector) {
-    __typename
-    ... on ScheduleStateResult {
-      scheduleState { id selectorId status repositoryName repositoryLocationName }
-    }
-    ... on ScheduleNotFoundError { message }
-    ... on UnauthorizedError { message }
-    ... on PythonError { message stack className }
-  }
-}
-"""
-
-_DAGSTER_RELOAD_LOCATION_MUTATION = """
-mutation KorTravelMapReloadLocation($repositoryLocationName: String!) {
-  reloadRepositoryLocation(repositoryLocationName: $repositoryLocationName) {
-    __typename
-    ... on WorkspaceLocationEntry {
-      id
-      name
-      loadStatus
-      locationOrLoadError {
-        __typename
-        ... on RepositoryLocation { name }
-        ... on PythonError { message stack className }
-      }
-    }
-    ... on ReloadNotSupported {
-      message
-    }
-    ... on RepositoryLocationNotFound {
-      message
-    }
-    ... on PythonError {
-      message
-      stack
-      className
-    }
-  }
-}
-"""
-
 _DAGSTER_LAUNCH_RUN_MUTATION = """
 mutation KorTravelMapLaunchRun($executionParams: ExecutionParams!) {
   launchRun(executionParams: $executionParams) {
@@ -269,9 +225,6 @@ mutation KorTravelMapLaunchRun($executionParams: ExecutionParams!) {
 """
 
 
-_MIN_CRON_MINUTE_STEP: Final[int] = 10
-
-
 def _admin_feature_operation_launch(
     job_name: str,
     execution_scopes_tag: str | None = None,
@@ -279,7 +232,7 @@ def _admin_feature_operation_launch(
     """수동 schedule launch의 run_config와 tag.
 
     기본은 generic audit tag만 붙이고 run_config는 비운다 — job 정의의 config·tag가
-    정본이다. 예외는 dataset을 run_config로 고르는 operation(KNPS)의 schedule이다: job
+    정본이다. 예외는 dataset을 run_config로 고르는 operation의 schedule이다: job
     하나를 dataset별 schedule 여럿이 나눠 쓰므로(#1450) job 기본값으로 띄우면 다른
     dataset이 돈다. 그 schedule이 실행 manifest tag로 dataset **하나**를 선언했으면 같은
     dataset의 run_config와 tag를 싣는다. membership 해석은 여전히 실행 뒤 DB
@@ -289,7 +242,7 @@ def _admin_feature_operation_launch(
         raise ValueError("Dagster job_name must be a trimmed non-empty string")
     tags = {_ADMIN_MANUAL_TRIGGER_TAG: "admin-ui"}
     resources = DATASET_CONFIGURED_OPERATION_RESOURCES.get(job_name)
-    dataset_key = _single_declared_dataset_key(execution_scopes_tag)
+    dataset_key = single_declared_dataset_key(execution_scopes_tag)
     if not resources or dataset_key is None or execution_scopes_tag is None:
         return {}, tags
     tags[EXECUTION_SCOPES_TAG] = execution_scopes_tag
@@ -299,40 +252,6 @@ def _admin_feature_operation_launch(
         }
     }
     return run_config, tags
-
-
-def _single_declared_dataset_key(execution_scopes_tag: str | None) -> str | None:
-    """실행 manifest tag가 dataset 정확히 하나를 선언하면 그 key, 아니면 None."""
-    if execution_scopes_tag is None:
-        return None
-    try:
-        scopes = json.loads(execution_scopes_tag)
-    except ValueError:
-        return None
-    if not isinstance(scopes, list) or len(scopes) != 1 or not isinstance(scopes[0], dict):
-        return None
-    dataset_key = scopes[0].get("dataset_key")
-    if not isinstance(dataset_key, str) or not dataset_key or dataset_key != dataset_key.strip():
-        return None
-    return dataset_key
-
-
-def schedule_policy_disabled(
-    states: dict[str, dict[str, bool]],
-    *,
-    job_name: str | None,
-    execution_scopes_tag: str | None,
-) -> bool:
-    """schedule이 싣는 자료의 갱신 정책이 모두 꺼졌는지.
-
-    job 하나를 자료별 schedule이 나눠 쓰면(KNPS) schedule tag가 선언한 자료만 본다. 여러 자료를
-    한 번에 싣는 job은 하나라도 켜져 있으면 돌린다.
-    """
-    members = states.get(job_name or "", {})
-    dataset_key = _single_declared_dataset_key(execution_scopes_tag)
-    if dataset_key in members:
-        return not members[dataset_key]
-    return bool(members) and not any(members.values())
 
 
 async def _require_policy_enabled(session: AsyncSession, schedule: DagsterSchedule) -> None:
@@ -347,125 +266,6 @@ async def _require_policy_enabled(session: AsyncSession, schedule: DagsterSchedu
         execution_scopes_tag=schedule._execution_scopes_tag,
     ):
         raise DagsterSchedulePolicyDisabled(POLICY_DISABLED_MESSAGE)
-
-
-def _cron_part_is_valid(part: str, *, min_value: int, max_value: int) -> bool:
-    if part == "*":
-        return True
-    for segment in part.split(","):
-        if not segment:
-            return False
-        base, _, step = segment.partition("/")
-        if step and (not step.isdigit() or int(step) <= 0):
-            return False
-        if base == "*":
-            continue
-        if "-" in base:
-            start, end = base.split("-", 1)
-            if not start.isdigit() or not end.isdigit():
-                return False
-            start_value = int(start)
-            end_value = int(end)
-            if start_value > end_value:
-                return False
-            if start_value < min_value or end_value > max_value:
-                return False
-            continue
-        if not base.isdigit():
-            return False
-        value = int(base)
-        if value < min_value or value > max_value:
-            return False
-    return True
-
-
-def _validate_cron_schedule(cron_schedule: str) -> str:
-    cron = " ".join(cron_schedule.strip().split())
-    parts = cron.split(" ")
-    if len(parts) != 5:
-        raise ValueError("cron은 분 시 일 월 요일 5개 필드여야 합니다.")
-    ranges = (
-        (0, 59),
-        (0, 23),
-        (1, 31),
-        (1, 12),
-        (0, 7),
-    )
-    for part, (min_value, max_value) in zip(parts, ranges, strict=True):
-        if not _cron_part_is_valid(part, min_value=min_value, max_value=max_value):
-            raise ValueError(f"cron 필드 범위가 올바르지 않습니다: {part}")
-    # 운영자 override 최소 주기 가드(#613): 분 필드는 0~59 단일 고정값(시간당 1회 이하)
-    # 또는 ``*/N``(N>=10, 즉 10분 이상 주기)만 허용한다 → 월간·대용량 작업을 매분/매5분으로
-    # escalate하는 runaway는 막되, 정당한 10분 주기(예: 고속도로 교통공지 notice, #617)는
-    # 허용한다. ``*``·범위·목록·``*/N``(N<10)은 거부.
-    minute_field = parts[0]
-    minute_ok = (minute_field.isdigit() and 0 <= int(minute_field) <= 59) or (
-        minute_field.startswith("*/")
-        and minute_field[2:].isdigit()
-        and int(minute_field[2:]) >= _MIN_CRON_MINUTE_STEP
-    )
-    if not minute_ok:
-        raise ValueError(
-            f"분 필드는 0~59 단일 값 또는 '*/N'(N>={_MIN_CRON_MINUTE_STEP})이어야 합니다 "
-            "(과도한 고빈도 방지). '*', 범위·목록, '*/N'(N<10)은 허용하지 않습니다."
-        )
-    return cron
-
-
-async def schedule_overrides(
-    session: AsyncSession,
-) -> dict[str, str]:
-    try:
-        result = await session.execute(
-            text(
-                """
-                SELECT schedule_name, cron_schedule
-                FROM ops.dagster_schedule_overrides
-                """
-            )
-        )
-    except SQLAlchemyError as exc:
-        await session.rollback()
-        raise DagsterScheduleStorageUnavailable(
-            "schedule override 저장소를 조회할 수 없습니다."
-        ) from exc
-    return {str(row.schedule_name): str(row.cron_schedule) for row in result}
-
-
-async def upsert_schedule_override(
-    session: AsyncSession,
-    *,
-    schedule_name: str,
-    cron_schedule: str,
-    actor: str,
-    reason: str | None,
-) -> None:
-    try:
-        await session.execute(
-            text(
-                """
-            INSERT INTO ops.dagster_schedule_overrides (
-              schedule_name, cron_schedule, updated_by, reason, metadata
-            )
-            VALUES (:schedule_name, :cron_schedule, :actor, :reason, '{}'::jsonb)
-            ON CONFLICT (schedule_name) DO UPDATE
-            SET cron_schedule = EXCLUDED.cron_schedule,
-                updated_by = EXCLUDED.updated_by,
-                reason = EXCLUDED.reason,
-                updated_at = now()
-                """
-            ),
-            {
-                "schedule_name": schedule_name,
-                "cron_schedule": cron_schedule,
-                "actor": actor,
-                "reason": reason,
-            },
-        )
-        await session.commit()
-    except SQLAlchemyError as exc:
-        await session.rollback()
-        raise DagsterScheduleStorageUnavailable("schedule override를 저장할 수 없습니다.") from exc
 
 
 async def append_schedule_audit_event(
@@ -1313,27 +1113,6 @@ async def execute_audited_schedule_command(
     return response
 
 
-async def delete_schedule_override(
-    session: AsyncSession,
-    *,
-    schedule_name: str,
-) -> None:
-    try:
-        await session.execute(
-            text(
-                """
-            DELETE FROM ops.dagster_schedule_overrides
-            WHERE schedule_name = :schedule_name
-                """
-            ),
-            {"schedule_name": schedule_name},
-        )
-        await session.commit()
-    except SQLAlchemyError as exc:
-        await session.rollback()
-        raise DagsterScheduleStorageUnavailable("schedule override를 삭제할 수 없습니다.") from exc
-
-
 def _schedule_command_response(
     data: DagsterScheduleCommandData,
     *,
@@ -1411,10 +1190,6 @@ def _command_error_data(
         checked_at=checked_at,
         schedule_name=schedule_name,
         command=command,
-        default_cron_schedule=dagster_graphql.default_cron_for_schedule(schedule_name, None),
-        effective_cron_schedule=None,
-        save_status="not_applicable",
-        reload_status="not_requested",
         effective_status="unknown",
         errors=[error],
     )
@@ -1424,7 +1199,6 @@ async def _repository_schedules(
     *,
     client: httpx.AsyncClient,
     dagster_urls: DagsterUrls,
-    overrides: dict[str, str] | None = None,
 ) -> tuple[list[DagsterRepository], list[str]]:
     payload = await dagster_graphql.post_graphql(
         client=client,
@@ -1440,7 +1214,6 @@ async def _repository_schedules(
         dagster_graphql.repository_connection(
             dagster_graphql.as_dict(data.get("repositoryOrError"))
         ),
-        overrides=overrides,
     )
 
 
@@ -1449,12 +1222,10 @@ async def _find_schedule(
     client: httpx.AsyncClient,
     dagster_urls: DagsterUrls,
     schedule_name: str,
-    overrides: dict[str, str] | None = None,
 ) -> tuple[DagsterSchedule | None, list[str]]:
     repositories, errors = await _repository_schedules(
         client=client,
         dagster_urls=dagster_urls,
-        overrides=overrides,
     )
     for repository in repositories:
         for schedule in repository.schedules:
@@ -1465,88 +1236,6 @@ async def _find_schedule(
                     schedule.repository_location_name = repository.location_name
                 return schedule, errors
     return None, [*errors, f"스케줄을 찾을 수 없습니다: {schedule_name}"]
-
-
-async def _reload_location(
-    *,
-    client: httpx.AsyncClient,
-    dagster_urls: DagsterUrls,
-    repository_location_name: str | None,
-) -> tuple[
-    Literal["succeeded", "unavailable", "error"],
-    str | None,
-    Literal["confirmed", "uncertain"],
-]:
-    if not repository_location_name:
-        return "error", "repository location 이름이 없습니다.", "confirmed"
-    try:
-        payload = await dagster_graphql.post_graphql(
-            client=client,
-            graphql_url=dagster_urls.graphql_url,
-            variables={"repositoryLocationName": repository_location_name},
-            query=_DAGSTER_RELOAD_LOCATION_MUTATION,
-        )
-    except httpx.HTTPError as exc:
-        return "unavailable", f"code location reload 요청 실패: {exc}", "uncertain"
-    except ValueError as exc:
-        return "error", f"code location reload 응답 해석 실패: {exc}", "uncertain"
-    graphql_errors = payload.get("errors")
-    if isinstance(graphql_errors, list) and graphql_errors:
-        return (
-            "error",
-            " / ".join(dagster_graphql.graphql_error_message(error) for error in graphql_errors),
-            "uncertain",
-        )
-    data = payload.get("data")
-    raw_result = data.get("reloadRepositoryLocation") if isinstance(data, dict) else None
-    result = dagster_graphql.as_dict(raw_result)
-    typename = _nonblank_string(result.get("__typename"))
-    if typename == "WorkspaceLocationEntry":
-        load_status = _nonblank_string(result.get("loadStatus"))
-        raw_location = result.get("locationOrLoadError")
-        location = dagster_graphql.as_dict(raw_location)
-        location_typename = _nonblank_string(location.get("__typename"))
-        location_name = _nonblank_string(location.get("name"))
-        if load_status is None:
-            return (
-                "error",
-                "code location reload 응답에 loadStatus가 없습니다.",
-                "uncertain",
-            )
-        if load_status not in {"LOADED", "LOADING"}:
-            return (
-                "error",
-                f"code location reload 응답의 loadStatus를 해석할 수 없습니다: {load_status}",
-                "uncertain",
-            )
-        if location_typename == "RepositoryLocation" and location_name is not None:
-            if load_status != "LOADED":
-                return (
-                    "error",
-                    f"code location reload가 아직 완료되지 않았습니다: {load_status}",
-                    "confirmed",
-                )
-            return "succeeded", None, "confirmed"
-        if location_typename == "PythonError":
-            location_error = _graphql_result_error(location)
-            return (
-                "error",
-                f"code location reload 후 load 실패(loadStatus={load_status}): {location_error}",
-                "confirmed",
-            )
-        return (
-            "error",
-            "code location reload 응답의 locationOrLoadError shape를 확인할 수 없습니다.",
-            "uncertain",
-        )
-    if typename in {"ReloadNotSupported", "RepositoryLocationNotFound", "PythonError"}:
-        return "error", _graphql_result_error(result), "confirmed"
-    return (
-        "error",
-        "code location reload 응답 union을 확인할 수 없습니다"
-        f"(__typename={typename or 'unknown'}).",
-        "uncertain",
-    )
 
 
 def _schedule_url_error(
@@ -1563,217 +1252,8 @@ def _schedule_url_error(
         checked_at=checked_at,
         schedule_name=schedule_name,
         command=command,
-        effective_cron_schedule=None,
-        save_status="not_applicable",
-        reload_status="not_requested",
         effective_status="unknown",
         errors=[str(error)],
-    )
-
-
-async def update_schedule(
-    *,
-    settings: ApiSettings,
-    client: httpx.AsyncClient,
-    session: AsyncSession,
-    schedule_name: str,
-    body: DagsterScheduleOverrideRequest,
-    actor: str,
-    mutation_guard: ScheduleMutationGuard,
-) -> DagsterScheduleCommandResponse:
-    """cron override를 저장하고 code location을 reload한다."""
-
-    started_at = perf_counter()
-    checked_at = datetime.now(UTC)
-    try:
-        urls = dagster_graphql.dagster_urls(settings)
-    except dagster_graphql.DagsterUrlConfigurationError as exc:
-        return _schedule_command_response(
-            _schedule_url_error(
-                checked_at=checked_at,
-                schedule_name=schedule_name,
-                command="update",
-                error=exc,
-            ),
-            started_at=started_at,
-        )
-    try:
-        cron_schedule = _validate_cron_schedule(body.cron_schedule)
-    except ValueError as exc:
-        raise DagsterScheduleValidationError(str(exc)) from exc
-    overrides = await schedule_overrides(session)
-    try:
-        schedule, errors = await _find_schedule(
-            client=client,
-            dagster_urls=urls,
-            schedule_name=schedule_name,
-            overrides=overrides,
-        )
-    except httpx.HTTPError as exc:
-        schedule = None
-        errors = [str(exc)]
-        unavailable = True
-    except ValueError as exc:
-        schedule = None
-        errors = [str(exc)]
-        unavailable = False
-    else:
-        unavailable = False
-    if schedule is None:
-        return _schedule_command_response(
-            _command_error_data(
-                dagster_urls=urls,
-                checked_at=checked_at,
-                schedule_name=schedule_name,
-                command="update",
-                error=" / ".join(errors),
-                status="unavailable" if unavailable else "error",
-            ),
-            started_at=started_at,
-        )
-    await mutation_guard()
-    await upsert_schedule_override(
-        session,
-        schedule_name=schedule_name,
-        cron_schedule=cron_schedule,
-        actor=actor,
-        reason=body.reason,
-    )
-    await mutation_guard()
-    reload_result, reload_error, outcome_certainty = await _reload_location(
-        client=client,
-        dagster_urls=urls,
-        repository_location_name=schedule.repository_location_name,
-    )
-    return _schedule_command_response(
-        DagsterScheduleCommandData(
-            status=(
-                "ok"
-                if reload_result == "succeeded"
-                else "unavailable"
-                if reload_result == "unavailable"
-                else "error"
-            ),
-            dagster_url=urls.dagster_url,
-            graphql_url=urls.public_graphql_url,
-            checked_at=checked_at,
-            schedule_name=schedule_name,
-            command="update",
-            cron_schedule=cron_schedule,
-            default_cron_schedule=schedule.default_cron_schedule,
-            override_cron_schedule=cron_schedule,
-            effective_cron_schedule=schedule.cron_schedule,
-            schedule_status=schedule.status,
-            save_status="saved",
-            reload_status=("succeeded" if reload_result == "succeeded" else "failed"),
-            effective_status=(
-                "pending_verification"
-                if reload_result == "succeeded"
-                else ("confirmed" if schedule.cron_schedule == cron_schedule else "mismatch")
-            ),
-            errors=[] if reload_error is None else [reload_error],
-        ),
-        started_at=started_at,
-        outcome_certainty=outcome_certainty,
-    )
-
-
-async def reset_schedule_default(
-    *,
-    settings: ApiSettings,
-    client: httpx.AsyncClient,
-    session: AsyncSession,
-    schedule_name: str,
-    mutation_guard: ScheduleMutationGuard,
-) -> DagsterScheduleCommandResponse:
-    """cron override를 삭제하고 code location을 reload한다."""
-
-    started_at = perf_counter()
-    checked_at = datetime.now(UTC)
-    try:
-        urls = dagster_graphql.dagster_urls(settings)
-    except dagster_graphql.DagsterUrlConfigurationError as exc:
-        return _schedule_command_response(
-            _schedule_url_error(
-                checked_at=checked_at,
-                schedule_name=schedule_name,
-                command="default",
-                error=exc,
-            ),
-            started_at=started_at,
-        )
-    overrides = await schedule_overrides(session)
-    try:
-        schedule, errors = await _find_schedule(
-            client=client,
-            dagster_urls=urls,
-            schedule_name=schedule_name,
-            overrides=overrides,
-        )
-    except httpx.HTTPError as exc:
-        schedule = None
-        errors = [str(exc)]
-        unavailable = True
-    except ValueError as exc:
-        schedule = None
-        errors = [str(exc)]
-        unavailable = False
-    else:
-        unavailable = False
-    if schedule is None:
-        return _schedule_command_response(
-            _command_error_data(
-                dagster_urls=urls,
-                checked_at=checked_at,
-                schedule_name=schedule_name,
-                command="default",
-                error=" / ".join(errors),
-                status="unavailable" if unavailable else "error",
-            ),
-            started_at=started_at,
-        )
-    await mutation_guard()
-    await delete_schedule_override(session, schedule_name=schedule_name)
-    await mutation_guard()
-    reload_result, reload_error, outcome_certainty = await _reload_location(
-        client=client,
-        dagster_urls=urls,
-        repository_location_name=schedule.repository_location_name,
-    )
-    return _schedule_command_response(
-        DagsterScheduleCommandData(
-            status=(
-                "ok"
-                if reload_result == "succeeded"
-                else "unavailable"
-                if reload_result == "unavailable"
-                else "error"
-            ),
-            dagster_url=urls.dagster_url,
-            graphql_url=urls.public_graphql_url,
-            checked_at=checked_at,
-            schedule_name=schedule_name,
-            command="default",
-            cron_schedule=schedule.default_cron_schedule,
-            default_cron_schedule=schedule.default_cron_schedule,
-            override_cron_schedule=None,
-            effective_cron_schedule=schedule.cron_schedule,
-            schedule_status=schedule.status,
-            save_status="cleared",
-            reload_status=("succeeded" if reload_result == "succeeded" else "failed"),
-            effective_status=(
-                "pending_verification"
-                if reload_result == "succeeded"
-                else (
-                    "confirmed"
-                    if schedule.cron_schedule == schedule.default_cron_schedule
-                    else "mismatch"
-                )
-            ),
-            errors=[] if reload_error is None else [reload_error],
-        ),
-        started_at=started_at,
-        outcome_certainty=outcome_certainty,
     )
 
 
@@ -1783,7 +1263,7 @@ async def mutate_schedule_state(
     client: httpx.AsyncClient,
     session: AsyncSession,
     schedule_name: str,
-    command: Literal["start", "stop", "reset"],
+    command: Literal["start", "stop"],
     mutation_guard: ScheduleMutationGuard,
 ) -> DagsterScheduleCommandResponse:
     """스케줄의 실행 상태를 변경한다."""
@@ -1802,13 +1282,11 @@ async def mutate_schedule_state(
             ),
             started_at=started_at,
         )
-    overrides = await schedule_overrides(session)
     try:
         schedule, errors = await _find_schedule(
             client=client,
             dagster_urls=urls,
             schedule_name=schedule_name,
-            overrides=overrides,
         )
     except httpx.HTTPError as exc:
         schedule = None
@@ -1839,10 +1317,6 @@ async def mutate_schedule_state(
         query = _DAGSTER_START_SCHEDULE_MUTATION
         variables = {"selector": selector}
         result_key = "startSchedule"
-    elif command == "reset":
-        query = _DAGSTER_RESET_SCHEDULE_MUTATION
-        variables = {"selector": selector}
-        result_key = "resetSchedule"
     else:
         state_id = schedule.state_id
         origin_id = _schedule_origin_id(state_id)
@@ -1948,12 +1422,7 @@ async def mutate_schedule_state(
             schedule_name=schedule_name,
             command=command,
             cron_schedule=schedule.cron_schedule,
-            default_cron_schedule=schedule.default_cron_schedule,
-            override_cron_schedule=schedule.override_cron_schedule,
-            effective_cron_schedule=schedule.effective_cron_schedule,
             schedule_status=state_status or schedule.status,
-            save_status="not_applicable",
-            reload_status="not_requested",
             effective_status="unknown" if uncertain_result else "confirmed",
             errors=[] if result_error is None else [result_error],
         ),
@@ -1988,13 +1457,11 @@ async def run_schedule_now(
             ),
             started_at=started_at,
         )
-    overrides = await schedule_overrides(session)
     try:
         schedule, errors = await _find_schedule(
             client=client,
             dagster_urls=urls,
             schedule_name=schedule_name,
-            overrides=overrides,
         )
     except httpx.HTTPError as exc:
         schedule = None
@@ -2124,14 +1591,9 @@ async def run_schedule_now(
             schedule_name=schedule_name,
             command="run",
             cron_schedule=schedule.cron_schedule,
-            default_cron_schedule=schedule.default_cron_schedule,
-            override_cron_schedule=schedule.override_cron_schedule,
-            effective_cron_schedule=schedule.effective_cron_schedule,
             schedule_status=schedule.status,
             run_id=run_id,
             run_status=dagster_graphql.optional_string(run.get("status")),
-            save_status="not_applicable",
-            reload_status="not_requested",
             effective_status="unknown" if uncertain_result else "confirmed",
             errors=[] if result_error is None else [result_error],
         ),

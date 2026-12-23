@@ -45,6 +45,7 @@ __all__ = ["application_300_config"]
 pytestmark = pytest.mark.integration
 
 _BEFORE = "485_forest_overlap_pause"
+_MOVED = "486_mois_authority_identity"
 _GOLF = _Record(
     "golf_courses",
     "A-1",
@@ -298,6 +299,9 @@ async def test_upgrade_keeps_every_place_and_downgrade_brings_the_old_identity_b
     guards = await _guards(dsn)
     assert await _preflight(dsn) == [2, 0, 0, 0, 0]
 
+    # 뒤 migration이 표를 더하므로 trigger와 색인은 486까지만 올린 자리에서 견준다.
+    await _migrate(command.upgrade, config, _MOVED)
+    assert await _guards(dsn) == guards
     await _migrate(command.upgrade, config, "head")
 
     assert await _preflight(dsn) == [0, 0, 0, 0, 0]
@@ -309,7 +313,6 @@ async def test_upgrade_keeps_every_place_and_downgrade_brings_the_old_identity_b
     }
     assert await _places(dsn) == moved
     assert await _contents(dsn) == contents
-    assert await _guards(dsn) == guards
     assert await _child_keys(dsn) == {(table, golf_id) for table in _CHILD_TABLES}
     findings = await _rows(
         dsn,

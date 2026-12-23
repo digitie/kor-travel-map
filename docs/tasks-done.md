@@ -1,5 +1,18 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-23 — 숲·산 자료를 forest로 넘기며 대상이 없어진 할 일을 닫음
+
+완료가 아니라 **Map에서는 하지 않음**이다. 자료를 kor-travel-forest가 싣는다(ADR-139). 해제 조건 원문은 git 이력에 있다.
+
+- [x] T-FOREST-SOURCE — **하지 않음.** forest 내보내기로 바꾸지 않고 Map에서 지운다. PinVi가 forest를 직접 읽는다.
+- [x] T-HIKE-COURSE — **하지 않음.** 등산로 구간을 이어 코스로 만드는 계산과 산림청 등산로 수집을 Map에서 지웠다. 코스는 forest가 만든다.
+- [x] T-HIKE-WITHDRAWAL-VERIFY — **하지 않음.** 철회한 등산 코스가 되살아나지 않는지 볼 대상이 없어졌다. 코스의 수집과 저장이 forest로 넘어갔다.
+- [x] T-HIKE-SOURCE-SHRINK — **하지 않음.** 등산로 원천이 갑자기 줄었을 때 막는 장치도 수집 코드와 함께 지웠다. 원천을 받는 일은 forest가 한다.
+- [x] T-HIKE-EMPTY-RUNBOOK — **하지 않음.** 빈 등산로 원천을 복구하는 절차를 쓸 수집이 없어졌다. 필요한 절차는 forest 저장소가 정한다.
+- [x] T-HIKE-SOURCES — **하지 않음.** Map은 등산 코스 원천을 더 받지 않는다. 다른 코스 원천 검토는 forest 할 일 `FOREST-COURSE-SOURCES`로 옮겼다.
+- [x] T-KNPS-TRAIL-GEOM — **하지 않음.** 국립공원 탐방로의 선 정보를 고칠 대상이 없어졌다. 탐방로 수집을 지웠고 forest가 받는다.
+- [x] T-KNPS-DATA-GAPS — **하지 않음.** 국립공원 대피소와 시설 자료의 빈 곳을 채울 대상이 없어졌다. 시설 수집을 지웠고 forest가 받는다.
+
 ## 2026-12-23 — 역 키 색인과 시험 DB planner 설정
 
 - [x] T-RAIL-KEY-INDEX — **역 키로 바로 찾는 색인을 만들었다(485).** 역 1,500곳에서 키 20개를 찾을 때 역 전체를 읽지 않는 것을 실행 계획과 버퍼 수로 시험한다.
@@ -105,8 +118,8 @@
   run을 harness 13 viewport·probe 9 case로 쟀다. [보고서](reports/2026-11-19-read-baseline.md), journal 2026-11-19.
 - [x] T-READ-02 — **요청·DB 지표와 느린 요청 로그.** 운영 `map-api` 로그에서 `slow_request` 줄(2026-11-18,
   `/v1/features/in-bounds` 6,996 ms)을 확인했다. journal 2026-11-19.
-- [x] T-READ-05 — **지역 검색 전처리를 작은 표 조회로 — 채택하지 않고 닫음.** 부산 맛집 전처리 2.5% < 5%(서울 맛집
-  16.5%·24 ms는 기록). [보고서](reports/2026-11-19-read-baseline.md) §5.1.
+- [x] T-READ-05 — **지역 검색 전처리를 작은 표 조회로 — 채택하지 않고 닫음.** 가장 느린 지역 검색에서 전처리 비중이 5%
+  문턱 아래다. [보고서](reports/2026-11-19-read-baseline.md) §5.1.
 
 ## 2026-11-09 — #1459 지역 검색·좌표 결측 fallback
 

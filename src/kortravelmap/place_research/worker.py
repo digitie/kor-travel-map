@@ -9,11 +9,12 @@ from contextlib import asynccontextmanager, suppress
 from typing import Any
 from uuid import UUID
 
-from pydantic import ValidationError
+from kortravelcommon.provider_keys import AsyncProviderKeys, ProviderKeyUnavailable
+from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from kortravelmap.infra import place_research_repo as repo
-from kortravelmap.infra.provider_credentials import ProviderCredentialUnreadable, credential_cache
+from kortravelmap.infra.provider_credentials import api_provider_keys
 from kortravelmap.place_research.models import ResearchOutput
 from kortravelmap.providers.tourapi_photo_gallery import gallery_place_image
 from kortravelmap.settings import KorTravelMapSettings
@@ -23,18 +24,19 @@ Provider = Callable[[dict[str, Any], KorTravelMapSettings], Awaitable[ResearchOu
 
 
 async def run_once(
-    sessions: async_sessionmaker[AsyncSession], settings: KorTravelMapSettings, provider: Provider
+    sessions: async_sessionmaker[AsyncSession],
+    settings: KorTravelMapSettings,
+    provider: Provider,
+    keys: AsyncProviderKeys,
 ) -> bool:
-    credentials = await credential_cache.load(sessions, settings)
     try:
-        key = credentials.resolve(settings, "place_research_api_key")
-    except ProviderCredentialUnreadable:
+        key = await keys.get("place_research_api_key")
+    except ProviderKeyUnavailable:
         # 관리 화면에 오류로 보인다. 키를 다시 저장하면 이어서 처리한다.
         return False
-    if key is None or not key.get_secret_value().strip():
+    if key is None:
         return False
-    if key is not settings.place_research_api_key:
-        settings = settings.model_copy(update={"place_research_api_key": key})
+    settings = settings.model_copy(update={"place_research_api_key": SecretStr(key)})
     async with sessions.begin() as session:
         job = await repo.claim(
             session,
@@ -73,9 +75,10 @@ async def run_once(
 
 async def _loop(engine: AsyncEngine, settings: KorTravelMapSettings, provider: Provider) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
+    keys = api_provider_keys(engine, settings)
     while True:
         try:
-            if await run_once(sessions, settings, provider):
+            if await run_once(sessions, settings, provider, keys):
                 continue
         except Exception:
             _LOG.error("장소 조사 큐 처리에 실패했습니다.")

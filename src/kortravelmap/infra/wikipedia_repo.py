@@ -63,8 +63,6 @@ _LOGGER = logging.getLogger(__name__)
 WIKIPEDIA_SCOPE_DATASETS: Final[tuple[tuple[str, str], ...]] = (
     ("python-visitkorea-api", "visitkorea_tourist_attractions"),
     ("python-krheritage-api", "krheritage_heritage_features"),
-    ("python-krforest-api", "krforest_recreation_forests"),
-    ("python-krforest-api", "krforest_arboretums"),
     ("python-datagokr-api", "datagokr_museums"),
     ("python-datagokr-api", "datagokr_tourist_attractions"),
     ("python-khoa-api", "khoa_beaches"),

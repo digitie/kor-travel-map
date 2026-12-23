@@ -12,7 +12,7 @@ fixture를 모은다. 실 provider client 없이 본 lib ``providers/*`` 변환 
   convert)` 매핑. 신규 변환 함수가 들어오면 본 registry에 1행 추가.
 - 제품 API의 preview는 fixture-only이며 외부 provider 호출 budget은 0이다.
 - weather kind dataset(KMA·AirKorea·휴게소 기상·산악기상·산불위험)과 KMA 특보 notice
-  fixture는 ADR-105로 제거했다. 산사태·교통 notice fixture는 남는다.
+  fixture는 ADR-105로 제거했다.
 
 ADR 참조
 --------
@@ -29,15 +29,6 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Final
 
 from kortravelmap.providers.khoa import beaches_to_bundles
-from kortravelmap.providers.krforest import (
-    arboretums_to_bundles,
-    dulle_trails_to_bundles,
-    mountain_trail_courses_to_bundles,
-    recreation_forests_to_bundles,
-)
-from kortravelmap.providers.krforest_safety import (
-    landslide_forecast_issues_to_bundles,
-)
 from kortravelmap.providers.mcst import (
     file_rows_to_bundles,
 )
@@ -140,214 +131,6 @@ async def _convert_tourapi_festivals(items: Sequence[Any]) -> list[Any]:
     return [b.model_dump(mode="json") for b in bundles]
 
 
-@dataclass(frozen=True)
-class _RecreationForest:
-    """`RecreationForestItem` Protocol 준수 (provider datagokr `PublicRecreationForest` 정합)."""
-
-    rcrfrst_nm: str | None
-    ctprvn_nm: str | None
-    rcrfrst_type: str | None
-    rdnmadr: str | None
-    telephone_number: str | None
-    homepage_url: str | None
-    latitude: float | None
-    longitude: float | None
-    instt_code: str | None
-    aceptnc_co: int | None = None
-    admfee: str | None = None
-    stayng_posbl_yn: str | None = None
-    main_fclty_nm: str | None = None
-    reference_date: date | None = None
-    raw: Any = None
-
-
-def _krforest_recreation_forests_fixture() -> Sequence[_RecreationForest]:
-    return [
-        _RecreationForest(
-            rcrfrst_nm="유명산자연휴양림",
-            ctprvn_nm="경기도",
-            rcrfrst_type="국유림",
-            rdnmadr="경기도 가평군 설악면 유명산길 79-53",
-            telephone_number="031-589-5487",
-            homepage_url="https://www.foresttrip.go.kr",
-            latitude=37.6042,
-            longitude=127.4831,
-            instt_code="1400000",
-        ),
-        _RecreationForest(
-            rcrfrst_nm="대관령자연휴양림",
-            ctprvn_nm="강원특별자치도",
-            rcrfrst_type="국유림",
-            rdnmadr="강원특별자치도 강릉시 성산면 대관령옛길 999",
-            telephone_number="033-641-9990",
-            homepage_url=None,
-            latitude=37.6810,
-            longitude=128.7510,
-            instt_code="1400000",
-        ),
-    ]
-
-
-async def _convert_krforest_recreation_forests(items: Sequence[Any]) -> list[Any]:
-    bundles = await recreation_forests_to_bundles(items, fetched_at=_now())
-    return [b.model_dump(mode="json") for b in bundles]
-
-
-@dataclass(frozen=True)
-class _Arboretum:
-    """`ForestSpatialItem` Protocol 준수 (provider `ForestSpatialPoint` 정합)."""
-
-    name: str | None
-    category: str | None
-    address: str | None
-    phone_number: str | None
-    homepage_url: str | None
-    latitude: float | None
-    longitude: float | None
-    region_code: str | None
-    region_name: str | None
-    raw: Any = None
-
-
-def _krforest_arboretums_fixture() -> Sequence[_Arboretum]:
-    return [
-        _Arboretum(
-            name="국립세종수목원",
-            category="국립수목원",
-            address="세종특별자치시 수목원로 136",
-            phone_number="044-251-0001",
-            homepage_url="https://www.sjna.or.kr",
-            latitude=36.4978,
-            longitude=127.2895,
-            region_code="36110",
-            region_name="세종특별자치시",
-        ),
-    ]
-
-
-async def _convert_krforest_arboretums(items: Sequence[Any]) -> list[Any]:
-    bundles = await arboretums_to_bundles(items, fetched_at=_now())
-    return [b.model_dump(mode="json") for b in bundles]
-
-
-@dataclass(frozen=True)
-class _ForestTrail:
-    """`ForestTrailItem` Protocol 준수 (C05A 공간 feature fixture)."""
-
-    name: str | None
-    source_id: str | None
-    source_file: str | None
-    layer_name: str | None
-    geometry_type: str | None
-    geometry: dict[str, Any] | None
-    bbox: tuple[float, float, float, float] | None
-    raw: Any = None
-
-
-def _krforest_mountain_trails_fixture() -> Sequence[_ForestTrail]:
-    return [
-        _ForestTrail(
-            name="북악산 등산로 1구간",
-            source_id="mountain/111100101.zip/PMNTN.shp:keys:segment-1",
-            source_file="mountain/111100101.zip/PMNTN.shp",
-            layer_name="PMNTN",
-            geometry_type="LineString",
-            geometry={
-                "type": "LineString",
-                "coordinates": [[126.981, 37.592], [126.989, 37.598]],
-            },
-            bbox=(126.981, 37.592, 126.989, 37.598),
-            raw={
-                "MNTN_CODE": "111100101",
-                "MNTN_NM": "북악산",
-                "PMNTN_NM": "부암동구간",
-                "PMNTN_SN": 1,
-                "PMNTN_LT": 0.96,
-                "PMNTN_UPPL": 17,
-                "PMNTN_GODN": 12,
-                "PMNTN_DFFL": "쉬움",
-            },
-        ),
-        _ForestTrail(
-            name="북악산 등산로 2구간",
-            source_id="mountain/111100101.zip/PMNTN.shp:keys:segment-2",
-            source_file="mountain/111100101.zip/PMNTN.shp",
-            layer_name="PMNTN",
-            geometry_type="LineString",
-            geometry={
-                "type": "LineString",
-                "coordinates": [[126.989, 37.598], [126.997, 37.601]],
-            },
-            bbox=(126.989, 37.598, 126.997, 37.601),
-            raw={
-                "MNTN_CODE": "111100101",
-                "MNTN_NM": "북악산",
-                "PMNTN_NM": "부암동구간",
-                "PMNTN_SN": 2,
-                "PMNTN_LT": 0.78,
-                "PMNTN_UPPL": 15,
-                "PMNTN_GODN": 10,
-                "PMNTN_DFFL": "중간",
-            },
-        ),
-        _ForestTrail(
-            name="빈 geometry는 제외",
-            source_id="mountain/bad.shp:keys:empty",
-            source_file="mountain/bad.shp",
-            layer_name="bad",
-            geometry_type="Point",
-            geometry={"type": "Point", "coordinates": [126.99, 37.6]},
-            bbox=(126.99, 37.6, 126.99, 37.6),
-            raw={"MNTN_CODE": "999900001", "MNTN_NM": "잘못된 행", "PMNTN_SN": 3},
-        ),
-    ]
-
-
-def _krforest_dulle_trails_fixture() -> Sequence[_ForestTrail]:
-    return [
-        _ForestTrail(
-            name="지리산둘레길 1구간",
-            source_id="dulle/dule.shp:keys:dulle-1",
-            source_file="dulle/dule.shp",
-            layer_name="dule",
-            geometry_type="MultiLineString",
-            geometry={
-                "type": "MultiLineString",
-                "coordinates":[
-                    [[127.7, 35.3], [127.71, 35.31]],
-                    [[127.71, 35.31], [127.72, 35.32]],
-                ],
-            },
-            bbox=(127.7, 35.3, 127.72, 35.32),
-            raw={"Name": "지리산둘레길 1구간", "ID": "dulle-1"},
-        ),
-        _ForestTrail(
-            name="지리산둘레길 2구간",
-            source_id="dulle/dule.shp:keys:dulle-2",
-            source_file="dulle/dule.shp",
-            layer_name="dule",
-            geometry_type="LineString",
-            geometry={
-                "type": "LineString",
-                "coordinates": [[127.72, 35.32], [127.73, 35.33]],
-            },
-            bbox=(127.72, 35.32, 127.73, 35.33),
-            raw={"Name": "지리산둘레길 2구간", "ID": "dulle-2"},
-        ),
-    ]
-
-
-async def _convert_krforest_mountain_trails(items: Sequence[Any]) -> list[Any]:
-    # 운영 자산과 같은 변환 — 구간이 아니라 등산 코스를 싣는다(ADR-128).
-    bundles = await mountain_trail_courses_to_bundles(items, fetched_at=_now())
-    return [b.model_dump(mode="json") for b in bundles]
-
-
-async def _convert_krforest_dulle_trails(items: Sequence[Any]) -> list[Any]:
-    bundles = await dulle_trails_to_bundles(items, fetched_at=_now())
-    return [b.model_dump(mode="json") for b in bundles]
-
-
 def _tourapi_durunubi_fixture() -> Sequence[DurunubiCourseRecord]:
     """두루누비 코스 2건(걷기 비순환·자전거 순환) — 매뉴얼 필드 이름, 값은 문자열(ADR-130)."""
     return [
@@ -396,45 +179,6 @@ def _tourapi_durunubi_fixture() -> Sequence[DurunubiCourseRecord]:
 async def _convert_tourapi_durunubi(items: Sequence[Any]) -> list[Any]:
     bundles = await durunubi_courses_to_bundles(items, fetched_at=_now())
     return [b.model_dump(mode="json") for b in bundles]
-
-
-@dataclass(frozen=True)
-class _LandslideIssue:
-    """`LandslideForecastIssueItem` Protocol 준수 (C05D lifecycle fixture)."""
-
-    issue_kind_code: str | None
-    issue_kind_name: str | None
-    issuing_institution: str | None
-    status: str | None
-    issued_at: datetime | None
-    raw: Any = None
-
-
-def _krforest_landslide_issues_fixture() -> Sequence[_LandslideIssue]:
-    issued_at = _now()
-    return [
-        _LandslideIssue(
-            issue_kind_code="1",
-            issue_kind_name="산사태주의보",
-            issuing_institution="강원특별자치도",
-            status="발령",
-            issued_at=issued_at,
-            raw={"kind": "1", "status": "발령"},
-        ),
-        _LandslideIssue(
-            issue_kind_code="1",
-            issue_kind_name="산사태주의보",
-            issuing_institution="강원특별자치도",
-            status="해제",
-            issued_at=issued_at,
-            raw={"kind": "1", "status": "해제"},
-        ),
-    ]
-
-
-async def _convert_krforest_landslide_issues(items: Sequence[Any]) -> list[Any]:
-    bundles = landslide_forecast_issues_to_bundles(items, fetched_at=_now())
-    return [bundle.model_dump(mode="json") for bundle in bundles]
 
 
 @dataclass(frozen=True)
@@ -1003,52 +747,12 @@ class EtlFixtureEntry:
 
 FIXTURE_REGISTRY: Final[tuple[EtlFixtureEntry, ...]] = (
     EtlFixtureEntry(
-        provider="python-krforest-api",
-        dataset="krforest_recreation_forests",
-        variant="FeatureBundle",
-        description="자연휴양림 표준데이터 → place Feature (ADR-034 8단계). T-RV-53.",
-        build_fixture=_krforest_recreation_forests_fixture,
-        convert=_convert_krforest_recreation_forests,
-    ),
-    EtlFixtureEntry(
-        provider="python-krforest-api",
-        dataset="krforest_arboretums",
-        variant="FeatureBundle",
-        description="수목원/식물원(SHP) → place Feature (ADR-034 8단계). T-RV-53.",
-        build_fixture=_krforest_arboretums_fixture,
-        convert=_convert_krforest_arboretums,
-    ),
-    EtlFixtureEntry(
-        provider="python-krforest-api",
-        dataset="krforest_mountain_trails",
-        variant="FeatureBundle",
-        description="산림청 PBD0000041 등산로 SHP → route Feature(C05A).",
-        build_fixture=_krforest_mountain_trails_fixture,
-        convert=_convert_krforest_mountain_trails,
-    ),
-    EtlFixtureEntry(
-        provider="python-krforest-api",
-        dataset="krforest_dulle_trails",
-        variant="FeatureBundle",
-        description="산림청 PBD0000031 둘레길 SHP → route Feature(C05A).",
-        build_fixture=_krforest_dulle_trails_fixture,
-        convert=_convert_krforest_dulle_trails,
-    ),
-    EtlFixtureEntry(
         provider="python-visitkorea-api",
         dataset="tourapi_durunubi_courses",
         variant="FeatureBundle",
         description="두루누비 걷기·자전거 코스(courseList + GPX) → route Feature (ADR-130).",
         build_fixture=_tourapi_durunubi_fixture,
         convert=_convert_tourapi_durunubi,
-    ),
-    EtlFixtureEntry(
-        provider="python-krforest-api",
-        dataset="krforest_landslide_forecast_issues",
-        variant="FeatureBundle",
-        description="산림청 15074798 산사태 예보발령·해제 → notice Feature(C05D).",
-        build_fixture=_krforest_landslide_issues_fixture,
-        convert=_convert_krforest_landslide_issues,
     ),
     EtlFixtureEntry(
         provider="data.go.kr-standard",

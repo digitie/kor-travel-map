@@ -1814,20 +1814,6 @@ ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도
 - [ ] 이어 달리기 sensor를 켜고 전 업종 완료 run(봉인)까지 진행을 본다(RUNNING, 12-02 geo 504로 멈춤 — runbook §4).
   절차 [`runbooks/mois-lodging-first.md`](runbooks/mois-lodging-first.md).
 
-## T-KNPS-DATA-GAPS
-
-#1450 운영 1회 적재(2026-11-06)에서 KNPS dataset 넷이 들어오지 않았다. 원인은 읽기 전용 재현으로 확인했다.
-
-- [x] `knps_linear_facilities`(671행): `시설명`·`라벨`만 있고 값이 `탐방로`·`탐방로12` 같은 일반명이다. 싣지 않는다(`unloaded_reason`, schedule 없음, 2026-11-06 소유자 결정).
-- [x] `knps_hazard_zones`(83행): 원천 geometry가 POINT다. area·notice(발령·유효기간 없음)·place(목적지 아님) 어느 쪽도 아니라 싣지 않는다.
-- [x] `knps_protected_areas`(1,516행): 여행 관련 지정만 `DESIG_ENG` 표로 category를 주어 싣고(국립공원 중복 제외), 역지오 실패 행은 drop으로 세어 버린다. 배포 뒤 재적재로 확인한다.
-- [x] `knps_shelters` 원천 형식·적재(2026-12-04 prod 읽기 전용 확인): 원천 형식 오류는 provider PR18·PR19(평면 SHP·잘린 UTF-8
-  필드명)로 해소됐고 drift guard 핀(`7bf5a3f`, PR#23)에서도 통과한다. provider_dataset `knps_shelters` source entity 22건 전부 live,
-  feature 22건 active·published·valid, category `03080100`·marker `shelter`(중청·장터목·세석 포함, `노고단대피소` 現 표식 제거).
-  `feature_place_knps_points_shelters_monthly_schedule` RUNNING, 2026-12-03 03:53 KST 월간 tick `provider_feature_load` done.
-- [ ] PinVi 실제 검색·지도 선택·상세 UI 확인([대피소 인계](runbooks/knps-shelters-reimport.md) 6단계) — 공개 API 키를 꺼내 쓰지
-  않아 이번엔 못 봤다. 소유자 또는 PinVi live e2e로 확인 뒤 종료한다.
-
 ## T-TRIP-DATA-GAPS
 
 #1459(2026-11-08 PinVi 여행 시나리오 검증)의 잔여. 숙박(MOIS)·교통 거점·전통시장은 각자의 PR이 맡는다. 2026-11-09 Map에 지역 검색(`core/search_region.py`)·좌표 결측 정지오코딩·좌표 없는 행 검색 제외·concierge 해수욕장 제안 검증을 넣었다.
@@ -1916,17 +1902,17 @@ kor-travel-common 저장소의 공통화 재조사 계획(2026-11-17, `docs/plan
 
 - [x] 판정: `T-READ-01` 보고서의 빼고 재는 측정에서 이름 정규화 식이 지역 검색 본 질의 시간의 30% 이상이다(30회 p50,
   `jit=off`. 두 조건의 판정이 갈리면 소유자가 정한다). 미만이면 그 수치를 적고 닫는다.
-  — 2026-11-19 **30% 이상 — 채택**([읽기 기준선](reports/2026-11-19-read-baseline.md) §5.2). 조용: 부산 맛집 37.4%
-  (382.54 → 239.63 ms)·서울 맛집 55.6%(143.94 → 63.85 ms), 적재 중 37.3%·49.8%. 상수화 변형의 matched 행이 1~5행
-  달라(`same_row_counts=false`) 비중은 근사값이다. 마지막 항목의 기준선은 "부산 맛집" p50 382.5 ms(40% 감소 = 229.5 ms 이하).
+  — 2026-11-19 **30% 이상 — 채택**([읽기 기준선](reports/2026-11-19-read-baseline.md) §5.2). 좁은 지역과 넓은 지역 검색
+  모두, 조용한 창과 적재 중 모두 30%를 넘었다. 상수화 변형의 matched 행이 조금 달라(`same_row_counts=false`) 비중은
+  근사값이다. 마지막 항목은 재는 날 기준선을 같은 방법으로 다시 재서 견준다.
 - [ ] 검색 평가 묶음 파일(`tests/integration/data/search_eval_queries.txt`, 40개 이상 — 지역 검색 10개 이상)이 있고, 그
   묶음에서 표 경로와 종전 경로의 `feature_id` 순서가 첫 3페이지까지 같다. 표에 없는 행(새 Feature)이 섞여도 같다.
 - [x] 이름·분류가 바뀐 행이 refresh 전까지 옛 키로 순위가 매겨지는 것을 허용할지 소유자가 정했고 그 결정을 여기 적었다
   (허용하지 않으면 키를 `row_revision`과 함께 저장해 다르면 식으로 떨어지고, 그 시험이 있다).
   — **소유자 결정(2026-11-18): 허용한다.** refresh 전까지 옛 키로 순위를 매긴다(계획 "소유자 결정 (2026-11-18)" 절).
-- [ ] harness(`jit=off`)의 "부산 맛집" p50이 기준선보다 40% 이상 줄었다. 못 미치면 revert하고 닫는다.
+- [ ] harness(`jit=off`)의 좁은 지역 검색 p50이 기준선보다 40% 이상 줄었다. 못 미치면 revert하고 닫는다.
   — 2026-11-23 **기준 미달 보류, 브랜치 보존.** 구현 브랜치 `feat/t-read-06-search-keys`(`8ecb449e`, 미머지)의 운영 사본
-  측정(2026-11-19, 30회 p50 교차 두 번)이 부산 맛집 −25.7%·−24.9%로 40%에 못 미쳤다. main에는 들어가지 않았으므로
+  측정(2026-11-19, 30회 p50 교차 두 번)이 좁은 지역 검색에서 40%에 못 미쳤다. main에는 들어가지 않았으므로
   되돌릴 것이 없다. 브랜치는 지우지 않고 남기며, 기준을 조정해 머지할지는 소유자가 정한다.
 
 ## T-READ-07
@@ -2033,44 +2019,9 @@ trigger 유지 사본 `feature.feature_primary_sources`, 목록·nearby·dedup �
 - [ ] 운영 회전 뒤 F10 0건, 관리자 `sort=provider` 첫 페이지·깊은 cursor·드문 dataset + 이름 정렬이 각각 100 ms 미만임을
   언제·어느 배포 generation에서 쟀는지 journal에 적었다.
 
-## T-HIKE-COURSE
-
-ADR-128 운영 반영:
-
-- [ ] 이미지 회전 뒤 산림청 등산로·KNPS 탐방로(`knps_trails`) job 성공.
-- [ ] prod 읽기 전용: 활성 `hiking_course` 산림청 약 14,252·KNPS 약 186, 덮인 구간 route 활성 0.
-- [ ] 코스 거리·소요시간 채움 100%, 산림청 난이도 99% 이상.
-- [ ] 공개 검색 "노고단고개"의 `route.start` 경도 127.53 부근, PinVi 일정 추가 POI 좌표 = `route.start`.
-
 ## T-HIKE-COURSE-FOLLOWUP
 
 닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-hike-course-followup.md](archive/tasks-acceptance-t-hike-course-followup.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
-
-## T-HIKE-WITHDRAWAL-VERIFY
-
-#1575(alembic 461) 배포 뒤 읽기 전용으로 잰다. 461 뒤 각 dataset의 첫 부재 run은 과거 부재 entity를 일괄 철회로 기록한다
-(사실상 백필 — 그 run만 UPDATE가 많다).
-
-- [ ] (A) `withdrawal_reason`별 철회 entity 수를 첫 run 전후로 잰다(`SELECT pd.dataset_key, se.withdrawal_reason, count(*)
-  FROM provider_sync.source_entities se JOIN provider_sync.provider_datasets pd USING (provider_dataset_id) GROUP BY 1,2`).
-- [ ] (B) 모순 0: active Feature인데 활성 dataset primary가 전부 철회된 것(활성 lifecycle override 제외)이 0건.
-- [ ] (C) `pg_stat_user_tables`의 `source_entities` `n_dead_tup`·`n_tup_hot_upd`를 첫 run 전후로 비교(autovacuum 따라잡음).
-- [ ] (D) MOIS 재개형 run 시간·chunk당 은퇴 시간을 배포 전 run과 비교(악화 없음).
-- [ ] (E) 코스 run(krforest·knps)의 `superseded_retired`(sync cursor `segment_routes_retired`)를 기록한다.
-- [ ] (F) 대량 은퇴 run이 생기면 그 run 로그의 fence 보유 시간을 기록한다.
-
-## T-HIKE-SOURCE-SHRINK
-
-- [ ] 등산 코스 run이 원천 구간 수가 직전 성공 run(`course_segments_source`)의 하한 비율 미만이면 적재 전에 멈추고, 정당한
-  감소를 한 번 받아들이는 해제 경로(run config)가 있다. 중첩 zip 깨짐 재현 시험.
-
-## T-HIKE-EMPTY-RUNBOOK
-
-- [ ] runbook에 "원천 구간 0행" Failure의 확인(원천 다운로드·zip·파서 로그)·재시도 절차 한 줄이 있다.
-
-## T-HIKE-SOURCES
-
-- [ ] 데이터셋별 필드·겹침 실측으로 적재 여부를 소유자와 정했고 정한 것은 머지됐다.
 
 ## T-UNUSED-SEARCH-KEYS
 
@@ -2082,20 +2033,6 @@ ADR-128 운영 반영:
 
 - [ ] 공공데이터포털 키가 없거나 읽을 수 없어도 `datagokr_seoul_bookstores`가 돈다(`datagokr_file_data_records` resource).
 - [ ] 같은 resource를 쓰는 나머지 dataset은 공공데이터포털 키가 없으면 전처럼 멈춘다.
-
-## T-KNPS-TRAIL-GEOM
-
-- [x] 결함 8구간 원인 판정(2026-12-04): **원천 결함 + 파서 가정**. 원천 `국립공원관리번호`가 4자리 공원사무소(1001~2101)
-  행에서 유효숫자 두 자리로 뭉개져(`10015010001` → `10000000000`) 13개 사무소 1,277구간이 12개 값으로 겹쳤고, provider가 같은
-  id의 vertex를 모두 한 선으로 이었다(prod 8구간 44~383 km; 나머지 4개 id는 이름 미매칭·과대로 적재 전에 빠짐).
-- [x] python-knps-api PR#24(squash `7fc183a`, 모든 구간 id → `seg:<사무소>:<분류>:<일련>`, 끊긴 vertex 조각 순서, 자연키 drift 감지) squash 머지 →
-  Map 핀을 main 머지 커밋으로(`check_provider_pins_merged` green).
-- [ ] 사전: 13개 공원(사무소 1001~2101)의 krforest↔knps `route_overlap` dedup 후보 수를 기록(코스가 늘면 후보도 는다 —
-  유지보수 run 전에 본다). geo 서비스가 살아 있어야 한다(새 코스 약 290건 역지오).
-- [ ] 배포 뒤 `feature_geometry_knps_records_job`(knps_trails, provider_dataset 큐 요청 또는 admin "지금 실행") 1회. 기대:
-  `course_segments_source`≈1,890, `segment_routes_retired`=8(prod 활성 구간 route — 나머지 4개 뭉개진 id는 처음부터 적재되지 않음),
-  코스 476(기존 186은 id 유지 — 코스 id는 구간 id와 무관), 코스의 `excluded_segment_ids` 0.
-- [ ] 그 뒤 PinVi e2e TRS-JT-002·014 재실행. 롤백은 정방향 수정만(구간 id가 바뀌므로 핀 되돌리기로 원복되지 않는다).
 
 ## T-VISITOR-INFO-FOLLOWUP
 
@@ -2483,9 +2420,9 @@ Map 고유(설계 §13 P1):
 
 ## T-SEARCH-CATEGORY-INTENT
 
-근거: 2026-12-12 PinVi live E2E(n150) SRCH-020("오토캠핑장" → 1위 `수원산 오토캠핑장 트램펄린` 01010400 체험형 테마파크)·
-SRCH-022("카페" → 1위 `카페 방림별곡` 01080000, 상위 8에 식음 0건)·NEAR-030("주차장" → 1위 `동작대교 주차장` MCST 촬영지 01000000).
-n150 읽기 전용 같은 SQL 비교에서 고친 순위의 1위는 각각 03060100 캠핑장·02020100 카페·06010000 주차장이고 p50은 ±3% 안이다.
+근거: 2026-12-12 PinVi live E2E(n150) SRCH-020("오토캠핑장" → 1위가 01010400 체험형 테마파크)·
+SRCH-022("카페" → 1위가 01080000 레저)·NEAR-030("주차장" → 1위가 MCST 촬영지 01000000).
+같은 SQL 비교에서 고친 순위의 1위는 각각 03060100 캠핑장·02020100 카페·06010000 주차장이고 속도는 거의 그대로다.
 
 - [ ] 배포 뒤 Map `/v1/features/search?q=카페|주차장|오토캠핑장` 첫 행의 분류가 각각 0202·0601·0306이다.
 - [ ] PinVi live E2E SRCH-020·SRCH-022·NEAR-030이 통과하고 PinVi가 세 테스트의 `test.fail` 표식을 걷는다.
@@ -2508,7 +2445,6 @@ n150 읽기 전용 같은 SQL 비교에서 고친 순위의 1위는 각각 03060
   IN (…) AND runs.update_timestamp > … AND runs.id > (…) ORDER BY runs.id ASC LIMIT`)의 call당 `shared_blks_hit+shared_blks_read`가
   1,000 미만이다.
 - [ ] 같은 창에서 `feature_operation_reconciliation_sensor` tick이 실패 없이 돌고 cursor의 Dagster watermark가 앞으로 간다.
-
 
 ## T-MA-ADMIN-SLOW
 
@@ -2611,23 +2547,38 @@ operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설�
 - [ ] 시도·시군구·법정동 코드의 앞자리가 서로 맞지 않으면 422로 거절한다. geo에 묻지 않는다. 규칙은 `Address` DTO의 `_check_code_consistency`와 같게 한다. 수정 요청은 저장된 값과 합친 결과로 본다.
 - [ ] 좌표와 법정동코드가 어긋난 것은 거절하지 않는다. 경계 부근이거나 geo가 늦을 수 있다. 등록한 뒤 점검 목록(`ops.data_integrity_violations`)에 올린다.
 
-## T-FOREST-SOURCE
+## T-PARKING-IDENTITY
 
-- [ ] 숲길 지점(`krmount_points`)과 GPX 코스(`krmount_courses`)는 Map에서 더 고치지 않고 forest에서 처음부터 만든다(소유자 지시 2026-12-22). #1709의 숲길 과제를 옮겼다. 운영에 두 데이터가 0건임을 확인했으므로 비교 없이 Map의 수집 작업과 일정을 지운다. 그 전까지 월간 일정을 켜지 않는다.
-- [ ] 찾아가는 양조장과 공통 명단 수정(#1709)은 #1710에 묶었다. 100대 명산 묶음은 forest 내보내기를 받아 처음 채우며, 이 수정이 먼저 배포돼 있어야 한다. 중복 탐지 비교 대상 추가(#1717)까지 배포한 뒤 찾아가는 양조장의 첫 수집이 성공하는지 확인하고, 좌표가 없어 검토 목록에 오르지 않는 곳은 기존 장소와 같은지 직접 확인한다.
-- [ ] forest 내보내기로 만든 결과와 Map의 직접 수집 결과를 개수, `feature_id`, 좌표, 도형, 이름, 출처로 비교한다. id가 하나라도 다르면 바꾸지 않는다.
-- [ ] 지질명소는 옮기고 국립공원 문화자원은 Map에 둔다(소유자 결정 2026-12-22). 100대 명산 묶음과 경계 계산은 PinVi가 forest를 직접 읽기 전까지 Map이 맡는다.
-- [ ] 코스 계산, 국립공원 우선 규칙, 100대 명산 묶음의 결과가 전과 같다.
-- [ ] 겹치는 자료 12개는 이관이 끝날 때까지 Map이 수집하지 않는다(소유자 결정 2026-12-23, 485). 비교는 Map에 저장된 마지막 수집 결과로 한다. 배포 뒤 12개의 정책이 꺼져 있고 새 실행이 없는 것을 운영에서 확인한다.
-- [ ] 산사태 예보는 forest가 수집을 시작할 때까지 Map이 계속 수집한다. 넘길 때 Map의 일정을 끈다.
-- [ ] "이 장소를 덮는 국립공원·보호지역" 응답이 전과 같다.
-- [ ] 되돌리는 방법을 확인한다.
+- [ ] 배포 직전에 내용이 바뀐 주차장을 저장한 여행이 0건이다.
+- [ ] 첫 적재에서 `parking_matched_*`의 합이 직전 장소 수와 거의 같고 `parking_held`가 20 이하이다.
+- [ ] 두 번째 적재에서 첫 적재에 생긴 장소가 다시 생기지 않는다.
+- [ ] 주차장 일정이 켜져 있다.
+
+## T-PARKING-ABSENT
+
+- [ ] 파일에 없는 장소가 실제로 없어진 곳인지 표본으로 확인하고, 몇 번 연속 빠지면 숨길지 정한다.
+- [ ] 숨기기로 하면 파일이 잘렸을 때 멈추는 장치와, 저장된 여행이 있는 장소의 처리를 함께 넣는다.
+
+## T-PLACE-ATTRIBUTE-FILTER
+
+`place_attribute_filter_sql`의 하위 조회를 바꾼다. id를 정렬한 배열로 문장마다 한 번 만들고 `width_bucket`으로 이분 탐색한다. 영상 중복 장소를 빼는 `_not_video_repeat_sql`이 이미 이 방식이다. migration은 필요 없다. 실행해 보지는 않았다.
+
+- [ ] 실행 계획이 `work_mem` 크기에 따라 바뀌지 않는 것을 시험으로 남긴다.
+- [ ] 같은 식을 쓰는 조회의 결과와 순서가 그대로다: 지도 목록, 묶음, 가까운 장소(거리순·이름순), 이름 검색, 관리자 지도·묶음·목록.
+- [ ] 그 조회들이 속성 필터가 있을 때와 없을 때 모두 느려지지 않는다. 묶음 조회의 병렬 집계가 그대로인지 함께 본다.
 
 ## T-FOREST-RETIRE
 
 - [ ] PinVi의 저장된 장소, 검색, 지도, 상세가 Map의 숲·산 feature 없이 동작하는 것을 운영에서 확인한다.
 - [ ] concierge, MCP, 큐레이션, 중복 정리가 숲·산 feature를 쓰지 않는다. 산림청 항목을 지웠을 때 관광공사·인허가 항목이 중복으로 나타나지 않는다.
-- [ ] 국립공원 경계 계산을 맡을 곳이 정해지고 옮겨졌다.
-- [ ] 수집기, 데이터셋 등록, 스케줄, 데이터, 관리 화면, 시험을 지우고 백업에서 되돌릴 수 있음을 확인한다.
-- [ ] forest로 옮긴 문서를 지운다. 대상은 `docs/etl/`의 `forest-feature-etl.md`, `hiking-course-etl.md`, `knps-feature-etl.md`, `docs/runbooks/knps-shelters-reimport.md`, `docs/execplan/knps-shelters-source-gap.md`와 여러 문서에 흩어진 산림청·국립공원 부분이다. forest에 같은 내용이 있는지 먼저 확인한다.
-- [ ] Map이 숲·산을 더 맡지 않는다는 새 결정 기록을 남긴다. ADR-135의 "Map은 목록과 조인 키" 규칙에서 숲·산을 빼는 내용이다.
+- [ ] 숲·산 장소와 원천 기록을 지우고 백업에서 되돌릴 수 있음을 확인한다. 그 뒤 487을 적용한다.
+- [ ] 배포 뒤 숲·산 일정과 등록이 꺼져 있고, 국립공원 문화자원·황매산수목원·영월동서강정원이 그대로인 것을 확인한다.
+- [x] forest로 옮긴 문서를 지웠다. 문화자원 규칙은 `docs/etl/knps-feature-etl.md`에, 모든 provider에 적용되는 원천 철회 규칙은 `docs/architecture/data-model.md`에 남겼다.
+- [ ] 찾아가는 양조장의 첫 수집이 성공하는지 확인한다. 좌표가 없어 검토 목록에 오르지 않는 곳은 기존 장소와 같은지 직접 확인한다(T-FOREST-SOURCE에서 옮김).
+
+## T-AREA-NOTICE-LEFTOVER
+
+- [ ] `/v1/features/containing-areas`를 부르는 소비자가 없음을 확인하고 지운다. 면 저장 표와 색인을 둘지 함께 정한다.
+- [ ] 공지를 새로 실을 원천이 있는지 정한다. 없으면 공지 snapshot 적재와 만료 정리 코드를 지운다.
+- [ ] 쓰는 spec이 없는 실행 manifest 장치(`max_runtime_seconds`, `execution_scopes`)와 관리 지도 응답의 `mountain_name`을 지운다.
+- [ ] 공개 API의 경로 요약 설명문에 남은 산림청·국립공원 예시를 고친다. 공개 명세가 바뀌므로 PinVi 재반영과 함께 한다.

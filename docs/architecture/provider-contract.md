@@ -69,7 +69,6 @@ python-khoa-api
 python-datagokr-api
 python-airkorea-api
 python-mcst-api
-python-krforest-api
 python-krheritage-api
 python-knps-api
 python-kasi-api
@@ -89,6 +88,8 @@ system
 
 `{provider_short}_{dataset_name}_{scope?}` 형태. 예:
 
+> 숲·산 dataset(`krforest_*`, `krmount_*`, 문화자원을 뺀 `knps_*`)은 ADR-139로 지웠다. 정본은 kor-travel-forest다.
+>
 > 날씨 dataset(`kma_*`, `airkorea_*`, `krex_rest_area_weather`, 산악기상·산불위험)은 ADR-104·105로, 교통 dataset(`opinet_*`, `krex_*`, `krairport_*`,
 > `transport_*`)은 ADR-106·138로 적재를 끝냈다. 카탈로그 행은 이력으로 남아 있고 이 표에는 적지 않는다. 저장된 교통 장소의 dataset과 자연키는
 > [transport-reference-places-etl.md](../etl/transport-reference-places-etl.md)에 있다.
@@ -113,36 +114,14 @@ system
 | `datagokr_rural_experience_villages` | data.go.kr-standard | 전국농어촌체험휴양마을표준데이터(15013113) 포털 공개 파일(서비스키 불필요). 체험마을 place `01080600`, 자연키 `마을명::시군구명`(여러 시도에 있는 시군구명은 `::시도 계열`), snapshot 부재 은퇴 + 은퇴 가드(기관별 존재·부재 10%). 대표자명은 fetcher가 지우고 싣지 않는다(ADR-132, 같은 문서 §7.9) |
 | `datagokr_traditional_markets` | data.go.kr-standard | 전국전통시장표준데이터(15012894) 포털 공개 파일(서비스키 불필요, `iter_file_pages`). 전통시장 place `05070000`, 자연키 `시장명::시도시군구`(동명 충돌 시 전체 주소). Open API는 운영 키 403이라 쓰지 않는다(#1459, `docs/etl/standard-data-feature-etl.md` §7.6) |
 | `khoa_beaches` | python-khoa-api | 해수욕장 정보. 이 문자열은 source_type/feature_id/source_record_key에 baked → 변경 시 기존 행 re-key 필요 (실제 코드 `khoa.py:64`) |
-| `krforest_recreation_forests` | python-krforest-api(신원) / 원천 호출 python-datagokr-api | 휴양림. 전국휴양림표준데이터(15013111) 포털 공개 파일(서비스키 불필요, 2026-12-02 — Open API `tn_pubr_public_rcrfrst_api`는 운영 키 403). 자연키 `휴양림명::시도명`(제공기관코드는 키 아님), `docs/etl/forest-feature-etl.md` §2.1 |
-| `krforest_arboretums` | python-krforest-api | 수목원 (구현, `krforest.py:92`) |
-| `krforest_mountain_trails` | python-krforest-api | forest.go.kr `PBD0000041` 등산로 route (C05A 구현) |
-| `krforest_dulle_trails` | python-krforest-api | forest.go.kr `PBD0000031` 둘레길 route (C05A 구현) |
-| `krforest_landslide_forecast_issues` | python-krforest-api | data.go.kr `15074798` 산사태 발령·해제 (C05D 구현) |
 | `krheritage_heritage_features` | python-krheritage-api | 국가유산 search_list |
 | `krheritage_gis_spca` | python-krheritage-api | 사적/명승 boundary |
 | `krheritage_gis_3070426` | python-krheritage-api | 천연기념물 boundary |
 | `krheritage_event_list` | python-krheritage-api | 국가유산 행사 |
-| `knps_park_boundaries` | python-knps-api | 공원경계 **3 km 버퍼** — **싣지 않음**(돌리면 예전 버퍼 면 은퇴). 국립공원 경계는 `knps_protected_areas`의 국립공원 행 |
-| `knps_trails` | python-knps-api | 국립공원 탐방로 (route, LineString) |
-| `knps_linear_facilities` | python-knps-api | 국립공원 선형시설 — **싣지 않음**(이름이 일반명뿐, #1450) |
-| `knps_visitor_centers` | python-knps-api | 탐방안내소 (place) |
-| `knps_hazard_zones` | python-knps-api | 위험지역 — **싣지 않음**(원천이 POINT·유효기간 없음, #1450) |
-| `knps_protected_areas` | python-knps-api | 국립공원 23곳(`National Park` 22 + 2023 승격 팔공산, `area_kind='national_park'`) + 보호지역 중 여행 관련 지정 (area, `area_kind='protected_area'`, 지정 종류별 category, #1450). 면은 저장 전 `make_valid` |
-| `knps_weather_stations` | python-knps-api | 산악 기상관측시설 (weather anchor) |
-| `knps_restrooms` | python-knps-api | 국립공원 화장실 (place) |
 | `knps_cultural_resources` | python-knps-api | 국립공원 문화자원 (place, RESOURCE_TYPE 분기) |
-| `knps_campgrounds` | python-knps-api | 야영장 (place) |
-| `knps_shelters` | python-knps-api | 대피소·산장 (place, `LODGING_MOUNTAIN_SHELTER_KNPS`, ADR-027) |
-| `knps_basic_statistics` | python-knps-api | 기초통계 (feature 본문 X, timeseries, `needs_verification`) |
-| `knps_visitor_statistics` | python-knps-api | 월별 탐방객 통계 (feature 본문 X, timeseries) |
-| `knps_lod_table_catalog` | python-knps-api | LOD 메타 카탈로그 (적재 안 함, upstream 보강용) |
-| ~~`knps_recommended_courses`~~ | ~~python-knps-api~~ | knps-api PR#3 source 삭제 — visitkorea/scrape로 이전 |
-| ~~`knps_park_photos`~~ | ~~python-knps-api~~ | knps-api PR#3 source 삭제 — KNPS web 직접 fetch |
-| ~~`knps_access_restrictions`~~ | ~~python-knps-api~~ | knps-api PR#3 source 삭제 — `python-krforest-api`/scrape로 이전 (별도 ADR) |
-| ~~`knps_fire_alerts`~~ | ~~python-knps-api~~ | knps-api PR#3 source 삭제 — 소방청/산림청으로 이전 (별도 ADR) |
 | `standard_tourism_roads` | data.go.kr-standard | 관광길 표준데이터 |
 | `datagokr_museums` | data.go.kr-standard | 전국박물관미술관정보표준데이터(15017323) 포털 공개 파일(서비스키 불필요, 2026-11-10). 자연키 `이름::도로명` |
-| `datagokr_parking_lots` | data.go.kr-standard | 전국주차장정보표준데이터(15012896) 포털 공개 파일(서비스키 불필요, 2026-11-10). 자연키 `prkplce_no` |
+| `datagokr_parking_lots` | data.go.kr-standard | 전국주차장정보표준데이터(15012896) 포털 공개 파일(서비스키 불필요, 2026-11-10). 식별값은 저장된 장소와 대조해 정한다(`core/parking_match.py`) |
 | `datagokr_tourist_attractions` | data.go.kr-standard | 전국관광지정보표준데이터(15021141) 포털 공개 파일(서비스키 불필요, 2026-11-10). 자연키 `이름::도로명` |
 | ~~`datagokr_cultural_festivals`~~ | data.go.kr-standard | 문화축제 표준 — **퇴역 2026-11-10**(migration 449) |
 | `place_phone_enrichment` | kakao-local-api / naver-search-api / google-places-api-new | 전화번호 보강 |
@@ -179,11 +158,10 @@ fileData/특화거리 source는 `feature.curated_source_rules`의 기본 후보�
 | python-visitkorea-api | event, place | **enrichment** (축제, ADR-042 supersede) / primary (그 외) | 일 1회 | 축제는 좌표 nullable 허용. ADR-042 (2026-05-27) 이후 datagokr 1차 + visitkorea 2차 |
 | python-mois-api | place | primary | 주 1회 (full) + 일 1회 incremental + on-demand | 영업중 + PROMOTED_SERVICE_SLUGS (42종) 승격, EXCLUDED 제외 — `docs/etl/mois-feature-etl.md` |
 | python-khoa-api | place, weather | primary, weather_context | 일 / 시간 | 해수욕장·해양 지수. C03에서 근거 source 없는 coastal notice 계획 폐기 |
-| python-krforest-api | place, route, notice | primary | 월 1회 / 하루 6회 | 휴양림(신원만 — 원천 호출은 2026-12-02부터 python-datagokr-api 공개 파일)·수목원·등산로·둘레길, 산사태 발령·해제. 산악기상·산불위험(weather)은 2026-10-01 제거(ADR-105) |
-| python-knps-api | place, route, area, weather | primary | 월/분기/연 (파일 데이터) | keyless file-only. 국립공원 경계·탐방로·선형시설·시설·위험지역·특별보호구역·문화자원·대피소 (`docs/etl/knps-feature-etl.md`, ADR-028 amendment) |
+| python-knps-api | place | primary | 월 1회 (파일 데이터) | 인증 없는 파일. 국립공원 문화자원만 싣는다 (`docs/etl/knps-feature-etl.md`, ADR-139) |
 | python-krheritage-api | place, area, event | primary | 주 (place/area), 일 (event) | media → RustFS |
 | python-kasi-api | (calendar) | (system) | 주 1회 | 공휴일/달력 (PinVi utility) |
-| python-datagokr-api (data.go.kr-standard/fileData) | event, place, route | primary | 표준데이터별 / fileData별 | 표준데이터 9종(공개 파일 8 — 휴양림은 `krforest_recreation_forests` 신원으로 적재) + curated fileData 4종. 본 lib에서 직접 사용 (ADR-042/T-223b) — 위 첫 행 참조 |
+| python-datagokr-api (data.go.kr-standard/fileData) | event, place, route | primary | 표준데이터별 / fileData별 | 표준데이터(공개 파일) + curated fileData 4종. 본 lib에서 직접 사용 (ADR-042/T-223b) — 위 첫 행 참조 |
 | python-mcst-api | place | primary | 주 (파일데이터 CSV) | keyless 파일 다운로드(#395). 세계음식점/서점류/레저·캠핑/미디어 촬영지/골프장 등 13 dataset — MOIS dedup pair는 실데이터 확인 후 (`docs/etl/mcst-feature-etl.md` §7) |
 | seoulgokr (python-seoulgokr-api) | place | primary | 월 1회 | 서울 책방 OA-21062 하나. dataset_key·provider 신원은 `python-datagokr-api`/`datagokr_seoul_bookstores` 그대로(위 fileData 행) — 원천 호출만 이 lib |
 | kakao-local-api | place | enrichment | on-demand | 전화번호 보강 |
@@ -323,7 +301,7 @@ def <entity>_to_bundles(items: Iterable[<ProviderTypedModel>],
 
 - **무조건 안정 (1종)**: `python-mois-api`만 source payload에 법정동 코드를
   native로 들고 있어, geocoder 없이도 같은 입력 → 같은 feature_id가 무조건 성립한다.
-- **조건부 안정 (~10종)**: `knps`, `krheritage`, `mcst`, `krforest`,
+- **조건부 안정 (~10종)**: `knps`, `krheritage`, `mcst`,
   `datagokr_file_data`, `khoa`, `krairport`, `opinet`, `standard_data`
   계열은 source에 bjd_code가 없어 **reverse-geocode로 bjd를 채운다**. 따라서
   feature_id 결정성은 geocoder(kor-travel-geo REST v2)의 **가용성 + 출력 안정성**에
@@ -584,14 +562,12 @@ def test_no_provider_wrapper_classes():
 |----------|--------------|-----------------|---------|------|
 | python-kraddr-base | **제거** | — | — | ADR-041 (PR#37) 흡수 완료. archive 후보 |
 | kor-travel-geo | REST 서비스(직접 의존 없음) | `KorTravelGeoRestClient` + `ReverseGeocoder`/`AddressGeocoder` 콜러블 | PR#90/#123 | on-demand geocoder. 최신 로컬 FastAPI 포트 `12501` 기준 |
-| python-datagokr-api | `@15663cd` | `CulturalFestivalItem` (PR#34, #374 재정렬) + `PublicSpecialStreetItem` + `PublicTraditionalMarketItem`(#1459) + `PublicCityParkItem`·`PublicRuralExperienceVillageItem`(ADR-132) + `krforest.RecreationForestItem`(→ `PublicRecreationForest`) + fileData raw 변환 | PR#34, provider PR#10·PR#26·PR#28 | `1684772`(2026-12-12, provider PR#29): public client `http_transport` 주입점(borrowed, 생략 시 종전 기본 client) — Dagster가 호출 로그 transport를 넘겨 provider 호출이 `ops.ops_call_log`에 남는다. ADR-042 1차 축제 source. `36df161`(2026-12-02, provider PR#28 squash merge commit — PR head `c68b3f5`와 트리 동일): 전국휴양림표준데이터(15013111) 공개 파일 `recreation_forest`(식별 키 휴양림명·시도명, `INSTT_*`·관리기관명·면적은 형식 변경 검사 제외) — `krforest_recreation_forests`의 원천(Open API 403). 이 핀은 PR#27(형식 변경 감지 — 검증된 공개 파일 표는 키가 사라지면 `SchemaDriftError`)도 들인다. `52d108a`(PR#26 merge commit, PR head `c62a335`과 트리 동일): 도시공원·농어촌체험휴양마을 공개 파일, 관광지 자유 표기 관대화. `26a5be3`: 주차장 시간 필드 분수값 float(provider #6, T-212e). `1967fb6`: 주차장 요금/수치 int 필드 관용 파싱. `48e458b`: T-223b fileData 4종 + 전국지역특화거리 service/model. `b8f1254`: 공용 pagination 헬퍼 추출 — **종료 조건에서 `reached_known_end` 가드가 빠지고 행 단위 `except ValidationError: continue`가 들어와** 기형 행 하나가 목록을 조용히 끊을 수 있었다. `fd099b2` **상향(2026-09-11, PR#16)**: 짧은 페이지 종료를 declared total로 조건화해 그 퇴화를 닫았다(total이 없으면 멈추지 않고 빈 페이지를 기다린다). Map의 `_iter_datagokr_standard` 우회는 **그대로 둔다** — 방어는 중복이어도 좋다 |
+| python-datagokr-api | `@15663cd` | `CulturalFestivalItem` (PR#34, #374 재정렬) + `PublicSpecialStreetItem` + `PublicTraditionalMarketItem`(#1459) + `PublicCityParkItem`·`PublicRuralExperienceVillageItem`(ADR-132) + fileData raw 변환 | PR#34, provider PR#10·PR#26·PR#28 | `1684772`(2026-12-12, provider PR#29): public client `http_transport` 주입점(borrowed, 생략 시 종전 기본 client) — Dagster가 호출 로그 transport를 넘겨 provider 호출이 `ops.ops_call_log`에 남는다. ADR-042 1차 축제 source. `36df161`(2026-12-02, provider PR#28 squash merge commit — PR head `c68b3f5`와 트리 동일): 전국휴양림표준데이터(15013111) 공개 파일 `recreation_forest`(식별 키 휴양림명·시도명, `INSTT_*`·관리기관명·면적은 형식 변경 검사 제외) — `krforest_recreation_forests`의 원천(Open API 403). 이 핀은 PR#27(형식 변경 감지 — 검증된 공개 파일 표는 키가 사라지면 `SchemaDriftError`)도 들인다. `52d108a`(PR#26 merge commit, PR head `c62a335`과 트리 동일): 도시공원·농어촌체험휴양마을 공개 파일, 관광지 자유 표기 관대화. `26a5be3`: 주차장 시간 필드 분수값 float(provider #6, T-212e). `1967fb6`: 주차장 요금/수치 int 필드 관용 파싱. `48e458b`: T-223b fileData 4종 + 전국지역특화거리 service/model. `b8f1254`: 공용 pagination 헬퍼 추출 — **종료 조건에서 `reached_known_end` 가드가 빠지고 행 단위 `except ValidationError: continue`가 들어와** 기형 행 하나가 목록을 조용히 끊을 수 있었다. `fd099b2` **상향(2026-09-11, PR#16)**: 짧은 페이지 종료를 declared total로 조건화해 그 퇴화를 닫았다(total이 없으면 멈추지 않고 빈 페이지를 기다린다). Map의 `_iter_datagokr_standard` 우회는 **그대로 둔다** — 방어는 중복이어도 좋다 |
 | python-kma-api | **제거** | — | — | ADR-104/105(2026-10-01). Map은 KMA를 부르지도 읽지도 않는다 — kor-travel-weather가 소유한다. Dagster 경로(ADR-104)·변환 Protocol·weather 적재(ADR-105)가 사라진 뒤 핀 `@4ac9a32`와 표면 manifest 항목도 걷어냈다. 이력은 git과 ADR-010/104/105 |
 | python-airkorea-api | **제거** | — | — | ADR-105(2026-10-01). 대기질은 kor-travel-weather가 소유한다. 핀 `@fc5c009`와 표면 manifest 항목을 걷어냈다 |
 | python-khoa-api | `@54ab501` | (후속 PR) | PR#8 | `54ab501`(2026-12-12, provider PR#17): public client `http_transport` 주입점(borrowed, 생략 시 종전 기본 client) — Dagster가 호출 로그 transport를 넘겨 provider 호출이 `ops.ops_call_log`에 남는다. `008f65e`(2026-12-03, provider PR#16): `KhoaSchemaDriftError` — 해수욕장정보 13필드(부산 실측) + totalCount 범위 안 빈 페이지. 해수욕장·해양 지수. snake_case live row 파싱 정정(khoa#5/PR#6, #378 pin bump). `3314f68`: **asyncio 전용 전환(provider PR#13)** — sync `oceans_beach_info()`/`close()` 제거. Map `fetch_khoa_beaches`가 async generator로 이동하고 `aoceans_beach_info`/`aclose`를 쓴다. `20c7207`: `serviceKey`를 보내는 ODMI·해수욕장정보 기본 URL을 HTTPS로 전환(provider PR#8, T-VN-H45 후속). C03에서 46개 ODMI catalog에 notice event/model이 없음을 확인해 coastal notice 계획 폐기 |
-| python-krforest-api | `@d88a87b` | `ForestSpatialFeature`, `MountainWeather`, `WildfireRiskForecast`, `LandslideForecastIssue` | PR#9 merge | `afdfab3`(2026-12-12, provider PR#17): public client `http_transport` 주입점(borrowed, 생략 시 종전 기본 client) — Dagster가 호출 로그 transport를 넘겨 provider 호출이 `ops.ops_call_log`에 남는다. `b9435e0`(2026-12-03, provider PR#16): `ForestSchemaDriftError` — 산사태 예보발령·등산로/둘레길 SHP 실측, 수목원 포인트 SHP 미검증(경고만), data.go.kr endpoint 전부 https. C05A nested SHP route + C05B typed observed weather + C05C V2 fire index + C05D issue lifecycle. provider PR#9 merge SHA 고정. `70814c9`(2026-09-19): 표준데이터 gateway가 `{header, body}` 래퍼를 벗어 산림 표준데이터 3종이 파싱에서 전멸한 것을 좁은 가지로 수용(provider PR#15) |
 | python-visitkorea-api | `@d3fe2c6` | `VisitKoreaFestivalItem`(enrichment) + `VisitKoreaAttractionItem`(#1459) | — | `548bd51`(2026-12-12, provider PR#27): public client `http_transport` 주입점(borrowed, 생략 시 종전 기본 client) — Dagster가 호출 로그 transport를 넘겨 provider 호출이 `ops.ops_call_log`에 남는다. ADR-042: 축제는 enrichment 2차. 관광지(12)는 1차 place(`TourItem`, 신 분류 lclsSystm). 두루누비 코스(ADR-130)는 `hub.call` 원문 행 + `fetch_durunubi_gpx`(Protocol 없음, Map 쪽 `DurunubiCourseRecord`). `7a6f9c8`(2026-12-03, provider PR#26): `TourApiSchemaDriftError` — typed 목록·상세 표(실측), 원문 `call()`은 envelope(totalCount 범위 안 빈 페이지)만 |
 | python-knps-api | `@ec44def` | `KnpsPointRecord`/`KnpsGeometryRecord` | PR#25 | `157c9f7`(2026-12-12, provider PR#25): public client `http_transport` 주입점(borrowed, 생략 시 종전 기본 client) — Dagster가 호출 로그 transport를 넘겨 provider 호출이 `ops.ops_call_log`에 남는다. keyless file-only, geo extra 필수. PR22 한국보호지역 SHP `.cpg`(UTF-8)·`WDPA_PID` source_id·`ORIG_NAME` 이름, 공원경계(15017313)는 3 km 버퍼임을 명시. PR18 대피소 중첩 SHP Point·ID/geometry 지문·손상 입력 사전 검증. PR19 현재 공식 배포본(평면 SHP 22건·잘린 UTF-8 필드명). PR20 이름 앞 現/舊 표식 제거(원문은 raw). ADR-028 amendment 2026-05-25. `16e3954`: trails vertex 행 → 코스 단위 LINESTRING 조립(provider PR#10). `7bf5a3f`(2026-12-03, provider PR#23): header 별칭 표(전부 실측) `KnpsSchemaDriftError`, 빈 파일 `failure_kind="empty"`, 해석 못 하는 `.prj`는 `failure_kind="crs"`. PR#24(2026-12-04, T-KNPS-TRAIL-GEOM): 탐방로 구간 `source_id`를 전부 자연키 `seg:<사무소>:<분류>:<일련>`으로(원천 관리번호가 4자리 사무소에서 뭉개져 1,277구간이 12개 선으로 이어지던 것), 끊긴 vertex 조각 이음·500 m 초과 경고 |
-| python-krmount-api | `@942ff34` | `Record`·`Track` | 산행 지점·GPX | 실제 모델 변환 시험 |
 | python-krheritage-api | `@eec6589` | `KrHeritageItem`/`KrHeritageItemKey` — `HeritageDetail` 재정렬 (#380), `manager`→`owner` (8cde3af) | — | `eec6589`(2026-12-12, provider PR#15): public client `http_transport` 주입점(borrowed, 생략 시 종전 기본 client) — Dagster가 호출 로그 transport를 넘겨 provider 호출이 `ops.ops_call_log`에 남는다. items+events live fetcher 배선. `1dd6702` **상향(2026-11-29, provider PR#13 0.1.2)**: typed `search.images()`(`SearchImageOpenapi` — 이미지 전부가 `<item>` 하나 안 반복이라 문서 순서로 행 복원)와 `HeritageDetail.images`. 설정 `allow_unverified_heritage_images`(기본 true, 내부 테스트 단계 — ADR-126 개정)가 켜져 있으면 fetcher가 상세마다 1콜 더 받아 붙이고(선택 필드라 Protocol 멤버가 아니라 `getattr`), 변환은 `visitor_info.unverified_images`(공공누리 유형 미확인, `imageNuri` 원값 보존)에 담는다. items는 **keyless**(khs.go.kr — transport는 apis.data.go.kr에만 serviceKey 주입). scope/상한 settings `krheritage_kind_codes`(기본 11,12,13,15,16)/`krheritage_max_items_per_run`(detail 1콜/건). event 자연키는 provider `HeritageEvent.occurrence_key`와 같은 `sn::starts_on::ends_on`(`seqNo`는 프로그램 id — 회차마다 반복), `sn` 빈 값은 `title::starts_on::place` fallback. `e1b346f` **상향(2026-10-22, provider #12 0.1.1)**: event 필드를 live 응답(`seqNo`/`sDate`/`eDate`/`subDesc`/`contact`/`sido`/`gugun` …)에 맞춤 — 그 전 핀은 전부 None을 내 prod 첫 적재가 5306/5306 `missing_address`였다. Map 변환부는 속성 → 원 payload 키 순으로 읽어 핀 전후 같은 값을 낸다. `6076b52`: 목록 응답 `result` 레벨 복합키/좌표 병합(live detail 100% 실패 수정) + 결측 key row skip(provider #5/PR#6, T-212e). `8cde3af` **상향(2026-09-11)**: `HeritageDetail.manager` 삭제 → 부모 `HeritageSummary.owner`(동일 alias `ccbaAdmin`)로 일원화 — Protocol은 이미 `owner`로 재결박돼 있다. 보류 사유였던 `iter_all` 종료 조건 퇴화(`page * size >= total` → `len(items) < page_size`, 결측 key row skip과 겹쳐 조용한 절단)는 `545a016` **상향(2026-09-11, PR#10)**으로 닫혔다 — declared total로 끝내되 **행이 아니라 페이지 수**로 센다(`page >= ceil(total/page_size)`). Map이 위임을 끊어 되찾은 권위(`fetch_krheritage_items`가 `search.list`를 `dagster/provider_pagination`의 `iter_paginated_items`로 소진)는 **그대로 둔다**. GIS 경계(geom) 보강은 후속. media → RustFS. `cd5f90a`(2026-12-03, provider PR#14): 목록·상세·이미지·행사 표(전부 실측) `SchemaDriftError`, HTTP 200 HTML 오류 page는 빈 결과가 아니라 `PayloadParseError` |
 | python-mois-api | `@07f1cab` | (Sprint 4 PR) | — | `07f1cab`(2026-12-23, provider PR#18): 원본 DB가 행을 업종·기관 코드·관리번호로 구분한다. 같은 행이 두 번 나오면 `MoisDuplicateRowError`, 전국 파일에서 사라진 행은 지운다. 옛 형식 파일은 `sqlite_storage_is_outdated`로 알아본다. `5bbb9dc`(2026-12-12, provider PR#15): public client `http_transport` 주입점(borrowed, 생략 시 종전 기본 client) — Dagster가 호출 로그 transport를 넘겨 provider 호출이 `ops.ops_call_log`에 남는다. ADR-024 canonical name 정정. 4단계 lifecycle. `2fccbe2`(2026-12-03, provider PR#14): LOCALDATA 헤더 15필드(인허가 194종 실측)·날짜/좌표 값 형식 변경 → `MoisSchemaDriftError`(`retryable=False`). Phase A는 업종마다 격리(절반 이상 실패해야 op 실패, `mois_slug_failure_limit`) |
 | python-kasi-api | placeholder | (Sprint 4 PR) | — | KASI 영업주기 |
@@ -604,12 +580,11 @@ def test_no_provider_wrapper_classes():
 부재·새 키는 정상). 미검증 필드만 사라지면 모드와 무관하게 경고만 낸다. 오류는 `retryable=False`(또는 분류 없음)라
 `provider_call_with_retry`가 다시 부르지 않는다. **Map은 기본 `schema_drift="raise"`를 그대로 쓰고 `warn`을 넘기지
 않는다** — `warn`이 바꾸는 것은 실측으로 확인된 필드뿐이고, 그것이 통째로 사라지면 모든 feature의 그 값이 비는 적재가
-성공으로 나가기 때문이다(은퇴 적재에서는 데이터 손실). 미검증·불안정 경로는 이미 라이브러리가 경고로만 둔다(krforest
-수목원 포인트 SHP, mois `publishers`, visitkorea 미표본 오퍼레이션). 실패의 폭은 Map 호출 지점이 정한다: mcst는 slug마다
+성공으로 나가기 때문이다(은퇴 적재에서는 데이터 손실). 미검증·불안정 경로는 이미 라이브러리가 경고로만 둔다(mois `publishers`, visitkorea 미표본 오퍼레이션). 실패의 폭은 Map 호출 지점이 정한다: mcst는 slug마다
 (`McstSlugFailure`), krheritage 상세는 장소마다(이번 run에서 싣지 않고 기존 Feature 유지 — 목록 행으로 실으면 법정동이 달라져
 `feature_id`가 바뀔 수 있다, 빠진 수가 min(50, 2%)를 넘으면 적재 전 실패 — 일시 장애가 과반이면 재시도 유지), mois Phase A는 업종마다(provider 오류만 격리, 성공 업종을 반영한 뒤 재시도 없이 op 실패 — 절반 이상이면 그 자리에서
 멈춤, Phase B 직전 경로는 하나만 실패해도 실패), visitkorea 상세·krheritage 이미지는 항목마다 격리하고, 그 밖의 snapshot
-fetcher(해수욕장·산사태·등산로·국가유산 목록/상세/행사·KNPS 파일·TourAPI 목록)는 asset 하나를 실패시킨다 — 부분
+fetcher(해수욕장·국가유산 목록/상세/행사·KNPS 파일·TourAPI 목록)는 asset 하나를 실패시킨다 — 부분
 snapshot으로 은퇴시키지 않는다는 기존 규칙과 같은 방향이다. 형식 변경 실패는 step 재시도를 사지 않는다
 (`raise_terminal_if_provider_schema_drift` — feature 적재 경계·MOIS sync op).
 krheritage 상세는 1행 응답이라 "모든 행" 완충이 없다(실측 5건 전부 같은 25키 — khs XML 템플릿) — 그래서 위의 장소 단위
@@ -628,7 +603,7 @@ krheritage 상세는 1행 응답이라 "모든 행" 완충이 없다(실측 5건
 `iter_paginated_items` 소진은 그대로 둔다 — 같은 성질을 두 층이 각각 보장하는 것은
 중복이지 모순이 아니고, upstream이 다시 퇴화해도 Map은 서지 않는다.
 
-`krforest`·`visitkorea`는 같은 감사를 받았으나 `page.has_next_page`(total 유래 술어)로 끝내므로 안전함을 확인했다.
+`visitkorea`는 같은 감사를 받았으나 `page.has_next_page`(total 유래 술어)로 끝내므로 안전함을 확인했다.
 
 **최신 sha 갱신 절차**:
 1. provider 저장소에서 안정 commit sha 확인 (사용자 모니터링). **provider 기본 브랜치에 머지된 커밋만**

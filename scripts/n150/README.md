@@ -233,6 +233,10 @@ PinVi·concierge에는 손대지 않는다. Map 전체를 멈추고 모든 Map r
   예외 하나: 스냅샷 때 저장 행 없이(코드 기본값 덕에) RUNNING이던 것을 회전이 기본 STOPPED로 내렸으면 되살리지 않고
   `reset`한다 — 코드가 내린 결정이고, `start`하면 저장된 RUNNING 행이 새 기본값을 영구히 덮는다. 저장 행이 있던
   RUNNING(운영자가 `start`한 것)은 그대로 `start` + `override`.
+- **cron을 바꾼 배포.** `reset`만 하면 Dagster가 마지막 tick부터 새 cron을 세어, 그 사이에 든 새 시각이 있으면 되살리는
+  즉시 run을 하나 띄운다. `unfreeze`는 스냅샷의 cron과 지금 cron이 다르면 `start`한 뒤 `reset`해 다음 회차부터 돌게 한다.
+  새 도구로 찍은 스냅샷에만 cron이 있으므로 **배포 전에 `~/dagster-freeze.py`를 이 판으로 바꾼 뒤 `freeze`한다.** 사람이
+  멈춰 둔 일정을 되살릴 때도 같다. 바로 돌리지 않으려면 `reset`이 아니라 `start`를 쓴다.
 - **기본값을 RUNNING으로 올리는 규칙: 배포 먼저, 승격은 다음 배포.** 저장 행이 없는 schedule을
   `RUNNING_BY_DEFAULT_SCHEDULES`에 넣는 PR은 그 schedule의 정의(job·asset·키)를 처음 싣는 배포와 **같은 배포에 섞지
   않는다.** 저장 행이 없으면 기본 RUNNING 정의는 code-server가 다시 로드되는 순간 바로 돈다 — 회전 중 writer drain·

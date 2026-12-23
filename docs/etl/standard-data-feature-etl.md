@@ -181,15 +181,15 @@ def _classify_route_type(road_name: str) -> str:
 **원천은 포털 공개 파일이다(2026-11-10).** Open API `tn_pubr_prkplce_info_api`는 운영 키가
 HTTP 403 `SERVICE_KEY_IS_NOT_REGISTERED_ERROR`(마지막 성공 2026-11-03)라
 `client.parking.iter_file_pages()`(15012896, 서비스키 없음)로 옮겼다 — 실측 18,994행, 좌표 없음
-750. 행은 같은 `PublicParkingLot` 모델이고 자연키 `prkplce_no`도 같은 문자열이라 feature
-identity는 그대로다(prod 17,986 entity 중 17,875가 파일에 있다. 나머지 111은 다음 적재에서
-갱신되지 않을 뿐 은퇴하지 않는다 — 이 asset은 은퇴 경로가 아니다). 파일의 `PRKPLCE_NO`는
-18,994행 중 17,878개만 고유하고 같은 번호의 행 내용이 다르다(1,030개 번호). Open API 시절에는 나중
-행이 덮었다(순서 의존). 이제 fetcher가 번호마다 원문 정렬 JSON이 가장 작은 행 하나만 내준다 —
-순서와 무관하게 같은 행이 남는다(첫 적재에서 이 번호들의 내용이 한 번 바뀔 수 있다). 페이지 크기
-1만·5천·단일 페이지 다운로드 결과가 같음을 확인했다. 행에는 `colNmList`에 없는 `INSTT_CODE`도
-실린다 — Open API 때는 null이었으므로(provider alias 없음) 첫 적재에서 source record가 한 번 새로 쓰인다. 선언 건수와 받은 행 수가 다르거나 0이면 `StandardFileSnapshotIncomplete`로
-실패한다.
+750. 행은 같은 `PublicParkingLot` 모델이다. 페이지 크기 1만·5천·단일 페이지 다운로드 결과가 같음을
+확인했다. 행에는 `colNmList`에 없는 `INSTT_CODE`(제공 기관)도 실린다. 선언 건수와 받은 행 수가 다르거나 0이면
+`StandardFileSnapshotIncomplete`로 실패한다.
+
+**식별값은 관리번호가 아니다(2026-12-23).** `PRKPLCE_NO`는 기관끼리 겹치고(12월 파일 19,697행에 18,573개), 기관이 다시
+매기기도 한다. fetcher는 모든 행을 내주고, 적재가 저장된 장소와 대조해 그 장소의 식별값을 준다. 짝이 없는 행만
+`기관 코드::번호::이름`을 새로 받는다. 한 번 정한 식별값은 바꾸지 않으므로 그 안의 번호가 지금 번호와 다를 수 있다. 두 기관이
+올린 같은 시설은 하나로 싣는다. 규칙은 `core/parking_match.py`, 결과 읽기와 되돌리기는
+[runbooks/parking-identity.md](../runbooks/parking-identity.md)에 있다. 이 asset은 파일에 없는 장소를 은퇴시키지 않는다.
 
 ### 7.3a museums·tourist_sites 원천 (공개 파일 — 2026-11-10)
 
@@ -198,8 +198,8 @@ identity는 그대로다(prod 17,986 entity 중 17,875가 파일에 있다. 나�
 관광지는 아직 `00`이지만 같은 키라 함께 옮겼다. 파일 행은 `colNmList`에 없는 `INSTT_CODE`(제공
 기관 코드)를 싣는다 — Open API는 싣지 않아(provider alias 없음) prod `raw_data.instt_code`는 전부 null이었다.
 이 코드는 시설마다 다르지 않으므로(박물관 1,070행에 215개·관광지 897행에 164개) **identity로 쓰지 않는다** —
-박물관·관광지·주차장 변환 모두 `instt_code`를 키 후보에서 뺐다(2026-11-11). 자연키는 두 경로 모두
-`이름::도로명`(주차장은 `prkplce_no`)이고, 파일에서 만든 키 1,043·879개가 전부 prod에 있다(prod에만 있는
+박물관·관광지 변환은 `instt_code`를 키 후보에서 뺐다(2026-11-11). 자연키는 두 경로 모두
+`이름::도로명`이고, 파일에서 만든 키 1,043·879개가 전부 prod에 있다(prod에만 있는
 10·2개는 옛 적재분). 은퇴 경로가 아니므로 내려가는 Feature는 없다. 같은 자연키 행(박물관 26·관광지 18개 키,
 내용이 다르다)은 적재가 나중 행으로 덮으므로 fetcher가 원문 정렬 JSON 순서로 내준다 — 파일 순서와
 무관하게 같은 행이 남는다(첫 적재에서 이 키들의 내용이 한 번 바뀔 수 있다). `raw_data.instt_code`가
@@ -256,11 +256,10 @@ schedule을 지웠고 migration 449가 operation을 끄고 dataset을 비활성�
 - dedup: `maintenance.DEFAULT_DEDUP_SCOPE_PAIRS`에 MOIS 대규모점포(`05050000`·`05030000` — 업태
   '시장'인 대규모점포도 백화점 기본값으로 적재된다)와 관광지 표준데이터 pair. 범주가 달라 점수 상한
   0.80 → manual_review만 생긴다.
-- 은퇴: 1,400건 안팎이라 snapshot을 한 번에 받아 `retire_absent_from_snapshot=True`로 적재한다
-  (krforest와 같은 경로) — 다음 적재에 없는 시장은 은퇴한다. **0행 snapshot은 실패시킨다**(datagokr는
+- 은퇴: 1,400건 안팎이라 snapshot을 한 번에 받아 `retire_absent_from_snapshot=True`로 적재한다 — 다음 적재에 없는 시장은 은퇴한다. **0행 snapshot은 실패시킨다**(datagokr는
   resultCode 03을 빈 페이지로 주므로 "못 받았음"이 "없음"으로 읽혀 전부 은퇴할 수 있다). replay run은
   은퇴·봉인·sync 성공 기록을 하지 않는다.
-- schedule `feature_place_standard_traditional_markets_monthly_schedule`(`40 5 5 * *`, 기본 STOPPED).
+- schedule `feature_place_standard_traditional_markets_monthly_schedule`(`10 3 5 * *`, 기본 STOPPED).
 
 ## 8. EtlJobSpec
 
@@ -397,7 +396,7 @@ Open API `tn_pubr_public_cty_park_info_api`는 운영 키 활용신청이 없어
 - dedup: TourAPI 관광지(`01050200`만)·관광지 표준데이터와 반경 300 m `score_or_same_name` 쌍, 그리고 **같은
   dataset 안** 이름이 같고 50 m 안인 sibling(적재 대상에서 49쌍). 병합 뒤 base는 ADR-133 대표(먼저 붙은
   TourAPI)가 쓰고 `park_se` 등 표준데이터 값은 보조 관측이다.
-- schedule `feature_place_standard_city_parks_monthly_schedule`(`50 5 5 * *`, 기본 STOPPED).
+- schedule `feature_place_standard_city_parks_monthly_schedule`(`10 3 14 * *`, 기본 STOPPED).
 - kill switch `KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED`(기본 true) — false면 원천을 받기 전에 재시도 없이 실패.
   은퇴 가드 상한 `KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO`(기본 0.10, 1.0 = 가드 끔).
 
@@ -421,5 +420,5 @@ Open API `tn_pubr_public_cty_park_info_api`는 운영 키 활용신청이 없어
   도시공원과 같다 — 한 기관 파일(예: 한국어촌어항공단 150)이 병합에서 빠지면 멈춘다.
 - dedup: TourAPI 관광지·관광지 표준데이터와 반경 300 m `score_or_same_name` 쌍, 같은 dataset 안 이름이 같고
   50 m 안인 sibling(실측 0쌍).
-- schedule `feature_place_standard_rural_experience_villages_monthly_schedule`(`55 5 5 * *`, 기본 STOPPED).
+- schedule `feature_place_standard_rural_experience_villages_monthly_schedule`(`30 3 14 * *`, 기본 STOPPED).
 - kill switch `KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED`(기본 true), 은퇴 가드 상한은 위와 같다.

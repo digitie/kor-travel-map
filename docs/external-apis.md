@@ -64,7 +64,6 @@ find . -type f \\( -name '.env*' -o -name '*.yml' -o -name '*.yaml' \\
 |------|--------------|--------|------|
 | `VISITKOREA_SERVICE_KEY` | python-visitkorea-api | data.go.kr (TourAPI) | URL-encoded |
 | `KRHERITAGE_API_KEY` | python-krheritage-api | 국가유산청 OpenAPI | |
-| `KRFOREST_API_KEY` | python-krforest-api | 산림청 | |
 | ~~`KNPS_SERVICE_KEY`~~ | ~~python-knps-api~~ | — | **사용 안 함**. ADR-028 amendment + knps-api PR#4 (keyless). §3.8.1 참조 |
 | ~~`KREX_API_KEY`~~ | ~~python-krex-api~~ | — | **Map은 사용 안 함**(ADR-138) |
 | `KHOA_API_KEY` | python-khoa-api | 국립해양조사원 | 해수욕장/해양지수 |
@@ -147,11 +146,6 @@ Map은 두 원천을 부르지 않는다(ADR-138). 키 발급과 호출 한도�
 
 Map은 AirKorea를 호출하지 않는다(ADR-105). 별도 키를 설정하지 않는다.
 
-### 3.8 산림청 (krforest)
-
-1. data.go.kr "산림청" 검색 — 여러 dataset (휴양림, 산사태 등)
-2. `KRFOREST_API_KEY` 환경변수
-
 ### 3.8.1 국립공원공단 (KNPS, `python-knps-api`) — **keyless (auth 불필요)**
 
 ADR-028 amendment 2026-05-25 + knps-api PR#3/#4: 인증 ServiceKey 사용 안 함.
@@ -163,10 +157,8 @@ data.go.kr 직접 다운로드 URL (atchFileId + fileDetailSn + insertDataPrcus)
    카탈로그에 박아 둠.
 2. **환경변수 없음** — `KNPS_SERVICE_KEY` / `DATA_GO_KR_SERVICE_KEY` 모두
    사용 안 함. `KnpsClient()` 생성 시 인증 인자 없음.
-3. 사용 dataset: 공원경계(SHP)/탐방로/탐방안내소/위험지역/기상관측시설/화장실/
-   문화자원/야영장/대피소/시설도로/특별보호구역 (공간 데이터 11건) +
-   기초/탐방객 통계 (timeseries 2건, feature 본문 X) + 메타 카탈로그 1건.
-   자세히는 `docs/etl/knps-feature-etl.md` (ADR-028 amendment §H).
+3. 사용 dataset: 문화자원(`knps_cultural_resources`) 하나. 나머지는 kor-travel-forest가
+   쓴다. 자세히는 `docs/etl/knps-feature-etl.md`.
 4. 호출 한도 — `KnpsClient(max_rps=5.0)` 기본 (data.go.kr 정책 보수치).
    `KnpsClient(max_rps=10.0)` 등으로 조정 가능.
 5. (이전) `knps_access_restrictions`/`knps_fire_alerts` notice API는 knps-api

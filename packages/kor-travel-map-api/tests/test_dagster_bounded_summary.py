@@ -157,7 +157,6 @@ async def test_malformed_repository_is_not_a_healthy_empty_snapshot(repository: 
                 dagster_url="http://example.test", dagster_allowed_hosts=["example.test"]
             ),
             client=client,
-            overrides={},
             page_size=30,
         )
     assert response.data.status == "error"
@@ -202,7 +201,6 @@ async def test_summary_repository_must_match_requested_identity(
                 dagster_url="http://example.test", dagster_allowed_hosts=["example.test"]
             ),
             client=client,
-            overrides={},
             page_size=30,
         )
     assert response.data.status == expected

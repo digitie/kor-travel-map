@@ -170,6 +170,11 @@ class ReplayRecordStream:
             }
         return len(self._records)
 
+    @property
+    def entity_ids(self) -> list[str]:
+        """순회와 같은 순서의 저장된 식별값 — 원본에서 식별값을 다시 만들 수 없는 자료가 쓴다."""
+        return [record.source_entity_id for record in self._records or ()]
+
     async def __aiter__(self) -> AsyncIterator[Any]:
         await self.prefetch()
         for record in self._records or ():

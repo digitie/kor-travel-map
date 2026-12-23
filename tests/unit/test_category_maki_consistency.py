@@ -64,15 +64,9 @@ def test_provider_direct_marker_icons_are_renderable_by_ts() -> None:
     category 없이 상수로 박는 아이콘(``roadblock``이 첫 글자 "R" 배지로 떨어졌던 사례)은
     그 검사에 걸리지 않으므로 provider 상수 값 자체를 대조한다.
     """
-    from kortravelmap.providers import (
-        FESTIVAL_MARKER_ICON,
-        LANDSLIDE_FORECAST_MARKER_ICON,
-    )
+    from kortravelmap.providers import FESTIVAL_MARKER_ICON
 
-    emitted = {
-        FESTIVAL_MARKER_ICON,
-        LANDSLIDE_FORECAST_MARKER_ICON,
-    }
+    emitted = {FESTIVAL_MARKER_ICON}
     missing = sorted(emitted - _ts_maki_glyph_keys())
     assert not missing, (
         "provider가 직접 emit하는 marker_icon이 TS MAKI_GLYPH에 없음(첫 글자 배지 fallback) — "

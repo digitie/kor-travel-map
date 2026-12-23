@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any, Final
 from sqlalchemy import text
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
+    from sqlalchemy import Connection
     from sqlalchemy.ext.asyncio import AsyncSession
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "get_provider_refresh_policy",
     "list_all_provider_refresh_policies",
     "list_operation_refresh_states",
+    "read_operation_refresh_states",
     "list_provider_refresh_policies",
     "upsert_provider_refresh_policy",
 ]
@@ -410,7 +412,16 @@ async def list_all_provider_refresh_policies(
 
 async def list_operation_refresh_states(session: AsyncSession) -> dict[str, dict[str, bool]]:
     """``operation_key``(= Dagster job 이름) → 자료 → 갱신 정책이 켜져 있는지."""
+    return _refresh_states(await session.execute(text(_OPERATION_REFRESH_STATES_SQL)))
+
+
+def read_operation_refresh_states(connection: Connection) -> dict[str, dict[str, bool]]:
+    """:func:`list_operation_refresh_states`의 동기판. Dagster의 일정 평가가 쓴다."""
+    return _refresh_states(connection.execute(text(_OPERATION_REFRESH_STATES_SQL)))
+
+
+def _refresh_states(rows: Iterable[Any]) -> dict[str, dict[str, bool]]:
     states: dict[str, dict[str, bool]] = {}
-    for row in await session.execute(text(_OPERATION_REFRESH_STATES_SQL)):
+    for row in rows:
         states.setdefault(str(row.operation_key), {})[str(row.dataset_key)] = bool(row.enabled)
     return states

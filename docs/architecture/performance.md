@@ -975,8 +975,7 @@ PostGIS/testcontainers baseline으로 고정했다. 로컬 live DB 확인 결과
   `idx_features_name_trgm` full GIN을 탄 뒤, `deleted_at`/kind/category 필터와
   `(rank, score, feature_id)` keyset을 적용한다. count query도 같은 q 전용 CTE를 사용한다.
   436부터 별칭 이름(`name = :alias_name`)이 같은 GIN의 `=`(pg_trgm 1.6 strategy 11)로
-  BitmapOr 팔을 하나 더 만들고, q와 함께 온 bbox는 술어가 아니라 정렬식(순위 가중)이다
-  (2026-11-02 prod 실측: "고씨동굴" 별칭 포함 35ms, "카페" 1,494 후보 43ms).
+  BitmapOr 팔을 하나 더 만들고, q와 함께 온 bbox는 술어가 아니라 정렬식(순위 가중)이다.
   같은 이름 접기는 `PARTITION BY dedup_key COLLATE "C"`로 나눈다. 키가 같은지만 보므로 언어별 정렬이 필요 없고,
   glibc의 한글 비교는 후보가 많으면 검색 시간의 큰 부분이 된다. `compacted`·`hits`·`ranked` 끝의 `OFFSET 0`은 비교 키 식을
   행마다 한 번만 계산하게 하는 울타리다. `tests/integration/test_feature_search_plan_equivalence.py`가 결과가 같은지 지킨다.
@@ -1140,9 +1139,9 @@ autovacuum cadence를 측정해 조정한다. final receipt/material schema의 h
 검색하지 않는다 — 다음 절.
 
 전체 원천 JSON의 ILIKE 검색은 현재 원천 수·payload 크기에 비례한다.
-WSL PG18의 희소 한국어 질의에서 기존 planner는 원천 검색을 한 번으로 접었으나
-비일치 Feature 48건의 원천 record 48건을 여전히 읽었다. 반복 서브쿼리 제거를
-성능 개선 근거로 주장하지 않는다.
+드문 한국어 질의에서 기존 planner는 원천 검색을 한 번으로 접었으나 일치하지 않는
+Feature의 원천 record도 여전히 읽었다. 반복 서브쿼리 제거를 성능 개선 근거로 주장하지
+않는다.
 
 `search_scope=feature`는 이름·주소·UUID/legacy alias만 검사한다.
 비일치 후보의 source_records 접근이 실제 실행계획에서 0인지 통합 테스트로 검증한다.
@@ -1154,7 +1153,7 @@ WSL PG18의 희소 한국어 질의에서 기존 planner는 원천 검색을 한
 종전 계획은 `idx_features_admin_lower_name_keyset`으로 Feature 전부를 이름순으로 걸으며
 행마다 ILIKE와 상관 서브쿼리를 평가했다. 일치가 101행에 못 미치는 q는 끝까지 간다.
 공개 `idx_features_name_trgm`은 공개 3축 부분 인덱스라 상태 무필터인 admin이 못 쓴다.
-`all`의 원천 갈래는 `source_records.raw_data::text`(505 MB) 전 스캔이었다.
+`all`의 원천 갈래는 `source_records.raw_data::text` 전 스캔이었다.
 
 - 447이 갈래별 **비부분** trigram GIN 6개를 둔다: `features`의 `lower(name)`·
   `(feature_id)::text`·`(address)::text`, `feature_aliases.alias`,
@@ -1167,19 +1166,13 @@ WSL PG18의 희소 한국어 질의에서 기존 planner는 원천 검색을 한
   흔한 q는 101행을 금방 채운다. 두 경로는 같은 행을 고른다(통합 테스트가 대조한다).
 - 원천 JSON 본문 검색은 뺐다. `all`은 원천 식별자만 더 본다.
 
-prod n150 실측(2026-11-10, 읽기 전용, I/O PSI some 3~45로 변동):
+질의의 성질에 따라 비용이 다음과 같이 갈린다.
 
-| q | 종전 all | 종전 feature | 새 all | 새 feature |
-|---|---|---|---|---|
-| D2 run_id(일치 0) | 6.0~11.7 s | 3.0~3.2 s | probe ~20 ms + 본 질의 25 ms | probe ~20 ms + 0 ms |
-| `광화문`(415건) | — | — | probe ~8 ms + 163 ms | probe ~8 ms + 67 ms |
-| `해수욕장`(1,348건) | 3.8 s | 0.95 s | probe ~42 ms + ~50 ms | probe ~42 ms + 49 ms |
-| `서울`(14.9만, 훑기) | 4.2 s | 0.11 s | 1.0 s | 0.18 s |
+- **일치가 없거나 적은 q**: 종전에는 Feature 전부를 끝까지 걸어 가장 비쌌다. 지금은 인덱스로 모은
+  id가 비거나 작아 본 질의가 그만큼만 읽는다. 효과가 가장 크다.
+- **일치가 한도(2,000개) 안의 q**: id를 모으는 비용과 고른 행을 읽는 비용의 합이다.
+- **일치가 한도를 넘는 흔한 q**: 종전처럼 keyset을 훑는다. 한 쪽이 금방 차므로 이득이 작고,
+  id를 모으다 그만둔 비용이 더해진다.
 
-probe 시간은 prod 열을 n150 임시 PG18(tmpfs)에 복사해 같은 인덱스로 잰 값이고, 본 질의
-시간은 prod에서 id 배열을 넣어 잰 값이다(본 질의는 447 인덱스를 쓰지 않는다).
-
-빌드(같은 복사본, 38만 행, maintenance_work_mem 256 MB, 병렬 2): `lower(name)` 3.4 s,
-`feature_id` 3.2 s, `address` 12.6 s, alias 1.7 s, entity id 2.8 s, record key 1.7 s —
-합 25 s, 크기 합 272 MB. 디스크 위 prod는 2~3배로 잡는다(합 50~75 s, `features` 세 개가
-그중 40~60 s). `CREATE INDEX`는 `SHARE`라 그동안 읽기는 되고 쓰기만 기다린다.
+인덱스를 만들 때는 `address`가 가장 오래 걸린다. `CREATE INDEX`는 `SHARE`라 그동안 읽기는 되고
+쓰기만 기다린다.

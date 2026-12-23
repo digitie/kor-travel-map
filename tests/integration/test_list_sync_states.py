@@ -21,7 +21,7 @@ _MOIS_O1 = "mois_license_incremental_update"
 _MOIS_D2 = "mois_license_detail"
 _MOIS_O2 = "mois_license_detail_update"
 _KNPS = "python-knps-api"
-_KNPS_D = "knps_campgrounds"
+_KNPS_D = "knps_cultural_resources"
 _KNPS_O = "feature_place_knps_points_job"
 
 

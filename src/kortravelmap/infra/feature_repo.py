@@ -164,7 +164,6 @@ __all__ = [
     "DEFAULT_PRICE_STALE_HIDE_DAYS",
     "EnrichmentLoadResult",
     "FeatureLoadResult",
-    "SupersededSourceEntities",
     "capture_provider_curation_input",
     "FeatureBatchItemRow",
     "FeatureSearchPage",
@@ -2751,12 +2750,10 @@ if not _SEARCH_DEDUP_DEMOTED_PROVIDER.replace("-", "").isalnum():  # pragma: no 
 #:
 #: ``EXISTS (…)``가 아니라 상관 스칼라 부분질의 ``(SELECT true … LIMIT 1) IS NOT NULL``로 쓴다.
 #: Postgres는 식 안의 ``EXISTS``를 ``ANY``로 바꿔 hashed SubPlan 대안을 함께 만들고 비용으로
-#: 고른다. prod(n150, 2026-11-21)에서 source_links/source_entities autoanalyze 뒤 planner가
-#: hashed 쪽으로 뒤집혀 **질의마다 MCST primary 88,526행 전부로 해시를 지었다**(~176 ms,
-#: "부산 맛집" 382→575 ms p50). 무리가 둘 이상인 행만 확인하면 되므로 행 수는 작다 — planner가
-#: MCST 집합을 해시하면 안 된다. ``LIMIT``이 붙은 스칼라 부분질의는 hashed SubPlan이 될 수 없어
-#: 행마다 ``source_links`` 인덱스로 한 번 찍는다(읽기 전용 실측: 부산 585→383 ms 같은 51행,
-#: 서울 맛집 144→157 ms). 결과는 ``EXISTS``와 같다
+#: 고른다. 통계가 갱신되면 planner가 hashed 쪽으로 뒤집혀 **질의마다 MCST primary 전부로 해시를
+#: 지었다**. 무리가 둘 이상인 행만 확인하면 되므로 행 수는 작다 — planner가 MCST 집합을 해시하면
+#: 안 된다. ``LIMIT``이 붙은 스칼라 부분질의는 hashed SubPlan이 될 수 없어 행마다
+#: ``source_links`` 인덱스로 한 번 찍는다. 결과는 ``EXISTS``와 같다
 #: (``tests/integration/test_feature_search_dedup.py``).
 _SEARCH_DEDUP_DEMOTED_PRIMARY_SQL: Final[str] = f"""(
                     SELECT true
@@ -2782,15 +2779,15 @@ _SEARCH_DEDUP_DEMOTED_PRIMARY_SQL: Final[str] = f"""(
 # ``idx_features_sigungu``)에 있고 이름이 나머지 검색어를 품는 행(``ILIKE :rem_like`` — 공백을
 # 지운 나머지 검색어, trigram GIN이 받는 술어라 3글자 이상이면 BitmapAnd가 된다), 그리고 나머지가
 # 분류 이름이면(``region_categories=True``) 그 분류(``:rem_categories``)인 행. 후보 술어에 정규화
-# 비교 키(``_search_compact_sql``)를 쓰지 않는 이유: 서울 전역(13만 행)처럼 넓은 지역에서 행마다
-# NFC·translate를 돌리면 초 단위가 된다(prod 2026-11-09 실측). 비교 키는 후보에만 쓴다.
+# 비교 키(``_search_compact_sql``)를 쓰지 않는 이유: 넓은 지역에서는 지역의 모든 행에
+# NFC·translate를 돌리게 된다. 비교 키는 후보에만 쓴다.
 # 순위 맨 앞 자리에 지역 일치(``_SEARCH_RANK_REGION_WEIGHT``)를 둔다. 지역 검색이 아닌 질의는
 # 이 팔·자리 없이 종전 SQL 그대로다(계획도 같다).
 #
 # 이름 팔(``region_name``)은 셋 중 하나다. ``"ilike"``: 나머지가 3글자 이상 — trigram GIN이 받는다.
-# ``"strpos"``: 2글자 이하 — trigram은 3글자 단위라 ``ILIKE '%카페%'``는 GIN에서 거를 trigram이 없어
-# 공개 행 전부를 recheck한다(prod 2026-11-09 "서울 카페" 33만 행 recheck, 1.7초). ``strpos``는 GIN이
-# 받지 않아 그 팔은 ``idx_features_sigungu``로만 읽힌다. ``None``: 2글자 이하인데 지역이 넓다
+# ``"strpos"``: 2글자 이하 — trigram은 3글자 단위라 2글자 ``ILIKE``는 GIN에서 거를 trigram이 없어
+# 공개 행 전부를 recheck한다. ``strpos``는 GIN이 받지 않아 그 팔은 ``idx_features_sigungu``로만
+# 읽힌다. ``None``: 2글자 이하인데 지역이 넓다
 # (``_SEARCH_REGION_SCAN_MAX_ROWS`` 초과). 분류 팔도 같은 상한을 따른다(``_search_region_arms``).
 def _feature_search_score_cte(
     *,
@@ -3303,9 +3300,8 @@ _FEATURE_SEARCH_REGION_SQL: Final[dict[_SearchRegionKey, tuple[str, str]]] = {
 }
 
 #: 지역을 훑는 팔(2글자 이하 이름 팔·분류 팔)을 두는 상한(지역 공개 행 수). 넘으면 두 팔을 빼고
-#: trigram 팔(3글자 이상이면 지역 ILIKE 팔도)이 찾은 후보 안에서만 지역 순위를 준다. prod
-#: 2026-11-09(jit off, warm): "서울 맛집"(13.6만 행 지역, 음식점 분류 팔) 5~6초, "경기 관광"
-#: (3.7만 행) 1.3초, "부산 맛집"(1.1만 행) 0.16초, "대구 막창"(0.8만 행) 0.04초.
+#: trigram 팔(3글자 이상이면 지역 ILIKE 팔도)이 찾은 후보 안에서만 지역 순위를 준다. 이 팔의
+#: 비용은 지역의 공개 행 수에 비례해, 상한이 없으면 큰 시도를 붙인 분류 검색이 가장 비싸다.
 _SEARCH_REGION_SCAN_MAX_ROWS: Final[int] = 30_000
 
 #: 지역 공개 행 수 — ``idx_features_sigungu`` index-only count.
@@ -3814,8 +3810,7 @@ class FeatureLoadResult:
     #: provider가 더는 Feature로 내지 않아 같은 transaction에서 retired로 내린 Feature
     #: (``retire_features_withdrawn_by_provider`` — MOIS 승격 제외 업태·가려진 숙박 record).
     withdrawn_retired: int = 0
-    #: 같은 dataset의 다른 원천 단위가 대신해 같은 transaction에서 retired로 내린 Feature
-    #: (:class:`SupersededSourceEntities` — 등산 코스가 덮은 구간 route, ADR-128).
+    #: 장소가 채워져 새 Feature가 된 행사의 옛 격리 Feature를 같은 transaction에서 내린 수.
     superseded_retired: int = 0
     #: 이 원천이 그 Feature의 대표가 아니라 base 대신 보조 관측으로 간 쓰기(ADR-133 결정 1·6 —
     #: claim Feature와 fan-out 대상 모두). ``features_updated``에 세지 않는다.
@@ -3864,59 +3859,6 @@ class FeatureLoadResult:
             base_reprojection_failed=(
                 self.base_reprojection_failed + other.base_reprojection_failed
             ),
-        )
-
-
-@dataclass(frozen=True)
-class SupersededSourceEntities:
-    """snapshot 적재가 대신하는, 같은 dataset의 **다른** ``source_entity_type`` 원천 단위.
-
-    등산 코스(ADR-128)는 예전에 구간 그대로 실었던 route를 대신한다. 그 구간 Feature 은퇴는
-    코스 적재와 **같은 transaction**에서 curation seal을 잡기 전에 해야 한다 — 따로 commit하면
-    적재 transaction이 잡은 seal 기대값이 은퇴 전 상태를 가리켜 child 완료 seal이 어긋난다.
-
-    ``by_superseding_entity_id``는 대신하는 쪽 entity id(코스) → 대신받는 entity id(구간)들이다.
-    은퇴 대상은 **실제로 적재된** 대신하는 쪽의 것만이다 — 주소 검증 drop으로 싣지 못한 코스의
-    구간까지 내리면 그 구간은 대신할 코스 없이 사라진다(ADR-128 "코스를 만들지 못한 구간은 손대지
-    않는다"). 그래서 쌍 단위로 들고 다니고 :meth:`without`으로 버린 쪽을 뺀다.
-
-    ``present_source_entity_ids``는 이번 원천 snapshot에 **있는** 대신받는 쪽 id 전부(덮인 것·
-    안 덮인 것 모두)다. 주어지면 그 밖의 대신받는 type Feature — 어느 코스에도 묶이지 않았는데
-    원천에서도 사라진 구간 — 를 같은 transaction에서 부재 은퇴한다(T-HIKE-COURSE-FOLLOWUP d).
-    원천에 남은 안 덮인 구간과 drop된 코스의 구간은 원천에 있으므로 그대로다. 빈 집합은 "원천이
-    비었다"이므로 받지 않는다(호출자 가드가 먼저 멈춰야 한다).
-    """
-
-    source_entity_type: str
-    by_superseding_entity_id: Mapping[str, frozenset[str]]
-    present_source_entity_ids: frozenset[str] | None = None
-
-    def __post_init__(self) -> None:
-        if self.present_source_entity_ids is not None and not self.present_source_entity_ids:
-            raise ValueError(
-                "present_source_entity_ids가 비면 대신받는 type 전체가 부재 은퇴된다 — 빈 원천은 "
-                "적재 전에 멈춰야 한다"
-            )
-
-    @property
-    def source_entity_ids(self) -> frozenset[str]:
-        """은퇴시킬 entity id — 남은 대신하는 쪽이 가진 id의 합집합."""
-        ids: set[str] = set()
-        for superseded in self.by_superseding_entity_id.values():
-            ids |= superseded
-        return frozenset(ids)
-
-    def without(self, superseding_entity_ids: Collection[str]) -> SupersededSourceEntities:
-        """적재하지 못한 대신하는 쪽(``superseding_entity_ids``)을 뺀 사본."""
-        dropped = frozenset(superseding_entity_ids)
-        return SupersededSourceEntities(
-            source_entity_type=self.source_entity_type,
-            by_superseding_entity_id={
-                key: value
-                for key, value in self.by_superseding_entity_id.items()
-                if key not in dropped
-            },
-            present_source_entity_ids=self.present_source_entity_ids,
         )
 
 
@@ -4964,14 +4906,15 @@ async def _upsert_source_record_state(
     params["source_record_key"] = str(row["source_record_key"])
     head = (await session.execute(text(_UPSERT_SOURCE_ENTITY_HEAD_SQL), params)).one()
     became_current = bool(head.became_current)
-    if became_current and head.previous_key is not None and record.dataset_key in {
-        "datagokr_visiting_breweries",
-        "krmount_courses",
-    }:
+    if (
+        became_current
+        and head.previous_key is not None
+        and record.dataset_key == "datagokr_visiting_breweries"
+    ):
         from kortravelmap.infra.travel_collections import advance_pinned_memberships
 
         await advance_pinned_memberships(
-            session, record.dataset_key, head.previous_key, params["source_record_key"]
+            session, head.previous_key, params["source_record_key"]
         )
     return _SourceRecordUpsertState(
         inserted=inserted,
@@ -9698,8 +9641,8 @@ async def search_features(
         q_compact = search_alias_key(contract.q)
         bracket_like = search_bracket_like_pattern(contract.q)
         # 검색 SQL은 식이 많아(순위 CASE·정규식·창 함수) 추정 비용이 ``jit_above_cost``를 넘는다.
-        # 후보는 수천 행이라 JIT가 벌 것이 없는데 컴파일(최적화·방출)이 실행 시간의 대부분이었다 —
-        # prod 2026-11-12 "부산 맛집" 7.6 s 중 JIT 7.2 s. 이 transaction에서만 끈다.
+        # 후보 수에 견줘 식이 많아, 켜 두면 컴파일(최적화·방출)이 실행 시간의 대부분을 차지한다.
+        # 이 transaction에서만 끈다.
         search_timeout_ms = public_read_statement_timeout_ms(session)
         if search_timeout_ms is None:
             await session.execute(text("SET LOCAL pg_trgm.similarity_threshold = 0.2"))

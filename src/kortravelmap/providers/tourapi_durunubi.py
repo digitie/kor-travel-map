@@ -12,7 +12,7 @@ ADR-128 코스 모델을 그대로 쓴다(코스 하나 = 원천이 정한 코�
   가 여럿이면 간격에 관계없이 원천 구간을 보존한다. 결과는
   ``MULTILINESTRING``으로 두고 진행 방향을 주장하지 않는다(공개 출발/도착을 내지 않는다).
 - ``coord`` = 출발점(GPX 첫 점). 역지오도 출발점으로 하고, 법정동을 못 얻으면 선 중간점으로 다시
-  묻는다(해안 코스 들머리 — 산림청 코스와 같은 규칙).
+  묻는다(해안 코스 들머리).
 - 거리 = 선의 WGS84 측지 길이. 원천 ``crsDstnc``(km)는 ``payload.source_distance_m``(검증값)이다.
   선 길이가 원천 거리와 모순되면(ADR-128 결정 6 기준) 그 코스는 싣지 않는다.
 - 소요시간 = ``crsTotlRqrmHour``(분, ``duration_basis='source'``). 없으면 비워 둔다 — 걷기 기준
@@ -94,7 +94,7 @@ _CATEGORY_BY_DIVISION: Final[dict[str, str]] = {
 }
 _MARKER_ICON_BY_DIVISION: Final[dict[str, str]] = {_WALKING: "park", _CYCLING: "bicycle"}
 _MARKER_COLOR: Final[str] = "P-06"
-"""산림청 숲길 route와 같은 색(걷기·자전거 길)."""
+"""걷기·자전거 길 색."""
 
 _DIFFICULTY: Final[dict[str, str]] = {"1": "easy", "2": "moderate", "3": "hard"}
 _SHAPE: Final[dict[str, Literal["loop", "path"]]] = {"순환형": "loop", "비순환형": "path"}

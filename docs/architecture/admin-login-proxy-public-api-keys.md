@@ -123,3 +123,20 @@ Python `kortravelcommon.admin_roles`).
 - `GET /v1/admin/me`는 `{actor, roles}`(낮은 권한부터)를 돌려주며 rail 하단 공용 `AdminIdentity`가 쓴다.
 - 설정 화면은 공용 `PublicApiKeyPanel`·`AuthEventTable`(UI 1.5.0)을 쓰고, 관리자가 아닌 세션은 키
   쓰기를 막고 로그인 기록을 요청하지 않는다. API가 같은 등급으로 다시 막는다.
+
+## 개정 (2026-12-23, 공용 로그인과 접근 키)
+
+로그인, 외부에 발급한 키, 서버 키의 구현을 kor-travel-common으로 바꾼다. 결정은 그대로이고 아래만 달라진다.
+
+- **결정 5:** 키의 저장과 확인은 `kortravelcommon.external_keys`가 한다. 표 `ops.public_api_keys`는 그대로 쓰고 권한, 만료,
+  한도, 사이트 열을 더한다(489). 확인할 때 DB를 읽지 않는다. 사용 중인 키를 메모리에 두고 주기적으로, 그리고 발급·바꾸기·폐기
+  뒤에 바로 다시 읽는다.
+- **결정 8:** 접속 주소는 앞단 프록시의 단 수(`KOR_TRAVEL_MAP_UI_TRUSTED_PROXY_HOPS`)로 정한다. 비우면 옛 이름
+  `KOR_TRAVEL_MAP_UI_TRUST_PROXY_HEADERS`를 읽는다.
+- 서버 키도 공용 확인 함수로 본다. 키마다 다음 키(`…_NEXT`)를 함께 받아 멈추지 않고 바꾼다. 권한은 앞과 같다. 운영 설정에서는
+  짧은 값과 예시 값을 받지 않는다.
+- 설정 화면은 공용 `ExternalKeysScreen`을 쓴다. `PATCH /v1/admin/public-api-keys/{id}`(만료와 한도)는 admin,
+  `GET …/{id}/usage`는 viewer 등급이다.
+- 발급과 목록 응답의 모양이 바뀐다. `public_api_key_id`는 `id`, `state`는 `status`, 발급 응답의 `key`는 `api_key`다.
+
+운영 방법은 [access-keys.md](../runbooks/access-keys.md)에 있다.

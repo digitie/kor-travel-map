@@ -333,7 +333,9 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/admin/poi-cache-targets": RoutePolicy.OPERATOR,
     "/v1/admin/poi-cache-targets/{external_system}/{target_key}": (RoutePolicy.OPERATOR),
     "/v1/admin/public-api-keys": RoutePolicy.OPERATOR,
+    "/v1/admin/public-api-keys/{public_api_key_id}": RoutePolicy.OPERATOR,
     "/v1/admin/public-api-keys/{public_api_key_id}/revoke": RoutePolicy.OPERATOR,
+    "/v1/admin/public-api-keys/{public_api_key_id}/usage": RoutePolicy.OPERATOR,
     "/v1/admin/settings": RoutePolicy.OPERATOR,
     # Retired restore URI도 router 조립 뒤 policy matrix의 인증 검사를 받아야 한다.
     # OpenAPI에는 숨기지만, 인증된 operator에게만 compatibility 410을 반환한다.
@@ -364,7 +366,6 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/ops/pipeline/requests/preview": RoutePolicy.OPERATOR,
     "/v1/ops/pipeline/requests/{request_id}/run-now": RoutePolicy.OPERATOR,
     "/v1/ops/pipeline/schedules": RoutePolicy.OPERATOR,
-    "/v1/ops/pipeline/schedules/{schedule_name}": RoutePolicy.OPERATOR,
     "/v1/ops/pipeline/schedules/{schedule_name}/claims/{command_id}/resolve": (
         RoutePolicy.OPERATOR
     ),
@@ -381,6 +382,11 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     # ``/freshness`` 아래에 둔다(PinVi 이관 뒤 합친다).
     "/v1/ops/dagster/runs/{run_id}": RoutePolicy.OPERATOR,
     "/v1/ops/dagster/schedules": RoutePolicy.OPERATOR,
+    "/v1/ops/collections": RoutePolicy.OPERATOR,
+    "/v1/ops/collections/timeline": RoutePolicy.OPERATOR,
+    "/v1/ops/collections/live": RoutePolicy.OPERATOR,
+    "/v1/ops/collections/{schedule}": RoutePolicy.OPERATOR,
+    "/v1/ops/collections/{schedule}/preview": RoutePolicy.OPERATOR,
     "/v1/ops/work-items": RoutePolicy.OPERATOR,
     "/v1/ops/work-items/{kind}/{item_id}": RoutePolicy.OPERATOR,
     "/v1/ops/work-items/{kind}/{item_id}/events": RoutePolicy.OPERATOR,

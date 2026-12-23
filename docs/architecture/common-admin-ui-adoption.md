@@ -68,7 +68,7 @@ common 통합판(`b260b923`, parity PR #249 구현 포함 — 2026-12-18 1.8.0 �
 | 3. 쓰기 | Map `OpsActionService`를 넓혔다(공용 router로 갈아타지 않음 — tier·역할·claim fencing·recover 의미 보존): `schedule.set_cron`·`clear_cron`, `request.create`(scope 6종 `OpsActionParam` 명세·catalog `when`·dry-run·MOIS 서버 재검사 `SOURCE_NOT_READY`)·`request.cancel`·`request.dispatch`, `dataset.refresh`(+dry-run)·`dataset.policy_update`·`x.map.dataset_preview`(tier 0, dry-run만). `GET /v1/ops/actions?target_kind=&target_id=`·`POST /v1/ops/actions/{id}/resolve` | 스케줄 run-now는 공용 `target`(job) 재정의가 아니라 schedule 대상 `job.launch`로 남는다(schedule 실행 설정 보존). schedule claim 표(`dagster_schedule_active_claims`·`claim_resolutions`)는 도메인 fencing으로 남고, resolve가 같은 판정으로 claim도 푼다 |
 | 4~5. 작업 단위 | `import_job`·`update_request`를 `OpsWorkItem`으로 투영. 생성 동작 명세는 `GET /v1/ops/pipeline/request-actions`(Map 보조) | 이벤트 `min_level`은 Map 원장이 수준 **일치** 필터라 그 수준만 보인다. 전역 이벤트 탭(`/pipeline/events`)은 공용 계약이 없어 Map 화면으로 남는다 |
 | 6. 데이터셋 | 행 `dimensions`·`issues`·`next_run_at`·`active_work_item`·비활성 이유 10종, 상세 `scopes`·`recent_work_items`·`recent_events`·`policy_document` | `quota`·`completeness`·관측 주기 p50은 Map에 원천이 없어 null |
-| 7. 화면 | `ScheduleBoard`(selectedKey `?schedule=`)·`WorkItemList`/`WorkItemDetail`·`DatasetFreshness`/`DatasetDetail`/`PolicyEditor`·`ActionHistory`+resolve·`createOpsActionStateStore({ storage: sessionStorage })`. 옛 `schedule-panel`·`request-dialog`·`execution-timeline`·`execution-detail-panel`·`datasets-client` 등 삭제 | MOIS 선행 sync 화면 경고가 없다(서버 재검사로 막는다). live e2e `ops-c7-schedule-write`·`ops-c7-update-request-write`·`ops-c7-read-auth`는 옛 화면 selector라 다시 써야 한다 |
+| 7. 화면 | `ScheduleBoard`(selectedKey `?schedule=`)·`WorkItemList`/`WorkItemDetail`·`DatasetFreshness`/`DatasetDetail`/`PolicyEditor`·`ActionHistory`+resolve·`createOpsActionStateStore({ storage: sessionStorage })`. 옛 `schedule-panel`·`request-dialog`·`execution-timeline`·`execution-detail-panel`·`datasets-client` 등 삭제 | MOIS 선행 sync 화면 경고가 없다(서버 재검사로 막는다). live e2e `ops-c7-update-request-write`·`ops-c7-read-auth`는 옛 화면 selector라 다시 써야 한다 |
 
 옛 쓰기 route(`PATCH`/`commands`/`claims/{id}/resolve` 스케줄, `POST /pipeline/requests`·`preview`·`run-now`,
 `POST .../update_request/{id}/cancel`, `GET /pipeline/schedules`, `GET /pipeline/prechecks/mois-source-sync`,
@@ -140,3 +140,15 @@ Back/Forward·programmatic history. 데이터셋은 그리드·검색·상태·�
 | (datasets) browser Back으로 drawer 닫기 초점 복귀, 비딥링크 Escape 닫기, 선택 행이 필터로 사라진 뒤 닫기 초점 (3) | datasets 상세는 drawer가 아니라 옆 패널이고 선택은 `router.replace`라 Back·Escape 닫기가 없다(pipeline은 `push`라 Back으로 닫히고 새 시험이 본다) |
 | 표준데이터 공개 파일(ADR-132) 행·상세 라벨 (1) | 라벨은 서버 `label`·`dimensions`가 준다 — Map 라벨 표가 없어졌다 |
 
+## 공용 UI 1.10.0과 Python 1.12.0 (2026-12-23)
+
+| 바꾼 곳 | 공용으로 옮긴 것 | Map에 남은 것 |
+|---|---|---|
+| 로그인 | 로그인·로그아웃 경로, 세션 쿠키, 시도 제한, 로그인 검사(`src/proxy.ts`) | 환경 변수 이름, 감사 기록 전송 |
+| 외부 서비스 키 | 표 선언, 암호화 저장, 교체 명령, 설정 화면 | 키 목록과 쓰는 프로세스, 변경 기록 표 |
+| 외부에 발급한 키와 서버 키 | 저장, 확인, 한도, 사용량, `ExternalKeysScreen` | 권한 이름, 헤더 이름, 오류 코드, 경로 등급 |
+| 수집 일정 | `OpsCollectionsScreen`, 겹침 계산, 저장과 반영 | 수집 목록(`dagster_collections.py`), Dagster 연결 |
+
+- `ScheduleBoard`(스케줄·센서)에서는 켜기, 끄기, 바로 실행만 한다. 주기는 **수집 일정** 화면에서만 바꾼다.
+- `schedule.reset` 동작과 cron을 바꾸던 옛 `PATCH` 경로를 없앴다. 꺼 둔 일정이 코드 기본값으로 켜지는 길을 두지 않는다.
+- 옛 화면만 보던 live e2e `ops-c7-schedule-write`를 지웠다.

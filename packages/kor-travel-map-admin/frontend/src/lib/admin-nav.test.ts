@@ -30,6 +30,7 @@ describe("admin nav 정본", () => {
     ["/admin/features/new", "Feature 관리"],
     ["/admin/features/dedup-reviews", "Feature 관리"],
     ["/ops/pipeline", "지도 데이터"],
+    ["/ops/collections/feature_event_kma_schedule", "수집 파이프라인"],
     ["/admin/ops/geo-releases", "지도 데이터"],
     ["/ops/logs", "모니터링"],
     ["/admin/settings", "시스템"],
@@ -64,6 +65,7 @@ describe("admin nav 정본", () => {
       { href: "/ops", label: "운영 개요" },
       { href: "/ops/dagster", label: "Dagster 카탈로그" },
       { href: "/ops/pipeline?tab=schedules", label: "스케줄·센서" },
+      { href: "/ops/collections", label: "수집 일정" },
       { href: "/ops/datasets", label: "데이터셋 신선도" },
       { href: "/ops/resources", label: "자원·실시간 지표" },
     ]);
@@ -82,7 +84,7 @@ describe("admin nav 정본", () => {
       group.items.map((item) => item.href),
     );
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    expect(hrefs).toHaveLength(30);
+    expect(hrefs).toHaveLength(31);
   });
 });
 
@@ -90,6 +92,8 @@ it("권한 확인 전에도 앱 확장과 제목을 보존하고 호출과 저�
   const links = (caps: string[]) => mapAdminMenu(caps).flatMap(g => g.items.map(i => i.href));
   expect(links([])).toContain("/ops/pipeline");
   expect(links([])).not.toContain("/ops/logs");
+  expect(links([])).not.toContain("/ops/collections");
+  expect(links(["dagster"])).toContain("/ops/collections");
   expect(links(["calls"])).toContain("/ops/logs?tab=api");
   expect(links(["calls", "live"])).not.toContain("/ops/logs");
   expect(links(["logs"])).toContain("/ops/logs");

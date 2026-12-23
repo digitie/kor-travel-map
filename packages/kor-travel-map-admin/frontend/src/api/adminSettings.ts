@@ -1,7 +1,10 @@
 import type { AdminBaselineRole } from "@kor-travel/ui/admin-identity";
 import { useAdminRoles } from "@kor-travel/ui/admin-roles-notice";
-import type { AuthEventRow, PublicApiKeyRow, SecretStatus } from "@kor-travel/ui/settings";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  ExternalKey, ExternalKeyChanges, ExternalKeyIssue, ExternalKeyIssued, ExternalKeyUsage,
+} from "@kor-travel/ui/public-api-keys";
+import type { AuthEventRow, ProviderKeyItem } from "@kor-travel/ui/settings";
+import { useQuery } from "@tanstack/react-query";
 
 import {
   domainCommandSlot,
@@ -12,53 +15,19 @@ import {
   withDomainIdempotencySubmission,
 } from "./client";
 
-export type PublicApiKeyState = "active" | "revoked";
-
-export type PublicApiKeyRecord = {
-  public_api_key_id: string;
-  key_hint: string;
-  state: PublicApiKeyState;
-  created_at: string;
-  label?: string | null;
-  created_by?: string | null;
-  revoked_at?: string | null;
-  revoked_by?: string | null;
-};
-
 export type PublicApiKeyListResponse = {
-  data: { items: PublicApiKeyRecord[] };
+  data: { items: ExternalKey[] };
   meta: { page_size?: number | null };
 };
 
-export type PublicApiKeyCreateResponse = {
-  data: {
-    key: string;
-    item: PublicApiKeyRecord;
-  };
-  meta: Record<string, unknown>;
-};
-
-/** 외부 서비스 API 키 하나의 상태(`GET·PATCH /v1/admin/settings`). 값은 오지 않는다. */
-export type ProviderCredentialRecord = {
-  name: string;
-  label: string;
-  env_var: string;
-  consumer: "api" | "dagster";
-  source: "db" | "env" | "none";
-  status: SecretStatus;
-  updated_at?: string | null;
-  updated_by?: string | null;
-};
-
+/** 외부 서비스 API 키의 상태(`GET·PATCH /v1/admin/settings`). 값은 오지 않는다. */
 export type AdminSettingsResponse = {
-  data: { writable: boolean; provider_credentials: ProviderCredentialRecord[] };
+  data: { writable: boolean; provider_keys: ProviderKeyItem[] };
   meta: Record<string, unknown>;
 };
 
-export type AdminSettingsUpdate = {
-  provider_credentials?: Record<string, string>;
-  clear_provider_credentials?: string[];
-};
+/** null은 저장한 값을 지운다. */
+export type AdminSettingsUpdate = { provider_keys: Record<string, string | null> };
 
 export type AdminAuthEventRecord = {
   auth_event_id: string;
@@ -140,18 +109,6 @@ export function toAuthEventRow(record: AdminAuthEventRecord): AuthEventRow {
   };
 }
 
-/** Map 공개 API 키 메타데이터 → 공용 `PublicApiKeyRow`. */
-export function toPublicApiKeyRow(record: PublicApiKeyRecord): PublicApiKeyRow {
-  return {
-    id: record.public_api_key_id,
-    label: record.label ?? null,
-    keyHint: record.key_hint,
-    state: record.state,
-    createdAt: record.created_at,
-    revokedAt: record.revoked_at ?? null,
-  };
-}
-
 export function usePublicApiKeys(sessionKey: string | null) {
   return useQuery<PublicApiKeyListResponse, Error>({
     queryKey: ["admin-settings", "public-api-keys", sessionKey],
@@ -168,7 +125,7 @@ export function usePublicApiKeys(sessionKey: string | null) {
 
 export function useAdminSettings(sessionKey: string | null) {
   return useQuery<AdminSettingsResponse, Error>({
-    queryKey: ["admin-settings", "provider-credentials", sessionKey],
+    queryKey: ["admin-settings", "provider-keys", sessionKey],
     enabled: sessionKey !== null,
     gcTime: 0,
     queryFn: ({ signal }) => getJson<AdminSettingsResponse>("/v1/admin/settings", { signal }),
@@ -198,41 +155,40 @@ export function useAdminAuthEvents(sessionKey: string | null) {
   });
 }
 
-export function useCreatePublicApiKeyMutation() {
-  const queryClient = useQueryClient();
-  return useMutation<PublicApiKeyCreateResponse, Error, { label?: string | null }>({
-    mutationFn: (body) =>
-      postJson<PublicApiKeyCreateResponse>("/v1/admin/public-api-keys", body),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["admin-settings", "public-api-keys"],
-      });
-    },
-  });
+const publicApiKeyPath = (id: string) => `/v1/admin/public-api-keys/${encodeURIComponent(id)}`;
+
+/** 원문이 응답에 한 번 온다. 캐시에 남지 않도록 훅 대신 함수로 부른다. */
+export async function issuePublicApiKey(input: ExternalKeyIssue) {
+  const response = await postJson<{ data: ExternalKeyIssued }>("/v1/admin/public-api-keys", input);
+  return response.data;
 }
 
-export function useRevokePublicApiKeyMutation() {
-  const queryClient = useQueryClient();
-  return useMutation<PublicApiKeyRecord, Error, string>({
-    mutationFn: async (publicApiKeyId) => {
-      const response = await withDomainIdempotencySubmission(
-        domainCommandSlot("admin.public-api-key.revoke", publicApiKeyId),
-        { publicApiKeyId },
-        (submission, idempotencyKey) =>
-          postJson<{ data: PublicApiKeyRecord }>(
-            `/v1/admin/public-api-keys/${encodeURIComponent(
-              submission.publicApiKeyId,
-            )}/revoke`,
-            {},
-            { headers: { "Idempotency-Key": idempotencyKey } },
-          ),
-      );
-      return response.data;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["admin-settings", "public-api-keys"],
-      });
-    },
+/** 정한 값을 그대로 넣는 요청이라 같은 요청을 두 번 보내도 결과가 같다. 그래서 요청마다 새 멱등 키를 쓴다. */
+export async function changePublicApiKey(id: string, changes: ExternalKeyChanges) {
+  const response = await patchJson<{ data: ExternalKey }>(publicApiKeyPath(id), changes, {
+    headers: { "Idempotency-Key": globalThis.crypto.randomUUID() },
   });
+  return response.data;
+}
+
+export async function revokePublicApiKey(publicApiKeyId: string) {
+  const response = await withDomainIdempotencySubmission(
+    domainCommandSlot("admin.public-api-key.revoke", publicApiKeyId),
+    { publicApiKeyId },
+    (submission, idempotencyKey) =>
+      postJson<{ data: ExternalKey }>(
+        `${publicApiKeyPath(submission.publicApiKeyId)}/revoke`,
+        {},
+        { headers: { "Idempotency-Key": idempotencyKey } },
+      ),
+  );
+  return response.data;
+}
+
+export async function readPublicApiKeyUsage(id: string, signal: AbortSignal) {
+  const response = await getJson<{ data: { items: ExternalKeyUsage[] } }>(
+    `${publicApiKeyPath(id)}/usage`,
+    { signal },
+  );
+  return response.data.items;
 }

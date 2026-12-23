@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.integration
 
 _KNPS_POINTS = "feature_place_knps_points_job"
-_KNPS_GEOMETRY = "feature_geometry_knps_records_job"
+_BOOKSTORES = "feature_place_datagokr_seoul_bookstores_job"
 _FESTIVALS = "feature_event_visitkorea_festivals_job"
 
 
@@ -254,32 +254,22 @@ async def test_items_follow_the_db_operations_and_the_core_policy(
     for item in items:
         by_op.setdefault(item.operation_key, []).append(item)
 
-    # KNPS — job 하나에 dataset 다섯, 항목도 다섯이고 run_config가 dataset마다 다르다. forest로
-    # 옮기는 자료는 갱신 정책이 꺼져 있어(485) skipped(disabled)이고 문화자원만 남는다.
-    running = {"knps_cultural_resources", "knps_hazard_zones", "knps_linear_facilities",
-               "knps_park_boundaries"}
-    for operation_key, resources in (
-        (_KNPS_POINTS, ("knps_point_dataset_key", "knps_point_records")),
-        (_KNPS_GEOMETRY, ("knps_geometry_dataset_key", "knps_geometry_records")),
-    ):
-        knps = by_op[operation_key]
-        assert len(knps) == 5
-        for item in knps:
-            on = item.datasets[0].dataset_key in running
-            assert (item.state, item.state_reason) == (
-                ("pending", None) if on else ("skipped", "disabled")
-            ), item.datasets
-        assert {
-            json_key
-            for item in knps
-            for json_key in (item.run_config or {}).get("resources", {})
-        } == set(resources)
-        assert all(len(item.datasets) == 1 for item in knps)
-        assert sorted(
-            item.run_config["resources"][resources[1]]["config"]["dataset_key"]  # type: ignore[index]
-            for item in knps
-        ) == sorted(item.datasets[0].dataset_key for item in knps)
-        assert all(item.launch_blocked_reason is None for item in knps)
+    # KNPS는 문화자원만 남아 항목이 하나고 자료를 고르는 설정이 없다. 숲·산 자료는 등록이 꺼져
+    # 계획에 나오지 않는다(487).
+    [knps] = by_op[_KNPS_POINTS]
+    assert [dataset.dataset_key for dataset in knps.datasets] == ["knps_cultural_resources"]
+    assert (knps.state, knps.run_config, knps.launch_blocked_reason) == ("pending", None, None)
+    assert not any("krforest" in key or "krmount" in key or "geometry" in key for key in by_op)
+
+    # 공공데이터 파일은 asset 하나를 자료별 job이 나눠 쓴다. 항목마다 자기 자료를 고른다.
+    [books] = by_op[_BOOKSTORES]
+    config = {"dataset_key": "datagokr_seoul_bookstores"}
+    assert books.run_config == {
+        "resources": {
+            "datagokr_file_data_dataset_key": {"config": config},
+            "datagokr_file_data_records": {"config": {**config, "source_mode": "replay"}},
+        }
+    }
 
     # MCST — job 하나에 dataset 13개, run_config가 없으니 run 1개 = 항목 1개.
     mcst = by_op["feature_place_mcst_culture_job"]

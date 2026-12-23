@@ -57,7 +57,6 @@ __all__ = [
     "get_session",
     "get_read_snapshot_session",
     "get_locking_read_snapshot_session",
-    "get_public_api_key_session",
     "set_engine_for_test",
     "reset_engine",
     "TimedAsyncQueuePool",
@@ -231,16 +230,6 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
     이 의존성 자체는 commit하지 않는다. handler가 쓰기 transaction을 소유하며,
     단일 image가 필요한 순수 조회는 ``get_read_snapshot_session``을 쓴다.
-    """
-    async with AsyncSession(_get_engine(), expire_on_commit=False) as session:
-        yield session
-
-
-async def get_public_api_key_session() -> AsyncIterator[AsyncSession]:
-    """공개 key 인증 전용 세션. handler/쓰기 세션과 dependency cache를 공유하지 않는다.
-
-    ``require_public_api_key``가 조회 직후 context를 닫아 snapshot reader가 같은
-    pool의 유일한 connection도 이어 쓸 수 있게 한다. 의존성 종료의 close는 멱등이다.
     """
     async with AsyncSession(_get_engine(), expire_on_commit=False) as session:
         yield session

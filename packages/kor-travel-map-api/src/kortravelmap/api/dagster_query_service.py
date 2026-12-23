@@ -295,7 +295,6 @@ async def get_summary(
     *,
     settings: ApiSettings,
     client: httpx.AsyncClient,
-    overrides: dict[str, str],
     page_size: int,
 ) -> DagsterSummaryResponse:
     """Dagster summary를 조회해 legacy 응답 계약으로 반환한다."""
@@ -366,7 +365,6 @@ async def get_summary(
         dagster_graphql.repository_connection(
             dagster_graphql.as_dict(data.get("repositoryOrError"))
         ),
-        overrides=overrides,
     )
     recent_runs, run_counts, run_errors = dagster_graphql.merge_recent_active_runs(
         data, recent_limit=page_size, dagster_urls=urls

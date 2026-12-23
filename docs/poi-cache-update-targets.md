@@ -13,7 +13,6 @@
 예:
 
 - 주변 휴일/영업일 정보
-- 재난 경고(산사태 예보 등)
 - provider별 최신 상태가 필요한 주변 feature
 
 하지만 전체 feature를 매번 업데이트하면 provider rate limit과 비용을 낭비한다. 또한
@@ -275,7 +274,7 @@ BIGINT를 양수 10진 문자열로 표현하며 conflict는 현재 record/revis
 
 ```json
 {
-  "provider_repo": "F:/dev/python-krforest-api",
+  "provider_repo": "F:/dev/python-datagokr-api",
   "provider_commit": "abc123",
   "docs": ["docs/rate-limit.md", "src/.../config.py"],
   "official_docs_url": "https://...",
@@ -304,7 +303,7 @@ BIGINT를 양수 10진 문자열로 표현하며 conflict는 현재 record/revis
     "kor-travel-transport:transport_rest_area_fuel_prices": {
       "targeted_policy": "allow_targeted"
     },
-    "python-knps-api:knps_trails": {
+    "python-visitkorea-api:visitkorea_festivals": {
       "targeted_policy": "follow_system"
     }
   },

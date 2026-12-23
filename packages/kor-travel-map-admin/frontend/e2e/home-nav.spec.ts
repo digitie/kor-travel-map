@@ -429,6 +429,7 @@ const NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> = [
   { label: "운영 개요", href: "/ops" },
   { label: "Dagster 카탈로그", href: "/ops/dagster" },
   { label: "스케줄·센서", href: "/ops/pipeline?tab=schedules" },
+  { label: "수집 일정", href: "/ops/collections" },
   { label: "데이터셋 신선도", href: "/ops/datasets" },
   { label: "자원·실시간 지표", href: "/ops/resources" },
   // [모니터링]

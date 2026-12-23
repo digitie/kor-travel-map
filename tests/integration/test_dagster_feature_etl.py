@@ -9,12 +9,11 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from dagster import AssetExecutionContext, Failure, build_asset_context
+from dagster import AssetExecutionContext, build_asset_context
 from kortravelmap.dagster import assets as dagster_assets
 from kortravelmap.dagster.assets import (
     run_feature_event_krheritage_events,
     run_feature_event_visitkorea_festivals,
-    run_feature_geometry_knps_records,
     run_feature_place_knps_points,
     run_feature_place_krheritage_items,
     run_feature_place_mois_licenses,
@@ -160,14 +159,6 @@ class _KnpsPoint:
     name: str
     longitude: Decimal | None
     latitude: Decimal | None
-    raw: dict[str, Any]
-
-
-@dataclass(frozen=True)
-class _KnpsGeometry:
-    source_id: str
-    name: str
-    geom_wkt: str
     raw: dict[str, Any]
 
 
@@ -318,29 +309,15 @@ async def test_dagster_assets_validate_coordinates_and_load_to_postgis(
         await _run_asset(
             run_feature_place_knps_points,
             map_client,
-            knps_point_records=[
+            knps_cultural_resources=[
                 _KnpsPoint(
                     source_id="DAGSTER-KNPS-POINT-001",
-                    name="북한산 탐방지원센터",
+                    name="북한산 삼천사지",
                     longitude=Decimal("126.9876"),
                     latitude=Decimal("37.6584"),
-                    raw={"MNG_NO": "DAGSTER-KNPS-POINT-001"},
+                    raw={"MNG_NO": "DAGSTER-KNPS-POINT-001", "CTGRY_NM": "사찰"},
                 )
             ],
-            knps_point_dataset_key="knps_visitor_centers",
-        ),
-        await _run_asset(
-            run_feature_geometry_knps_records,
-            map_client,
-            knps_geometry_records=[
-                _KnpsGeometry(
-                    source_id="DAGSTER-KNPS-GEOM-001",
-                    name="북한산 둘레길",
-                    geom_wkt="LINESTRING(126.98 37.65, 126.99 37.66, 127.0 37.67)",
-                    raw={"NO": "DAGSTER-KNPS-GEOM-001"},
-                )
-            ],
-            knps_geometry_dataset_key="knps_trails",
         ),
     ]
 
@@ -353,7 +330,7 @@ async def test_dagster_assets_validate_coordinates_and_load_to_postgis(
     feature_ids = [
         feature_id for result in feature_results for feature_id in result.feature_ids
     ]
-    assert len(feature_ids) == 6
+    assert len(feature_ids) == 5
 
     # 조회 키는 적재가 발급한 정본 키다 — asset이 돌려준 ``f_*``는 그 주소다.
     canonical_ids = await _canonical_ids(migrated_engine, feature_ids)
@@ -366,130 +343,8 @@ async def test_dagster_assets_validate_coordinates_and_load_to_postgis(
 
     # 앞서 돈 파일이 commit해 둔 행이 있을 수 있어 전체 수가 아니라 늘어난 수를 잰다.
     features_after, sources_after = await _feature_and_source_counts(migrated_engine)
-    assert features_after - features_before == 6
-    assert sources_after - sources_before == 6
-
-
-async def _active_knps_areas(engine: Any) -> list[tuple[str, str, str]]:
-    async with AsyncSession(engine) as session:
-        rows = (
-            await session.execute(
-                text(
-                    "SELECT pd.dataset_key, a.area_kind, f.name "
-                    "FROM feature.features AS f "
-                    "JOIN feature.feature_areas AS a USING (feature_id) "
-                    "JOIN provider_sync.source_links AS sl ON sl.feature_id = f.feature_id "
-                    " AND sl.source_role = 'primary' "
-                    "JOIN provider_sync.source_entities AS se "
-                    "  ON se.source_entity_key = sl.source_entity_key "
-                    "JOIN provider_sync.provider_datasets AS pd "
-                    "  ON pd.provider_dataset_id = se.provider_dataset_id "
-                    "WHERE f.lifecycle_state = 'active' AND pd.provider = 'python-knps-api' "
-                    "ORDER BY 1, 2, 3"
-                )
-            )
-        ).all()
-    return [(str(row[0]), str(row[1]), str(row[2])) for row in rows]
-
-
-_PARK_POLY = "POLYGON((126.95 37.62, 127.02 37.62, 127.02 37.70, 126.95 37.70, 126.95 37.62))"
-
-
-async def test_knps_area_snapshot_retires_buffer_and_refuses_empty_snapshot(
-    map_client: AsyncKorTravelMapClient,
-    migrated_engine: Any,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """국립공원 경계 재원천화(2026-11-27): 보호지역 snapshot → 공원경계(버퍼) 빈 snapshot 순서.
-
-    - 보호지역 dataset의 `National Park` 행이 national_park area로 선다.
-    - 공원경계(3 km 버퍼)를 돌리면 예전 버퍼 면이 snapshot 부재로 은퇴한다.
-    - 싣는 area dataset이 bundle 0건이면 은퇴 전에 실패한다(빈 snapshot 붕괴 방지).
-    """
-    from kortravelmap.providers import knps as knps_mod
-
-    # 1) 옛 상태: 버퍼 면이 실려 있다(unloaded 이전 spec으로 적재).
-    buffer_spec = knps_mod.KNPS_GEOMETRY_DATASETS["knps_park_boundaries"]
-    legacy = knps_mod.KnpsGeometryDatasetSpec(
-        "knps_park_boundaries",
-        feature_kind=buffer_spec.feature_kind,
-        detail_kind=buffer_spec.detail_kind,
-        allowed_geom_types=buffer_spec.allowed_geom_types,
-        category=buffer_spec.category,
-        marker_icon=buffer_spec.marker_icon,
-        marker_color=buffer_spec.marker_color,
-    )
-    monkeypatch.setitem(knps_mod.KNPS_GEOMETRY_DATASETS, "knps_park_boundaries", legacy)
-    await _run_asset(
-        run_feature_geometry_knps_records,
-        map_client,
-        knps_geometry_records=[
-            _KnpsGeometry(
-                source_id="L999M001S009",
-                name="북한산",
-                geom_wkt=_PARK_POLY,
-                raw={"NPK_CD": "L999M001S009", "NPK_NM": "북한산"},
-            )
-        ],
-        knps_geometry_dataset_key="knps_park_boundaries",
-    )
-    monkeypatch.setitem(knps_mod.KNPS_GEOMETRY_DATASETS, "knps_park_boundaries", buffer_spec)
-
-    # 2) 보호지역 snapshot — 국립공원 행 + 도립공원 행.
-    await _run_asset(
-        run_feature_geometry_knps_records,
-        map_client,
-        knps_geometry_records=[
-            _KnpsGeometry(
-                source_id="10932",
-                name="북한산",
-                geom_wkt=_PARK_POLY,
-                raw={"WDPA_PID": "10932.0", "ORIG_NAME": "북한산", "DESIG_ENG": "National Park"},
-            ),
-            _KnpsGeometry(
-                source_id="555571000",
-                name="가상 도립공원",
-                geom_wkt=_PARK_POLY,
-                raw={"WDPA_PID": "555571000.0", "ORIG_NAME": "가상 도립공원",
-                     "DESIG_ENG": "Provincial Park", "MARINE": "0"},
-            ),
-        ],
-        knps_geometry_dataset_key="knps_protected_areas",
-    )
-    assert await _active_knps_areas(migrated_engine) == [
-        ("knps_park_boundaries", "national_park", "북한산"),
-        ("knps_protected_areas", "national_park", "북한산 국립공원"),
-        ("knps_protected_areas", "protected_area", "가상 도립공원"),
-    ]
-
-    # 3) 공원경계(버퍼)를 돌리면 원천을 받지 않고 빈 snapshot으로 버퍼 면을 은퇴시킨다.
-    await _run_asset(
-        run_feature_geometry_knps_records,
-        map_client,
-        knps_geometry_records=[],
-        knps_geometry_dataset_key="knps_park_boundaries",
-    )
-    assert await _active_knps_areas(migrated_engine) == [
-        ("knps_protected_areas", "national_park", "북한산 국립공원"),
-        ("knps_protected_areas", "protected_area", "가상 도립공원"),
-    ]
-
-    # 4) 싣는 area dataset이 bundle 0건(헤더 변경 등) — 은퇴하지 않고 실패한다.
-    with pytest.raises(Failure, match="bundle 0건"):
-        await _run_asset(
-            run_feature_geometry_knps_records,
-            map_client,
-            knps_geometry_records=[
-                _KnpsGeometry(
-                    source_id="10932",
-                    name="북한산",
-                    geom_wkt=_PARK_POLY,
-                    raw={"WDPA_PID": "10932.0", "ORIG_NAME": "북한산", "DESIG": "국립공원"},
-                )
-            ],
-            knps_geometry_dataset_key="knps_protected_areas",
-        )
-    assert len(await _active_knps_areas(migrated_engine)) == 2
+    assert features_after - features_before == 5
+    assert sources_after - sources_before == 5
 
 
 async def _run_asset(

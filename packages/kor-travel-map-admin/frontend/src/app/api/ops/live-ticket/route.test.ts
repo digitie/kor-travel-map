@@ -12,10 +12,13 @@ const authState = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth", () => ({
-  SESSION_COOKIE_NAME: "ktm_admin_session",
-  adminUsernameFromEnv: () => authState.actor,
   requestHasSameOrigin: () => authState.sameOrigin,
-  requestHasValidSession: () => Promise.resolve(authState.validSession),
+  verifyAdminRequest: () =>
+    Promise.resolve(
+      authState.validSession
+        ? { status: "valid", subject: authState.actor }
+        : { status: "invalid" },
+    ),
 }));
 
 const SECRET = "server-only-ops-live-ticket-secret-32bytes+";

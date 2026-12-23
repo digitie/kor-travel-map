@@ -117,7 +117,7 @@ consistency·GC·file scan·나머지 feature 적재 schedule 등 PG writer 약 
   스냅샷 보존, 모든 Map 실행 0과 관리자 쓰기 차단을 재확인하고 9단계에서 원래 창을 복원한다.
 - 8단계 회전에서는 D1·D2(chain16의 prod 쓰기 live lane)를 돌리지 않는다.
 - `status`로 MOIS run(최대 6시간)과 창 안에 tick이 걸리는 schedule(MOIS 월간 2일, `mois_localdata_source_sync`
-  월요일 04:00 KST)을 본다. MOIS run이 돌고 있으면 끝나기를 기다리거나 `--wait-timeout 21600`을 쓴다.
+  일요일 22:10 KST)을 본다. MOIS run이 돌고 있으면 끝나기를 기다리거나 `--wait-timeout 21600`을 쓴다.
 
 ```sh
 python3 ~/dagster-freeze.py status                                            # 읽기 전용

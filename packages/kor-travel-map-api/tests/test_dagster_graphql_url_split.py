@@ -17,7 +17,6 @@ from fastapi.testclient import TestClient
 from kortravelmap.infra.pipeline_repo import PipelineStatusCounts
 
 from kortravelmap.api import dagster_graphql as dagster_mod
-from kortravelmap.api import dagster_schedule_service
 from kortravelmap.api.app import create_app
 from kortravelmap.api.dagster_graphql import DagsterUrlConfigurationError, dagster_urls
 from kortravelmap.api.db import get_session
@@ -122,16 +121,12 @@ def split_client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, list[str]
             operations_by_status={}, active_operations=0, failed_operations_24h=0
         )
 
-    async def _no_overrides(_session: Any) -> dict[str, Any]:
-        return {}
-
     async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
         called.append(kwargs["graphql_url"])
         return {"data": {}}
 
     app.dependency_overrides[get_session] = _fake_session
     monkeypatch.setattr(pipeline_mod, "get_pipeline_status_counts", _fake_counts)
-    monkeypatch.setattr(dagster_schedule_service, "schedule_overrides", _no_overrides)
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
     return TestClient(app), called
 

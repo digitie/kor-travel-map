@@ -52,7 +52,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 분리 — 2026-10-15 이관), `geocoding.py`를 T-GR-01과 공유하므로 늦은 PR이 리베이스, 배포는 원래 **transport 플립(설계
 §11.2 4a) 전**이었으나 플립이 먼저 일어나 이제 **가능한 한 빨리**다(acceptance §T-MAP-02 2026-10-15 소유자 결정 — 머지 뒤 첫 prod 배포).
 
-
 - [ ] **prod Map/PinVi outage — pinned-rebuild journal이 pinset `3705983b`에서 영구 고착** — **보류**(소유자 지시 2026-09-20, weather/concierge/geo/pinvi/map DB 통합을 먼저 진행)
 
   회전·rebuild는 돌았으나 compose-up 단계 반복 실패로 prod의 map-api/ui/dagster·
@@ -83,7 +82,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   lifecycle에서 enable과 pinned rebuild가 **상호배타**다. 실 production 전환
   시점까지 미룬다.
 
-
 - [ ] T-VN-H43 — **Map DB 백업 주기화·외부 사본** — **보류**(소유자 지시 2026-08-06)
 
   기준선 dump·sha256·rollback은 완료됐다. 남은 정기화·2차 외부 사본은 현 환경에서
@@ -109,7 +107,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   purge 정책은 2026-09-08 소유자 판정으로 열려 migration 306이 구현했다. **geo 예약
   성공 누적은 2026-09-11 실측으로 닫혔다**(09-07~09-10 연속 4건, 08-24·08-25는 GC가
   실제로 지웠다). 남은 것은 off-box 사본 결선(`T-VN-H49-OFFBOX`)뿐이다.
-
 
 - [ ] T-VN-H49-OFFBOX — **off-box 복제 자동화 결선과 backup 문서 현행화**
 
@@ -181,11 +178,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   지금은 운영자 `place.facility_info` override나 수동 Feature가 임의 `transport_ref`를 실어 공개 상세에 낼 수 있고, override는 원천 갱신을 굳힌다. `visitor_info`(migration 460)처럼 다룬다. 해제 조건은 acceptance.
 
-- [ ] T-KNPS-DATA-GAPS — **KNPS 대피소 최종 UI 확인만 남음**(원천 형식 오류는 해소)
-
-  원천 형식 오류(python-knps-api#17)는 PR18·19로 해소, prod 22건 적재·월간 schedule 정상(2026-12-04 확인). PinVi UI 확인만 남았다.
-  해제 조건은 acceptance.
-
 - [ ] T-TRIP-DATA-GAPS — **#1459 여행 시나리오 공백 잔여: 관광지 원천·검색 별칭·concierge 분류**
 
   지역 검색·좌표 fallback은 2026-11-09에 넣었다. TourAPI place 원천 부재·이름이 다른 명소의 별칭·concierge 해수욕장 제안 원인이 남았다. 해제 조건은 acceptance.
@@ -221,8 +213,8 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-READ-06 — **검색 순위 비교 키 사전 계산** — **보류**(기준 미달 보류, 브랜치 보존 — 2026-11-23)
 
-  구현 브랜치 `feat/t-read-06-search-keys`(`8ecb449e`, 미머지)는 순서 동등을 보였지만 부산 맛집 p50 감소가 약 25%로 40%
-  기준에 못 미쳤다. 재개 조건: 소유자가 기준을 조정하거나 남은 비용(후보 팔·중복 접기)을 줄일 방법이 생길 때.
+  구현 브랜치 `feat/t-read-06-search-keys`(`8ecb449e`, 미머지)는 순서 동등을 보였지만 좁은 지역 검색의 감소가 40% 기준에
+  못 미쳤다. 재개 조건: 소유자가 기준을 조정하거나 남은 비용(후보 팔·중복 접기)을 줄일 방법이 생길 때.
 
 - [ ] T-READ-07 — **`features` 색인 정리와 HOT 갱신 회복(측정 뒤)** — 2026-12-04 판정·469 PR, 운영 회전 대기
 
@@ -249,30 +241,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   `sort=provider` 2.7 s·드문 dataset 이름 정렬 19~44 s를 trigger 유지 사본의 색인 keyset으로 바꿨다. 2026-12-04 점검: F10
   0건(11-30~12-03 보고). 남은 것은 관리자 목록 세 경우 100 ms 미만 측정(조용한 창). 해제 조건은 acceptance.
-- [ ] T-HIKE-COURSE — **등산 코스(ADR-128) 운영 재적재와 PinVi 일정 추가 확인**
-
-  Map 이미지 회전 뒤 산림청 등산로·KNPS 탐방로 job을 한 번씩 돌려 구간 57,664건을 코스 약 14,438건으로 바꾼다.
-  해제 조건은 acceptance.
-
-- [ ] T-HIKE-WITHDRAWAL-VERIFY — **철회 영속(alembic 461) 배포 뒤 확인**
-
-  2026-12-04 점검: 모순(B) 0, 철회 분포(A)·`source_entities` 통계(C)는 배포 뒤 값만 있다(전 값 미기록). KNPS 탐방로 run 없음.
-  전 값 없이 닫을지 소유자 결정, 아니면 다음 KNPS 탐방로 run 뒤 재확인. 조건은 acceptance.
-
-- [ ] T-HIKE-SOURCE-SHRINK — **등산 원천 행 수 급감 가드(직전 성공 run 대비 하한)**
-
-  중첩 zip이 깨지면 krforest `spatial.py`가 그 파일을 조용히 건너뛰어 원천이 일부만 온다. 50% 커버리지 가드는 이를 못
-  잡는다. 직전 성공 run의 `course_segments_source` 대비 하한과 해제 경로를 둔다. 조건은 acceptance.
-
-- [ ] T-HIKE-EMPTY-RUNBOOK — **등산 코스 run "원천 구간 0행" Failure 운영자 조치 runbook 한 줄**
-
-  #1575 (c) 가드가 run을 멈췄을 때 무엇을 확인·재시도하는지 runbook에 적는다. 조건은 acceptance.
-
-- [ ] T-HIKE-SOURCES — **산림청 코스·숲길 원천(거리·소요시간·난이도 보유) 추가 적재 검토**
-
-  `3034022`·`3034163`·`15113562`·`15110618`·100대명산(`15112801`·`15098177`)은 카탈로그에만 있고 적재하지 않는다.
-  둘레길 이름은 원천 DBF 이중 인코딩으로 복구 불가 — 숲길 API(`15002725`)로 대체할지 함께 본다.
-
 - [ ] T-UNUSED-SEARCH-KEYS — **쓰지 않는 Kakao·NAVER·Google Places 키 설정 정리**
 
   설정 항목만 있고 읽는 코드가 없다. 쓸 계획이 없으면 설정, compose, 예시 파일에서 함께 뺀다.
@@ -280,11 +248,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 - [ ] T-SEOUL-BOOKS-KEY — **서울 책방 수집이 공공데이터포털 키에 막히지 않게 한다**
 
   서울 열린데이터광장 키만 쓰는데도 공용 resource가 공공데이터포털 키를 먼저 확인한다.
-
-- [ ] T-KNPS-TRAIL-GEOM — **KNPS 탐방로 geometry 결함 8구간 원인 규명**
-
-  원인 판정(2026-12-04): 원천 관리번호가 4자리 공원사무소에서 유효숫자 두 자리로 뭉개져 1,277구간이 12개 선으로
-  이어졌다. python-knps-api PR#24 머지 → Map 핀 → 배포 → knps_trails 재적재가 남았다. 해제 조건은 acceptance.
 
 - [ ] T-VISITOR-INFO-FOLLOWUP — **방문 안내(ADR-126) 후속 3건 배포 확인 — 잘림 표시·override 원천 소유·신선도**
 
@@ -454,12 +417,24 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   지금은 화면만 막고 서버는 코드의 자릿수만 본다. 코드끼리 안 맞으면 422로 거절하고, 좌표와 안 맞으면 등록 뒤 점검 목록에 올린다. 해제 조건은 acceptance.
 
+- [ ] T-PARKING-IDENTITY — **공영주차장 대조를 배포하고 첫 적재 결과를 확인한다**
+
+  번호가 겹쳐 빠졌던 곳이 첫 적재에서 생긴다. 순서는 `runbooks/parking-identity.md`에 있다. 해제 조건은 acceptance.
+
+- [ ] T-PARKING-ABSENT — **공개 파일에서 사라진 공영주차장을 어떻게 할지 정한다**
+
+  이 적재는 사라진 장소를 숨기지 않아 옛 내용으로 남는다. 해제 조건은 acceptance.
+
+- [ ] T-PLACE-ATTRIBUTE-FILTER — **장소 속성 필터의 조회 방식 개선**
+
+  속성이 붙은 장소를 고르는 하위 조회를 정렬한 배열의 이분 탐색으로 바꾼다. 고치는 방법과 해제 조건은 acceptance.
+
 **숲·산 이전(2026-12-22 소유자)** — 옮겨 간 weather·transport 문서 정리(`T-DOCS-MOVED`)는 `tasks-done.md`로 옮겼다. 전체 순서는 kor-travel-forest의 이전 계획이 정본이다.
-
-- [ ] T-FOREST-SOURCE — **숲·산 직접 수집을 forest 내보내기로 바꾼다**
-
-  계획: kor-travel-forest `docs/plans/forest-data-migration.md`(병합 전, [forest PR #2](https://github.com/digitie/kor-travel-forest/pull/2)에만 있다). 선행: forest가 n150에서 내보내기를 제공한다. `feature_id`와 내용이 같은지 전부 비교한 뒤 forest 내보내기로 바꾼다. 겹치는 자료 12개의 수집은 2026-12-23에 먼저 멈췄다(`runbooks/common-dagster.md`).
 
 - [ ] T-FOREST-RETIRE — **숲·산 항목과 그 문서를 Map에서 지운다**
 
-  선행: PinVi가 forest를 직접 읽고 저장된 여행 장소의 id 연결이 끝난다. 수집, 데이터, 화면과 함께 forest로 옮긴 문서도 지운다.
+  코드, 일정, 등록, 시험은 #1728에서 지웠다(ADR-139, 487). 남은 것은 운영 자료 삭제와 배포 확인이다. 해제 조건은 acceptance.
+
+- [ ] T-AREA-NOTICE-LEFTOVER — **쓰는 원천이 없어진 면·공지 코드를 정리한다**
+
+  `containing-areas` API, 공지 snapshot 적재, 실행 manifest 장치, 지도 응답 `mountain_name`이 남았다. 해제 조건은 acceptance.
