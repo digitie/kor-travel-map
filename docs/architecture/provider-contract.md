@@ -158,7 +158,7 @@ fileData/특화거리 source는 `feature.curated_source_rules`의 기본 후보�
 | python-visitkorea-api | event, place | **enrichment** (축제, ADR-042 supersede) / primary (그 외) | 일 1회 | 축제는 좌표 nullable 허용. ADR-042 (2026-05-27) 이후 datagokr 1차 + visitkorea 2차 |
 | python-mois-api | place | primary | 주 1회 (full) + 일 1회 incremental + on-demand | 영업중 + PROMOTED_SERVICE_SLUGS (42종) 승격, EXCLUDED 제외 — `docs/etl/mois-feature-etl.md` |
 | python-khoa-api | place, weather | primary, weather_context | 일 / 시간 | 해수욕장·해양 지수. C03에서 근거 source 없는 coastal notice 계획 폐기 |
-| python-knps-api | place, route, area, weather | primary | 월/분기/연 (파일 데이터) | keyless file-only. 국립공원 경계·탐방로·선형시설·시설·위험지역·특별보호구역·문화자원·대피소 (`docs/etl/knps-feature-etl.md`, ADR-028 amendment) |
+| python-knps-api | place | primary | 월 1회 (파일 데이터) | 인증 없는 파일. 국립공원 문화자원만 싣는다 (`docs/etl/knps-feature-etl.md`, ADR-139) |
 | python-krheritage-api | place, area, event | primary | 주 (place/area), 일 (event) | media → RustFS |
 | python-kasi-api | (calendar) | (system) | 주 1회 | 공휴일/달력 (PinVi utility) |
 | python-datagokr-api (data.go.kr-standard/fileData) | event, place, route | primary | 표준데이터별 / fileData별 | 표준데이터(공개 파일) + curated fileData 4종. 본 lib에서 직접 사용 (ADR-042/T-223b) — 위 첫 행 참조 |

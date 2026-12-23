@@ -2553,7 +2553,7 @@ operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설�
 - [ ] concierge, MCP, 큐레이션, 중복 정리가 숲·산 feature를 쓰지 않는다. 산림청 항목을 지웠을 때 관광공사·인허가 항목이 중복으로 나타나지 않는다.
 - [ ] 숲·산 장소와 원천 기록을 지우고 백업에서 되돌릴 수 있음을 확인한다. 그 뒤 487을 적용한다.
 - [ ] 배포 뒤 숲·산 일정과 등록이 꺼져 있고, 국립공원 문화자원·황매산수목원·영월동서강정원이 그대로인 것을 확인한다.
-- [ ] forest로 옮긴 문서를 지운다. 대상은 `docs/etl/`의 `forest-feature-etl.md`, `hiking-course-etl.md`, `knps-feature-etl.md`(문화자원 부분은 남긴다), `docs/runbooks/knps-shelters-reimport.md`, `docs/execplan/knps-shelters-source-gap.md`다. forest에 같은 내용이 있는지 먼저 확인한다.
+- [x] forest로 옮긴 문서를 지웠다. 문화자원 규칙은 `docs/etl/knps-feature-etl.md`에, 모든 provider에 적용되는 원천 철회 규칙은 `docs/architecture/data-model.md`에 남겼다.
 - [ ] 찾아가는 양조장의 첫 수집이 성공하는지 확인한다. 좌표가 없어 검토 목록에 오르지 않는 곳은 기존 장소와 같은지 직접 확인한다(T-FOREST-SOURCE에서 옮김).
 
 ## T-AREA-NOTICE-LEFTOVER

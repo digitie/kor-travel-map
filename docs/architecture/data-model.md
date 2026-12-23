@@ -621,8 +621,17 @@ CREATE TABLE provider_sync.source_entities (
 );
 ```
 
-은퇴 SQL의 병합 master 보호는 `withdrawn_at IS NULL`인 다른 primary만 "아직 주장하는 원천"으로 센다(ADR-128 2026-11-29
-개정 2) — 연결은 은퇴해도 남으므로 연결 존재만으로는 시차 철회에서 master가 영구히 남는다.
+**원천 철회 규칙**(종전 ADR-128의 2026-11-28·29 개정. 모든 provider에 적용한다).
+
+- 여러 원천이 병합된 Feature는 철회되지 않은 다른 primary가 남아 있는 동안만 둔다. 연결은 은퇴해도 남으므로, 연결이 있는지만
+  보면 원천들이 차례로 철회했을 때 Feature가 영구히 남는다. 비활성 dataset의 entity는 세지 않는다. 쓰기 trigger 때문에 철회를
+  기록할 수 없어, 세면 영원히 지킨다.
+- 철회는 `withdrawn_at`과 `withdrawal_reason`에 남기고, 그보다 늦은 관측만 푼다. 옛 원본을 다시 적재한 것은 관측 시각이 옛날이라
+  풀지 않는다. `provider_snapshot_absent`만은 다음 전체 snapshot에 그 key가 있으면 푼다.
+- 적재, 부재 은퇴, seal 기대값 기록은 한 transaction이다. 나누면 seal이 은퇴 전 값을 기대해 완료 단계에서 실패하고, 옛 장소와 새
+  장소가 함께 공개되는 때가 생긴다.
+- 은퇴는 1,000건 묶음으로 같은 상태 전이 procedure를 부른다. 묶음에서 경합이 나면 그 묶음만 한 건씩 한다.
+- 원천이 0건이면 은퇴하기 전에 멈춘다. 비율만 보는 급감 검사는 0건을 놓칠 수 있다.
 
 `current_source_record_key`는 아래 `(source_entity_key, source_record_key)` 복합
 외래키를 통해 반드시 같은 entity의 record만 가리킨다. 두 테이블의 상호 참조는
