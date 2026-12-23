@@ -946,6 +946,8 @@ def make_async_engine(
         pool_size=pool_size,
         max_overflow=max_overflow,
         pool_pre_ping=pool_pre_ping,
+        # 오류 문장은 기록에 남는다. 검색어 같은 조회 값은 싣지 않는다.
+        hide_parameters=True,
         connect_args=(
             {"server_settings": dict(server_settings)} if server_settings is not None else {}
         ),
