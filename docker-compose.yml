@@ -611,9 +611,9 @@ services:
     healthcheck:
       # H1(2026-12-12) — 점검마다 Node를 띄우지 않는다(자식 CPU 29.5 ms → curl 5.9 ms). exec 형식,
       # 2xx만 성공·3xx 실패(exit 47)·1 MiB 상한·전체 4초·proxy env 무시.
-      # 경로는 `/login`이다 — `/`는 세션이 없으면 middleware가 `/login`으로 307을 준다. 옛 `fetch`는
+      # 경로는 `/login`이다 — `/`는 세션이 없으면 proxy.ts가 `/login`으로 307을 준다. 옛 `fetch`는
       # redirect를 따라가 login 페이지의 200을 봤지만 curl 정본은 3xx를 실패로 본다. `/login`은
-      # middleware의 공개 경로라 인증 없이 200이다(`/api/build-info`는 development 빌드에서 503).
+      # proxy.ts의 공개 경로라 인증 없이 200이다(`/api/build-info`는 development 빌드에서 503).
       # bridge 모드 컨테이너는 Dockerfile 기본 PORT=12705에 listen한다(ports도 `:12705`). host
       # overlay는 PORT를 바꾸므로 그쪽 healthcheck가 같은 compose 변수로 다시 정한다(#507).
       test:

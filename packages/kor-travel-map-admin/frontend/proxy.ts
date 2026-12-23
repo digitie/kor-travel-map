@@ -6,13 +6,13 @@ import { requestHasSameOrigin, sanitizeLocalPath, verifyAdminRequest } from "@/l
 const PUBLIC_PATH_PREFIXES = ["/api/auth/", "/_next/", "/favicon.ico"];
 const PUBLIC_EXACT_PATHS = new Set(["/login", "/api/build-info"]);
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   if (isPublicPath(pathname)) {
     return NextResponse.next();
   }
 
-  // 보호 자원의 상태 변경 요청은 CSRF 판정부터 한다(공용 미들웨어 순서). 로그인·로그아웃 route는
+  // 보호 자원의 상태 변경 요청은 CSRF 판정부터 한다(공용 순서). 로그인·로그아웃 route는
   // 자체 판정과 감사 기록을 하므로 공개 경로로 둔다.
   if (isStateChangingMethod(request.method) && !requestHasSameOrigin(request)) {
     return NextResponse.json({ error: "INVALID_ORIGIN" }, { status: 403 });

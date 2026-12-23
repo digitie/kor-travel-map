@@ -8,7 +8,7 @@ vi.mock("../src/lib/auth", async (original) => ({
   verifyAdminRequest,
 }));
 
-import { config, middleware } from "../middleware";
+import { config, proxy } from "../proxy";
 
 const ORIGIN = "http://127.0.0.1:12705";
 const EXTENSIONS = ["ico", "png", "jpg", "jpeg", "svg", "webp", "gif", "css", "js", "map"];
@@ -30,7 +30,7 @@ describe("로그인 검사 범위", () => {
       ]),
     ]) {
       expect(matches(path), path).toBe(true);
-      const response = await middleware(new NextRequest(`${ORIGIN}${path}`));
+      const response = await proxy(new NextRequest(`${ORIGIN}${path}`));
       expect(response.status, path).toBe(401);
       await expect(response.json()).resolves.toEqual({ error: "AUTH_REQUIRED" });
     }
@@ -39,7 +39,7 @@ describe("로그인 검사 범위", () => {
   it("화면은 세션이 없으면 로그인으로 보낸다", async () => {
     for (const path of ["/admin/features/item.png", "/features/item.js", "/maplibre-item.js"]) {
       expect(matches(path)).toBe(true);
-      const response = await middleware(new NextRequest(`${ORIGIN}${path}`));
+      const response = await proxy(new NextRequest(`${ORIGIN}${path}`));
       expect(response.status).toBe(307);
       expect(new URL(response.headers.get("location") ?? "").pathname).toBe("/login");
     }
@@ -69,7 +69,7 @@ describe("로그인 검사 범위", () => {
       ["/icon.svgx", 307],
     ] as const) {
       expect(matches(path), path).toBe(true);
-      const response = await middleware(new NextRequest(`${ORIGIN}${path}`));
+      const response = await proxy(new NextRequest(`${ORIGIN}${path}`));
       expect(response.status, path).toBe(status);
     }
   });

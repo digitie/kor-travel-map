@@ -50,8 +50,8 @@ type Env = Record<string, string | undefined>;
 
 export type LoginVerification = "ok" | "invalid" | "misconfigured";
 
-// 단일 replica 앱이라 프로세스 메모리 저장소를 고른다. `key`로 묶어 route·페이지·미들웨어 번들 층이
-// 같은 표를 본다(Edge 미들웨어 isolate는 별도이며 재시작·다른 replica에는 남지 않는다 — 이관 전과 같다).
+// 단일 replica 앱이라 프로세스 메모리 저장소를 고른다. `key`로 묶어 route·페이지·`proxy.ts` 번들 층이 같은 표를
+// 본다. 모두 같은 Node 프로세스에서 돈다. 재시작하면 비고 다른 replica와는 나누지 않는다.
 const revocations = createMemoryRevocationStore({ key: SESSION_AUDIENCE });
 
 export function adminUsernameFromEnv(env: Env = process.env): string {

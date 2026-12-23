@@ -17,7 +17,7 @@ async function proxy(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ) {
-  // middleware와 별도로 route에서도 세션을 확인한 뒤에만 서버 자격으로 호출한다.
+  // proxy.ts와 별도로 route에서도 세션을 확인한 뒤에만 서버 자격으로 호출한다.
   const session = await verifyAdminRequest(request);
   if (session.status === "invalid") {
     return Response.json(
