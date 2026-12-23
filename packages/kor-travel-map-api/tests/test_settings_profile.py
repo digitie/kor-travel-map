@@ -26,7 +26,7 @@ ADMIN_PROXY_SECRET = "admin-proxy-secret-000000000000000000000000"
 OPS_READ_TOKEN = "read-token-00000000000000000000000000000000"
 OPS_CANCEL_TOKEN = "cancel-token-000000000000000000000000000000"
 OPS_FIXTURE_TOKEN = "fixture-token-00000000000000000000000000000"
-SERVICE_TOKEN = "service-token-0000000000000000000000000000"
+SERVICE_TOKEN = "map-service-token-000000000000000000000000"
 METRICS_TOKEN = "metrics-token-0000000000000000000000000000"
 CURSOR_SIGNING_SECRET = "cursor-signing-secret-000000000000000000000000"
 PUBLIC_API_KEY = "public-api-key-0000000000000000000000000000"
@@ -289,7 +289,7 @@ def test_production_ops_tokens_not_required_when_ops_surface_disabled() -> None:
 
 @pytest.mark.unit
 def test_production_accepts_service_token_at_32_char_boundary() -> None:
-    settings = _production_settings(service_token="s" * 32)
+    settings = _production_settings(service_token="map-" + "0123456789abcdef0123456789ab")
     assert settings.service_token is not None
 
 

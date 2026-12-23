@@ -494,7 +494,7 @@ def _inbound_credential_inventory(
                 continue
             if raw:
                 found[index] = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-        add(name, *found, scope)
+        add(name, found[0], found[1], scope)
     for principal in getattr(settings, "cache_target_service_principals", None) or ():
         read = principal.get if isinstance(principal, Mapping) else partial(_attribute, principal)
         principal_id = read("principal_id")

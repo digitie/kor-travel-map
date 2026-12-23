@@ -68,7 +68,7 @@ def _production_settings() -> Any:
         ops_read_token="read-token-00000000000000000000000000000000",
         ops_cancel_token="cancel-token-000000000000000000000000000000",
         ops_fixture_token="fixture-token-00000000000000000000000000000",
-        service_token="service-token-0000000000000000000000000000",
+        service_token="map-service-token-000000000000000000000000",
         cursor_signing_secret="cursor-signing-secret-000000000000000000000000",
         metrics_token="metrics-token-0000000000000000000000000000",
         vworld_api_key=None,
