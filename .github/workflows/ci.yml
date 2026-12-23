@@ -598,43 +598,8 @@ jobs:
   alerts:
     uses: ./.github/workflows/prometheus-rules.yml
 
-  required-names:
-    # 임시: 저장소 설정의 필수 검사가 `gate`로 바뀔 때까지 옛 이름을 같은 판정으로 낸다. 바뀌면 지운다
-    # (docs/runbooks/branch-protection.md §4).
-    name: ${{ matrix.check }}
-    needs: [changes, lint, openapi, frontend, mocked-e2e]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - check: lint
-            job: lint
-          - check: openapi-drift
-            job: openapi
-          - check: type-check + next build (Node 20)
-            job: frontend
-          - check: admin mocked e2e
-            job: mocked-e2e
-            skippable: "mocked-e2e: e2e"
-    steps:
-      - name: 이 이름이 대신하는 job의 결과
-        id: result
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-          JOB: ${{ matrix.job }}
-        run: |
-          echo "needs=$(jq -ce --arg job "$JOB" '{changes, ($job): .[$job]}' <<<"$NEEDS")" >> "$GITHUB_OUTPUT"
-
-      - uses: digitie/kor-travel-common/.github/actions/gate@450f50ceafdf110adc4866e456c11ab979371869
-        with:
-          needs: ${{ steps.result.outputs.needs }}
-          skippable: ${{ matrix.skippable }}
-
   gate:
-    # 필수 검사는 이것 하나로 옮긴다. 다른 job이 모두 성공해야 통과한다. 건너뛴 job은 `changes`가
+    # 필수 검사는 이것 하나다. 다른 job이 모두 성공해야 통과한다. 건너뛴 job은 `changes`가
     # 필요 없다고 했을 때만 인정한다. job을 더하면 needs에도 더한다.
     needs:
       - changes
@@ -653,7 +618,6 @@ jobs:
       - common-frontend-policy
       - common-repo-tooling
       - alerts
-      - required-names
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -564,7 +564,6 @@ def test_one_gate_waits_for_every_job_and_hides_no_skip() -> None:
         *skippable,
         "unit-gate",
         "integration-gate",
-        "required-names",
         "gate",
     }
     for name, output in skippable.items():
@@ -577,36 +576,6 @@ def test_one_gate_waits_for_every_job_and_hides_no_skip() -> None:
     for name in called:
         for job_id, job in yaml.safe_load(_read(f".github/workflows/{name}"))["jobs"].items():
             assert "if" not in job, f"{name}:{job_id}"
-
-
-@pytest.mark.unit
-def test_old_required_check_names_report_the_same_verdict_until_the_switch() -> None:
-    """저장소 설정이 `gate`로 바뀔 때까지 옛 필수 검사 이름이 사라지면 모든 PR이 막힌다."""
-
-    jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
-    bridge = jobs["required-names"]
-    assert bridge["if"] == "${{ !cancelled() }}"
-    entries = {row["check"]: row for row in bridge["strategy"]["matrix"]["include"]}
-    lane = _POSTGIS_LANES[0]["lane"]
-    names = {
-        *entries,
-        jobs["unit-gate"]["name"],
-        jobs["integration-gate"]["name"].replace("${{ matrix.lane }}", lane),
-        jobs["fixture-replay"]["name"],
-    }
-    assert names == {
-        "lint",
-        "pytest (Python 3.12)",
-        "pytest integration (PostGIS, pg18)",
-        "pytest fixture replay",
-        "openapi-drift",
-        "type-check + next build (Node 20)",
-        "admin mocked e2e",
-    }
-    for row in entries.values():
-        assert row["job"] in bridge["needs"]
-        # 건너뜀을 인정하는 이름은 mocked e2e뿐이다.
-        assert row.get("skippable") == ("mocked-e2e: e2e" if row["job"] == "mocked-e2e" else None)
 
 
 @pytest.mark.unit

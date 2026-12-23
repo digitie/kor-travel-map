@@ -23,6 +23,3 @@ def test_branch_protection_runbook_requires_only_the_gate() -> None:
     gate = workflow["jobs"]["gate"]
     assert gate.get("name", "gate") == "gate"
     assert set(gate["needs"]) == set(workflow["jobs"]) - {"gate"}
-    # 예전 이름을 내는 job은 필수 검사를 옮긴 뒤에 지운다.
-    if "required-names" in workflow["jobs"]:
-        assert "`required-names`" in runbook

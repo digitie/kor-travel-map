@@ -28,6 +28,8 @@ NONDURABLE_COMMAND: Final = (
     "postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
     # WAL도 tmpfs(=메모리)에 산다 — 기본 1GB까지 쌓이지 않게 묶는다.
     " -c max_wal_size=256MB"
+    # 운영과 같은 값. 기본값 4면 운영과 다른 실행 계획을 고를 수 있다.
+    " -c random_page_cost=1.1"
 )
 
 #: PG18+ 공식 이미지의 ``VOLUME``(PGDATA는 그 아래 ``18/docker``).
