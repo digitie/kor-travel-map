@@ -218,7 +218,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: digitie/kor-travel-common
-          ref: 450f50ceafdf110adc4866e456c11ab979371869
+          ref: 95e1d9f47954c803d149b445ab93a8be62d0c47d
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -260,7 +260,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: unit · api 결과 판정
-        uses: digitie/kor-travel-common/.github/actions/gate@450f50ceafdf110adc4866e456c11ab979371869
+        uses: digitie/kor-travel-common/.github/actions/gate@95e1d9f47954c803d149b445ab93a8be62d0c47d
         with:
           needs: ${{ toJSON(needs) }}
 
@@ -284,7 +284,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: digitie/kor-travel-common
-          ref: 450f50ceafdf110adc4866e456c11ab979371869
+          ref: 95e1d9f47954c803d149b445ab93a8be62d0c47d
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -374,7 +374,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: digitie/kor-travel-common
-          ref: 450f50ceafdf110adc4866e456c11ab979371869
+          ref: 95e1d9f47954c803d149b445ab93a8be62d0c47d
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -471,7 +471,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: digitie/kor-travel-common
-          ref: 450f50ceafdf110adc4866e456c11ab979371869
+          ref: 95e1d9f47954c803d149b445ab93a8be62d0c47d
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -606,7 +606,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: digitie/kor-travel-common/.github/actions/gate@450f50ceafdf110adc4866e456c11ab979371869
+      - uses: digitie/kor-travel-common/.github/actions/gate@95e1d9f47954c803d149b445ab93a8be62d0c47d
         with:
           needs: ${{ toJSON(needs) }}
           skippable: |
