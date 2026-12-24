@@ -57,8 +57,8 @@ Common #44의 `KOR_TRAVEL_DAGSTER_WORKSPACE_RELOAD_SECONDS`(`60`|`180`)는 `kor-
 
 3. 코드에서 없어지는 숲·산 일정 15개가 모두 멈춰 있는지 보고, 켜진 것은 멈춘다. **모두 멈춘 것을 확인한 뒤에 `freeze`한다.** 산사태 예보(`feature_notice_krforest_landslide_forecast_issues_six_daily_schedule`)는 코드 기본값이 켜짐이다. 켜 둔 채 `freeze`하면 교체 뒤 `unfreeze`가 사라진 일정으로 보고 실패한다. `--accept-missing`은 이름을 가리지 않으므로 쓰지 않는다.
 4. 숲·산 장소와 원천 기록을 지운다. 일정을 멈추기 전에 지우면 다음 수집이 다시 채운다.
-5. `freeze`하고 앱을 멈춘 뒤 도는 run과 대기 중인 run이 0인지 확인한다.
-6. **앱을 재구축하기 전에 별도 컨테이너로 DB를 먼저 옮긴다**([provider-credentials.md](provider-credentials.md) §DB 이전을 먼저 하기). 486부터 489까지 한 번에 적용된다. 487은 남은 자료나 끝나지 않은 숲·산 작업이 있으면 오류를 내고 모두 되돌아간다. 막히면 아래로 남은 것을 본다.
+5. 남은 숲·산 자료와 끝나지 않은 숲·산 작업이 없는지 본다. 하나라도 있으면 487이 멈추고 486까지 되돌아간다. 두 조회 모두 행이
+   없어야 한다. 앱을 멈춘 뒤에도 한 번 더 본다. 487이 보는 조건은 이것 말고도 있으니, 막히면 오류 문구를 본다.
 
    ```sql
    SELECT dataset.dataset_key, count(entity.*) AS source_rows
@@ -69,7 +69,25 @@ Common #44의 `KOR_TRAVEL_DAGSTER_WORKSPACE_RELOAD_SECONDS`(`60`|`180`)는 `kor-
     GROUP BY 1 HAVING count(entity.*) > 0;
    ```
 
-7. API와 Dagster를 같은 버전으로 올린다.
+   ```sql
+   SELECT dataset.dataset_key, job.status, count(*)
+     FROM ops.import_jobs AS job
+     JOIN (SELECT job_id, provider_dataset_id FROM ops.import_job_datasets
+           UNION
+           SELECT request.job_id, member.provider_dataset_id
+             FROM ops.feature_update_request_datasets AS member
+             JOIN ops.feature_update_requests AS request USING (request_id)) AS member USING (job_id)
+     JOIN provider_sync.provider_datasets AS dataset USING (provider_dataset_id)
+    WHERE job.status IN ('queued', 'running')
+      AND dataset.provider IN ('python-krforest-api', 'python-krmount-api', 'python-knps-api')
+      AND dataset.dataset_key <> 'knps_cultural_resources'
+    GROUP BY 1, 2;
+   ```
+
+6. `freeze`하고 앱을 멈춘 뒤 도는 run과 대기 중인 run이 0인지 확인한다.
+7. **앱을 재구축하기 전에 별도 컨테이너로 DB를 먼저 옮긴다**([provider-credentials.md](provider-credentials.md) §DB 이전을 먼저 하기).
+   486부터 489까지 한 번에 적용된다.
+8. API와 Dagster를 같은 버전으로 올린다.
 
 되돌릴 때는 앱을 멈추고 485로 내린 뒤 이전 이미지를 띄운다([provider-credentials.md](provider-credentials.md) §이전 이미지로 되돌리기). 갱신 정책은 꺼진 채로 만들어지므로 숲·산 수집은 시작되지 않는다.
 Dagster 1.13.35는 코드에서 사라진 일정의 저장된 상태를 지운다. 스케줄러가 그 일정을 마지막으로 살핀 때부터 12시간이 지나면 지우므로, 오래전에 멈춘 일정의 상태는 교체 직후 없어진다. 상태가 없어진 뒤에 되돌리면 산사태 예보 일정만 켜진 채 돌아오니 바로 멈춘다. 나머지 14개는 멈춘 채 돌아온다.

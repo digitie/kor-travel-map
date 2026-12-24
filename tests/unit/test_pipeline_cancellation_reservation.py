@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 
 import pytest
@@ -34,7 +35,9 @@ def test_reservation_query_is_pending_null_cas_with_first_status() -> None:
 def test_run_queries_project_termination_reservation() -> None:
     assert "termination_reserved_at" in queries._RUNS_SQL
     assert "termination_reserved_at" in queries._LOCK_RUN_SQL
-    assert "termination_reserved_at" in PipelineCancellationRun.__annotations__
+    assert "termination_reserved_at" in {
+        field.name for field in dataclasses.fields(PipelineCancellationRun)
+    }
 
 
 def test_reservation_writer_is_exported_from_public_infra() -> None:

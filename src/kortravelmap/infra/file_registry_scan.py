@@ -29,6 +29,7 @@ from kortravelmap.core.managed_file_states import (
 )
 from kortravelmap.infra import file_registry
 from kortravelmap.infra.backup import list_backup_artifacts
+from kortravelmap.infra.path_probe import is_dir, is_file, path_exists
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -104,7 +105,7 @@ def _stat_mois_source(db_path: str) -> tuple[str, int, list[str]] | None:
     """MOIS 소스 DB 본체 stat + sidecar 열거 — blocking, to_thread용."""
 
     path = Path(db_path)
-    if not path.is_file():
+    if not is_file(path):
         return None
     stat = path.stat()
     sidecars = [
@@ -113,7 +114,7 @@ def _stat_mois_source(db_path: str) -> tuple[str, int, list[str]] | None:
             path.with_name(path.name + suffix)
             for suffix in ("-wal", "-shm", ".synced", ".lock")
         )
-        if candidate.exists()
+        if path_exists(candidate)
     ]
     return path.name, stat.st_size, sidecars
 
@@ -131,7 +132,7 @@ def _enumerate_extra_root(
 ) -> tuple[list[_ExtraEntry], bool]:
     """extra root top-level 열거 — blocking, to_thread용."""
 
-    if not root.is_dir():
+    if not is_dir(root):
         return [], False
     entries: list[_ExtraEntry] = []
     truncated = False
@@ -139,13 +140,13 @@ def _enumerate_extra_root(
         if index >= max_entries:
             truncated = True
             break
-        try:
-            stat = item.stat()
-        except OSError:
+        if not path_exists(item):  # 끊어진 링크, 또는 목록을 읽은 뒤 사라진 파일.
             continue
-        is_dir = item.is_dir()
+        directory = is_dir(item)
         entries.append(
-            _ExtraEntry(item.name, is_dir, None if is_dir else stat.st_size, str(item))
+            _ExtraEntry(
+                item.name, directory, None if directory else item.stat().st_size, str(item)
+            )
         )
     return entries, truncated
 

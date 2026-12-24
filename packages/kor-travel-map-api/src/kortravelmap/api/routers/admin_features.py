@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
+from kortravelmap.core.iso_datetime import parse_iso_datetime
 from kortravelmap.dto import EventDetail, PlaceDetail
 from kortravelmap.infra import curation_repo, feature_identity, price_repo
 from kortravelmap.infra.admin_feature_repo import (
@@ -621,7 +622,7 @@ class AdminFeatureBaseMutation(BaseModel):
             if not isinstance(raw, str):
                 raise ValueError(f"detail.{key}는 ISO datetime 문자열이어야 합니다.")
             try:
-                datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                parse_iso_datetime(raw.replace("Z", "+00:00"))
             except ValueError as exc:
                 raise ValueError(
                     f"detail.{key}는 ISO datetime 문자열이어야 합니다."

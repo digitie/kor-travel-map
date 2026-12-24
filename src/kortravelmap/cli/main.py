@@ -63,6 +63,7 @@ from kortravelmap.cli.records import MoisLicenseJsonRecord, iter_mois_license_re
 from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.core import DATASET_WIDE_SYNC_SCOPE, kst_now
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError
+from kortravelmap.core.iso_datetime import parse_iso_datetime
 from kortravelmap.infra.consistency import (
     BACKUP_LAST_SUCCESS_WARN_SECONDS,
     DEDUP_PENDING_WARN_THRESHOLD,
@@ -987,7 +988,7 @@ async def _cmd_reconcile_abandon(args: argparse.Namespace) -> int:
     finished_at: datetime | None = None
     if args.finished_at is not None:
         try:
-            finished_at = datetime.fromisoformat(args.finished_at)
+            finished_at = parse_iso_datetime(args.finished_at)
         except ValueError:
             print("reconcile-abandon: --finished-at은 ISO 8601이어야 합니다.", file=sys.stderr)
             return _EXIT_INVALID

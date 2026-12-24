@@ -176,6 +176,7 @@ PinVi·concierge에는 손대지 않는다. Map 전체를 멈추고 모든 Map r
   `feature_operation_success_sensor`는 completion job run을 **내므로** 그 run도 기다린다. 따라잡음은 **사유 없는**
   SKIPPED tick이다 — `feature_update_request_failure_sensor`는 실패 사건 하나를 처리할 때마다 `SkipReason`을 돌려주어
   그 tick도 SKIPPED지만 사유가 있다(Dagster run-status sensor는 사건에 값을 돌려주면 그것을 내고 tick을 끝낸다).
+  Dagster 1.13.35가 빈 tick에 넣는 `Sensor function returned an empty result`는 사유 없음과 같게 본다.
   launcher 정지 실패·대기 초과(`--wait-timeout`, 기본 3600초)·따라잡지 못한 sensor는 run-status sensor를 켜 둔 채
   1로 끝난다.
 - 종료 코드: 0 성공·dry-run, 1 불완전(실패·대기 초과·`missing`), 2 입력·연결 오류(location 미로드 포함), 3 스냅샷

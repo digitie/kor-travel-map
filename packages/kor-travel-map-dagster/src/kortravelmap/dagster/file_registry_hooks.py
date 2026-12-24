@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from kortravelmap.core.managed_file_states import MANAGED_FILE_LOCATION_MOIS_SOURCE
 from kortravelmap.infra import file_registry
 from kortravelmap.infra.db import make_async_engine, require_pg_dsn
+from kortravelmap.infra.path_probe import is_file, path_exists
 from sqlalchemy.ext.asyncio import AsyncSession
 
 if TYPE_CHECKING:
@@ -61,7 +62,7 @@ def _mois_sidecars(db_path: str) -> list[str]:
     candidates = [
         base.with_name(base.name + suffix) for suffix in ("-wal", "-shm", ".synced", ".lock")
     ]
-    return [candidate.name for candidate in candidates if candidate.exists()]
+    return [candidate.name for candidate in candidates if path_exists(candidate)]
 
 
 def record_mois_source_download(
@@ -77,7 +78,7 @@ def record_mois_source_download(
         if db_path is None:
             return
         path = pathlib.Path(db_path)
-        byte_size = path.stat().st_size if path.is_file() else None
+        byte_size = path.stat().st_size if is_file(path) else None
         meta: dict[str, Any] = {
             "physical": {"path": db_path},
             "sidecars": _mois_sidecars(db_path),

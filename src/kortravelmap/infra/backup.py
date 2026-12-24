@@ -24,6 +24,9 @@ from typing import Any, Final
 
 from kortravelcommon import db_backup as _engine
 
+from kortravelmap.core.iso_datetime import parse_iso_datetime
+from kortravelmap.infra.path_probe import is_dir, is_file
+
 __all__ = [
     "MAP_DB_BACKUP_ROLES",
     "BackupArtifact",
@@ -86,14 +89,14 @@ def backup_artifact_path(root: Path, backup_id: str) -> Path:
 def _directory_size(path: Path) -> int:
     total = 0
     for item in path.rglob("*"):
-        if item.is_file():
+        if is_file(item):
             total += item.stat().st_size
     return total
 
 
 def _checksum_count(path: Path) -> int:
     checksums = path / "meta" / "SHA256SUMS"
-    if not checksums.is_file():
+    if not is_file(checksums):
         return 0
     return sum(1 for line in checksums.read_text(encoding="utf-8").splitlines() if line)
 
@@ -103,7 +106,7 @@ def _parse_created_at(value: object) -> datetime | None:
         return None
     normalized = value.replace("Z", "+00:00")
     try:
-        parsed = datetime.fromisoformat(normalized)
+        parsed = parse_iso_datetime(normalized)
     except ValueError:
         return None
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
@@ -111,7 +114,7 @@ def _parse_created_at(value: object) -> datetime | None:
 
 def _load_manifest(path: Path) -> tuple[str, dict[str, Any]]:
     manifest_path = path / "meta" / "manifest.json"
-    if not manifest_path.is_file():
+    if not is_file(manifest_path):
         return "missing", {}
     try:
         raw = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -125,7 +128,7 @@ def _load_manifest(path: Path) -> tuple[str, dict[str, Any]]:
 def backup_artifact(root: Path, backup_id: str) -> BackupArtifact:
     """Return one backup artifact summary."""
     path = backup_artifact_path(root, backup_id)
-    if not path.is_dir():
+    if not is_dir(path):
         raise BackupArtifactError(f"backup artifact가 없습니다: {backup_id}")
     manifest_status, manifest = _load_manifest(path)
     components = manifest.get("components")
@@ -148,13 +151,17 @@ def backup_artifact(root: Path, backup_id: str) -> BackupArtifact:
 
 
 def list_backup_artifacts(root: Path) -> tuple[BackupArtifact, ...]:
-    """List backup artifact directories below ``root`` sorted newest first."""
+    """List backup artifact directories below ``root`` sorted newest first.
+
+    root가 없으면 빈 목록이고, 확인하거나 읽을 수 없으면 ``OSError``다. 빈 목록으로 돌려주면 파일
+    registry가 등록된 백업을 모두 ``missing``으로 바꾼다.
+    """
     root_path = root.expanduser()
-    if not root_path.is_dir():
+    if not is_dir(root_path):
         return ()
     artifacts: list[BackupArtifact] = []
     for item in root_path.iterdir():
-        if not item.is_dir() or not _BACKUP_ID_RE.fullmatch(item.name):
+        if not _BACKUP_ID_RE.fullmatch(item.name) or not is_dir(item):
             continue
         try:
             artifacts.append(backup_artifact(root_path, item.name))
@@ -247,7 +254,7 @@ def list_db_backups(root: Path) -> tuple[_engine.BackupRecord, ...]:
 def _artifact_files(path: Path) -> tuple[DbBackupFile, ...]:
     files: list[DbBackupFile] = []
     for item in sorted(path.iterdir()):
-        if item.is_symlink() or not item.is_file():
+        if item.is_symlink() or not is_file(item):
             continue
         files.append(
             DbBackupFile(
@@ -275,7 +282,7 @@ def db_backup_detail(
     path = root / role / backup_id
     manifest: _engine.Manifest | None
     try:
-        if path.is_symlink() or not path.is_dir():
+        if path.is_symlink() or not is_dir(path):
             raise DbBackupNotFoundError(f"DB 백업이 없습니다: {role}/{backup_id}")
         try:
             manifest = _engine.load_manifest(root, role, backup_id)
