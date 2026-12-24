@@ -6,3 +6,4 @@
 - 시험용 `migrated_engine`은 새 연결을 transaction이 열린 채로 넘겼다. 그 안에서는 `pg_stat_activity`가 처음 읽은 값만 돌려주어, 이미 끝난 연결도 남은 것으로 보인다. 운영 연결처럼 transaction 없이 넘긴다.
 - 확인하지 못해도 취소 요청의 응답은 달라지지 않는다. 오류 기록이 남을 뿐이다.
 - `tests/integration/_stall_recorder.py`는 감싼 시험이 실패하면 그동안의 PostgreSQL 대기 상태, event loop와 쓰레기 수집이 멈춘 시간, 컴퓨터와 PostgreSQL 컨테이너의 CPU 대기를 예외에 붙인다.
+- `test_status_repo.py`와 `test_mois_loader.py`는 작업 표가 비어 있다고 보았다. commit하는 시험(`test_tvn40_candidate_commands.py` 등) 뒤에 같은 worker에서 돌면 실패했다. 자기 transaction 안에서 비우고 시작한다.

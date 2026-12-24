@@ -16,6 +16,8 @@ from kortravelmap.infra import status_repo
 from kortravelmap.infra.jobs_repo import enqueue_unpaired_import_job, start_unpaired_import_job
 from kortravelmap.infra.status_repo import gather_status_counts
 from kortravelmap.mois import load_mois_license_features_bulk
+from tests.integration._db_cleanup import truncate_committed_test_rows
+from tests.integration.test_cli_import_mois import _TRUNCATE_SQL
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -98,6 +100,13 @@ class _Record:
     hospital_room_count: int | None = None
     medical_institution_type_name: str | None = None
     medical_subject_names: str | None = None
+
+
+@pytest.fixture(autouse=True)
+async def _empty_tables(migrated_session: AsyncSession) -> None:
+    """앞 시험이 commit하고 남긴 행을 세지 않는다. 시험이 끝나면 되돌아간다."""
+
+    await truncate_committed_test_rows(migrated_session, _TRUNCATE_SQL)
 
 
 async def test_status_counts_empty(migrated_session: AsyncSession) -> None:

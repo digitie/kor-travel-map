@@ -33,6 +33,8 @@ from kortravelmap.providers.mois import (
     DATASET_KEY_HISTORY,
     PROVIDER_NAME,
 )
+from tests.integration._db_cleanup import truncate_committed_test_rows
+from tests.integration.test_cli_import_mois import _TRUNCATE_SQL
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -392,6 +394,8 @@ async def _job_statuss(session: AsyncSession) -> list[tuple[str, str, int]]:
 async def test_run_bulk_job_tracks_done_and_syncs(
     migrated_session: AsyncSession,
 ) -> None:
+    # 앞 시험이 commit하고 남긴 작업을 세지 않는다. 시험이 끝나면 되돌아간다.
+    await truncate_committed_test_rows(migrated_session, _TRUNCATE_SQL)
     result = await run_mois_license_bulk_job(
         migrated_session,
         [
@@ -421,6 +425,8 @@ async def test_run_bulk_job_skips_when_lock_held(
     migrated_engine: AsyncEngine,
     migrated_session: AsyncSession,
 ) -> None:
+    # 앞 시험이 commit하고 남긴 작업을 세지 않는다. 시험이 끝나면 되돌아간다.
+    await truncate_committed_test_rows(migrated_session, _TRUNCATE_SQL)
 
     from kortravelmap.infra.advisory_lock import advisory_lock
     from kortravelmap.mois import _bulk_advisory_key  # type: ignore[attr-defined]
