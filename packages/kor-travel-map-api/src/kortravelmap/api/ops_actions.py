@@ -54,13 +54,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
@@ -246,7 +245,10 @@ class ActionPrincipal:
             name for name, spec in ACTION_SPECS.items()
             if self.role_allows(spec) and (self.can_destructive or not spec.destructive)
         )
-        return ActionAccess(self.actor, self.scopes, names, tiers=MAP_ACTION_TIERS)
+        return ActionAccess(
+            self.actor, self.scopes, names, tiers=MAP_ACTION_TIERS,
+            all_actors=ADMIN in self.roles,
+        )
 
 
 #: 이 tier 이상의 동작(실행 강제 종료)은 관리자 역할 전용이다.
@@ -1055,44 +1057,6 @@ class OpsActionStatusRecord(BaseModel):
 OpsActionRecord = OpsActionStatusRecord
 
 
-async def _own_history(
-    store: ActionStore,
-    actor: str,
-    target_kind: str,
-    target_id: str,
-    allowed: frozenset[str],
-    limit: int,
-    before: tuple[str, int] | None,
-) -> tuple[list[ActionRecord], tuple[str, int] | None]:
-    """한 계정의 대상별 이력. 공용 ``list_for_target``에는 계정 조건이 없어 여기서 읽는다."""
-    columns = ", ".join(item.name for item in fields(ActionRecord))
-    params: dict[str, Any] = {
-        "actor": actor, "kind": target_kind, "target": target_id,
-        "allowed": sorted(allowed), "limit": limit + 1,
-    }
-    keyset = ""
-    if before is not None:
-        keyset = " AND (created_at, id) < (CAST(CAST(:at AS text) AS timestamptz), :id)"
-        params["at"], params["id"] = before
-    async with store.engine.connect() as conn:
-        rows = (await conn.execute(text(
-            f"SELECT {columns}, id FROM {store.table} WHERE actor = :actor "
-            "AND target_kind = :kind AND target_id = :target "
-            f"AND action = ANY(CAST(:allowed AS text[])){keyset} "
-            "ORDER BY created_at DESC, id DESC LIMIT :limit"
-        ), params)).mappings().all()
-    records = []
-    for row in rows[:limit]:
-        values = {name: value for name, value in row.items() if name != "id"}
-        for name in ("effect", "params"):
-            if isinstance(values[name], str):
-                values[name] = json.loads(values[name])
-        records.append(ActionRecord(**{**values, "action_id": str(values["action_id"])}))
-    if len(rows) <= limit:
-        return records, None
-    return records, (records[-1].created_at.isoformat(), rows[limit - 1]["id"])
-
-
 @dataclass
 class ActionHttpResult:
     status_code: int
@@ -1719,13 +1683,9 @@ class OpsActionService:
         allowed = frozenset(
             name for name in visible if target_kind in ACTION_SPECS[name].target_kinds
         )
-        owner = record_owner(principal)
-        if owner is not None:
-            return await _own_history(
-                self.store, owner, target_kind, target_id, allowed, page_size, before
-            )
         return await self.store.list_for_target(
-            target_kind, target_id, allowed_actions=allowed, limit=page_size, before=before
+            target_kind, target_id, allowed_actions=allowed, limit=page_size, before=before,
+            actor=record_owner(principal),
         )
 
     async def resolve(

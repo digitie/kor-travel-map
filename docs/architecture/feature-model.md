@@ -1,6 +1,6 @@
 # Feature 모델과 Map 저장 경계
 
-[Common Feature 모델](https://github.com/digitie/kor-travel-common/blob/921bb02bf8ca8affde867f4aa4f0e4ead1f6c512/docs/architecture/feature-model.md)이 종류별 모델과 공개 필드의 정본이다. [식별자 계약](https://github.com/digitie/kor-travel-common/blob/921bb02bf8ca8affde867f4aa4f0e4ead1f6c512/docs/architecture/feature-contract.md)은 기존 별칭·UUID·나열 순서와 참조 검증을 정의한다.
+[Common Feature 모델](https://github.com/digitie/kor-travel-common/blob/b2622fb854e8d83f53b0412ce0914349169054fe/docs/architecture/feature-model.md)이 종류별 모델과 공개 필드의 정본이다. [식별자 계약](https://github.com/digitie/kor-travel-common/blob/b2622fb854e8d83f53b0412ce0914349169054fe/docs/architecture/feature-contract.md)은 기존 별칭·UUID·나열 순서와 참조 검증을 정의한다.
 
 Map의 `dto`와 `core.ids`는 같은 타입과 함수를 다시 내보낸다. 원본 자료와 적재 작업, 저장·공개 정책은 Map에서 관리한다. 링크 호환을 위해 기존 저장 관련 절 번호를 유지한다.
 
