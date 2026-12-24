@@ -115,6 +115,18 @@ async def test_finds_public_stations_for_many_keys_in_one_query(
 
 async def test_reads_only_the_stations_of_the_keys(migrated_session: AsyncSession) -> None:
     """역이 많아도 키로 바로 찾는다. 역 전체를 읽던 때는 버퍼가 역 수에 비례했다."""
+    # 앞 시험의 작은 표에서 자동으로 모인 통계가 있으면 "통계가 없을 때"가 아니다. 먼저 지운다.
+    for table in ("feature_places", "features"):
+        await migrated_session.execute(
+            text("SELECT pg_catalog.pg_clear_relation_stats('feature', :table)"), {"table": table}
+        )
+        await migrated_session.execute(
+            text(
+                "SELECT pg_catalog.pg_clear_attribute_stats('feature', :table, attname, false) "
+                "FROM pg_catalog.pg_stats WHERE schemaname = 'feature' AND tablename = :table"
+            ),
+            {"table": table},
+        )
     await migrated_session.execute(
         text(
             """
