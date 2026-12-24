@@ -67,7 +67,7 @@ enabled로 둔다. 현재 자동 에이전트 PR에서는 blocker가 아니므�
 | mocked e2e | admin frontend Playwright 전체. 재현 방법은 `docs/dev-environment.md` §8.1.2 |
 | 그 밖 | lint, OpenAPI drift, frontend 타입 검사와 build, Docker 이미지, 공용 정책 |
 
-통합 시험은 PostgreSQL 18 + PostGIS 3.6 한 종류로 돌고(ADR-118), Python은 운영 이미지와 같은 3.12 하나다.
+통합 시험은 PostgreSQL 18 + PostGIS 3.6 한 종류로 돌고(ADR-118), Python은 운영 이미지와 같은 3.14 하나다.
 
 ## 5. Merge 정책
 

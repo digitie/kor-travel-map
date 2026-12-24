@@ -6651,8 +6651,8 @@ def test_runtime_docker_images_are_multistage_and_non_root() -> None:
     frontend = _dockerfile("frontend.Dockerfile")
 
     base = (
-        "python:3.12-slim-trixie@sha256:"
-        "d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14"
+        "python:3.14-slim-trixie@sha256:"
+        "6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0"
     )
     for image in (api, dagster):
         assert image.count(f"FROM {base} AS ") == 2

@@ -771,7 +771,7 @@ backfill은 row `ctid`도 바꾸지 않아야 한다. 같은 `collected_at`에�
 
 정본은 `.github/workflows/ci.yml`이다. PR에서는 다음 순서와 gate를 강제한다.
 
-1. unit job이 운영 이미지와 같은 Python 3.12로 메인 unit/lint와 Dagster 테스트를 실행한다. 부분 측정치에는
+1. unit job이 운영 이미지와 같은 Python 3.14로 메인 unit/lint와 Dagster 테스트를 실행한다. 부분 측정치에는
    `fail_under=0`을 적용하고 원시 coverage를 artifact로 보존한다.
 2. API 테스트는 `api` job 둘이 나눠 돈다. API 70%(`unit-gate`가 합산), Dagster 80% coverage를
    메인 파일과 분리해 독립 판정한다. 세 suite 모두 pytest-xdist `-n auto --dist loadfile`로 파일 단위 병렬 실행한다 —

@@ -1,4 +1,4 @@
-FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS builder
+FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -41,13 +41,13 @@ RUN --mount=type=secret,id=github_token \
         -c docker/constraints-dagster.txt \
         ".[providers]" ./packages/kor-travel-map-dagster
 
-FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS runtime
+FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS runtime
 
 ARG KOR_TRAVEL_MAP_GIT_COMMIT=development
 ARG KOR_TRAVEL_MAP_GIT_TREE=development
 ARG KOR_TRAVEL_MAP_DOCKERFILE_SHA256=development
-ARG KOR_TRAVEL_MAP_BASE_IMAGE_REFERENCE=python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
-ARG KOR_TRAVEL_MAP_BASE_IMAGE_ID=sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+ARG KOR_TRAVEL_MAP_BASE_IMAGE_REFERENCE=python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
+ARG KOR_TRAVEL_MAP_BASE_IMAGE_ID=sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
 LABEL org.opencontainers.image.revision="$KOR_TRAVEL_MAP_GIT_COMMIT" \
     io.kor-travel-map.application-baseline.candidate-git-tree="$KOR_TRAVEL_MAP_GIT_TREE" \

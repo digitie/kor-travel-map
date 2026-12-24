@@ -25,7 +25,7 @@
 #     **이 스크립트가 green이어도 mocked e2e는 검증되지 않았다.**
 #
 # **여기서 재현 불가한 것**(로컬 하네스의 한계 — 반드시 인지하고 있어야 한다):
-#   - Python 버전: CI와 운영 이미지는 3.12다. `KTM_BATTERY_IMAGE`도 3.12여야 하며, 다르면
+#   - Python 버전: CI와 운영 이미지는 3.14다. `KTM_BATTERY_IMAGE`도 3.14여야 하며, 다르면
 #     시작하자마자 멈춘다.
 #   - **작업본 바이트 ≠ 커밋 바이트**: 이 스크립트는 워크트리를 tar로 복사한다. CI는
 #     git checkout이다. `.gitattributes`가 `* text=auto eol=lf`라 git은 LF로 저장하는데
@@ -234,8 +234,8 @@ vitest_on_native_fs() {
   "
 }
 
-if ! py 'python -c "import sys; sys.exit(sys.version_info[:2] != (3, 12))"'; then
-  echo "FATAL: $IMAGE를 실행하지 못했거나 Python 3.12가 아니다. CI와 같은 3.12 이미지를 KTM_BATTERY_IMAGE로 준다."
+if ! py 'python -c "import sys; sys.exit(sys.version_info[:2] != (3, 14))"'; then
+  echo "FATAL: $IMAGE를 실행하지 못했거나 Python 3.14가 아니다. CI와 같은 3.14 이미지를 KTM_BATTERY_IMAGE로 준다."
   exit 98
 fi
 
