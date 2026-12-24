@@ -46,6 +46,7 @@ from kortravelcommon.web.metrics_auth import MIN_METRICS_TOKEN_LENGTH, matches_m
 
 from kortravelmap.api.admin_roles import (
     ADMIN,
+    ADMIN_ROLES_HEADER,
     ALL_ROLES,
     require_route_role,
     required_route_role,
@@ -358,6 +359,20 @@ def _admin_proxy_secret_matches(
     return bool(actual) and constant_time_equal(actual, expected.get_secret_value())
 
 
+def _reject_failed_admin_proxy(request: Request) -> None:
+    """관리자 proxy 헤더를 보냈는데 인증하지 못한 요청은 다른 인증으로 넘기지 않고 거절한다.
+
+    다른 서버는 이 헤더 없이 자기 키만 보낸다.
+    """
+
+    headers = (ADMIN_PROXY_SECRET_HEADER, ADMIN_ACTOR_HEADER, ADMIN_ROLES_HEADER)
+    if any(name in request.headers for name in headers):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="admin frontend proxy 인증 헤더가 유효하지 않습니다.",
+        )
+
+
 def resolve_admin_proxy_context(
     request: Request,
     settings: ApiSettings,
@@ -591,6 +606,7 @@ def require_ops_operator(
             return OpsOperatorContext(
                 actor=frontend.actor, scopes=OPS_ADMIN_SCOPES, roles=frontend.roles
             )
+        _reject_failed_admin_proxy(request)
 
     caller = _match_ops_key(request, ("ops:read", "ops:cancel", "ops:logs"), scope)
     bound = {
@@ -1071,11 +1087,10 @@ async def require_public_api_key(request: Request) -> None:
     settings = _settings(request)
     if not settings.public_api_key_required:
         return
-    if (
-        settings.admin_proxy_secret is not None
-        and resolve_admin_proxy_context(request, settings) is not None
-    ):
-        return
+    if settings.admin_proxy_secret is not None:
+        if resolve_admin_proxy_context(request, settings) is not None:
+            return
+        _reject_failed_admin_proxy(request)
     if service_token_matches(request):
         return
     keys = _public_api_keys(request)

@@ -20,7 +20,6 @@ from pydantic import SecretStr
 
 from kortravelmap.api.admin_roles import (
     ADMIN_ROLES_HEADER,
-    ADMIN_SESSION_ROLES_ENV,
     ALL_ROLES,
     required_route_role,
     resolve_request_roles,
@@ -119,9 +118,8 @@ def _request(settings: ApiSettings, headers: dict[str, str]) -> Any:
 
 
 @pytest.mark.unit
-def test_header_and_env_names_follow_common_contract() -> None:
+def test_header_name_follows_common_contract() -> None:
     assert ADMIN_ROLES_HEADER == "X-Kor-Travel-Map-Roles"
-    assert ADMIN_SESSION_ROLES_ENV == "KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES"
 
 
 @pytest.mark.unit
@@ -131,7 +129,7 @@ def test_header_and_env_names_follow_common_contract() -> None:
         ("GET", "/v1/admin/features", "viewer"),
         ("HEAD", "/v1/admin/features", "viewer"),
         ("POST", "/v1/admin/features", "operator"),
-        ("DELETE", "/v1/admin/files/{file_id}", "operator"),
+        ("DELETE", "/v1/admin/features/{feature_id}", "admin"),
         ("POST", "/v1/admin/public-api-keys", "admin"),
         ("post", "/v1/admin/public-api-keys/{public_api_key_id}/revoke", "admin"),
         ("PATCH", "/v1/admin/public-api-keys/{public_api_key_id}", "admin"),

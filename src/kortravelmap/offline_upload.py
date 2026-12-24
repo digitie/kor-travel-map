@@ -154,7 +154,7 @@ async def _touch_file_registry(
             location=MANAGED_FILE_LOCATION_OFFLINE_UPLOADS,
             path=storage_key,
             event_kind=event_kind,
-            actor="api:admin",
+            actor="job:offline-upload",
             import_job_id=import_job_id,
             dagster_run_id=dagster_run_id,
         )
