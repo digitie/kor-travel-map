@@ -1533,7 +1533,7 @@ async def test_unlock_exception_hard_invalidates_actual_backend_and_releases_loc
                 )
         assert connection.closed is True
         assert backend.driver.is_closed() is True
-        # 0.1초 제한을 넘기는 일이 드물게 있었다. 그때의 상태는 record_stalls가 예외에 남긴다.
+        # CPU가 심하게 밀리면 제한 시간을 넘길 수 있다. 그때의 상태는 record_stalls가 예외에 남긴다.
         assert backend.termination_confirmed is True
     assert migrated_engine.pool.checkedout() == 0
 
