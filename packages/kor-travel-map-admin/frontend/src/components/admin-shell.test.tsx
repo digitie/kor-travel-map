@@ -205,6 +205,7 @@ it("rail 접힘은 기존 키와 '1'/'0' 형식을 유지한다", () => {
   const rail = document.querySelector<HTMLElement>('[data-slot="admin-shell-rail"]')!;
   const brand = () => within(rail).getByRole("link", { name: "kor-travel-map" });
   expect(brand().dataset.slot).toBe("admin-brand-link");
+  expect(rail.closest('[data-kt-surface="rail"]')?.getAttribute("data-kt-service")).toBe("map");
   expect(brand().getAttribute("href")).toBe("/");
   expect(brand().textContent).toBe("kor-travel-map");
   fireEvent.click(screen.getByRole("button", { name: "좌측 메뉴 접기" }));
@@ -264,6 +265,7 @@ it("모바일 메뉴 버튼은 좌측 drawer를 열고 링크를 누르면 닫�
   fireEvent.click(menuButton);
   const dialog = screen.getByRole("dialog", { name: "주요 메뉴" });
   expect(dialog.getAttribute("data-slot")).toBe("admin-shell-drawer");
+  expect(dialog.closest('[data-kt-surface="rail"]')?.getAttribute("data-kt-service")).toBe("map");
   const brand = within(dialog).getByRole("link", { name: "kor-travel-map" });
   expect(brand.textContent).toBe("kor-travel-map");
   expect(brand.getAttribute("href")).toBe("/");

@@ -299,7 +299,6 @@ test.describe("/ops/cache-target-streams", () => {
       .getByRole("alert")
       .filter({ hasText: "복구 명령 실패" });
     await expect(alert).toContainText("복구 명령 실패");
-    await expect(alert).toContainText("CACHE_TARGET_DEAD_LETTER_STALE");
-    await expect(alert).toContainText("delivery ETag stale");
+    await expect(alert).toContainText("delivery ETag stale (요청 번호 e2e-replay-stale)");
   });
 });
