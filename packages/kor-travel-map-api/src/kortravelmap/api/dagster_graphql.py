@@ -564,12 +564,15 @@ def merge_recent_active_runs(
     return runs, dict(Counter(run.status for run in runs)), errors
 
 
+#: 실행한 계정의 이름(job·스케줄 직접 실행). 내보내지 않는다 — 누가 했는지는 동작 이력에서 본다.
+_HIDDEN_RUN_TAGS = frozenset({"", "kortravel/actor", "kor_travel_map.operator"})
+
+
 def _parse_run_summary(entry: JsonDict) -> DagsterRunSummary:
     tags = {
         _string(as_dict(tag).get("key")): _string(as_dict(tag).get("value"))
         for tag in _list(entry.get("tags"))
-        # 실행한 계정의 이름은 내보내지 않는다. 누가 했는지는 동작 이력에서 본다.
-        if _string(as_dict(tag).get("key")) not in ("", "kortravel/actor")
+        if _string(as_dict(tag).get("key")) not in _HIDDEN_RUN_TAGS
     }
     return DagsterRunSummary(
         run_id=_string(entry.get("runId"), "unknown_run"),

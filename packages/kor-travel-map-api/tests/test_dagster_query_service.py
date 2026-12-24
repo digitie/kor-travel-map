@@ -89,6 +89,7 @@ async def test_summary_service_parses_repository_and_run_payload(
                             "tags": [
                                 {"key": "kortravel/action_id", "value": "action-1"},
                                 {"key": "kortravel/actor", "value": "first"},
+                                {"key": "kor_travel_map.operator", "value": "first"},
                             ],
                         }
                     ],
