@@ -325,6 +325,8 @@ async def request_cancel(
         "work_item": {"kind": kind, "item_id": execution_id},
         "cancellation": _cancellation_effect(record),
     }
+    if record.members and all(m.result == "already_terminal" for m in record.members):
+        return _blocked("NOT_RUNNING", effect)  # 취소보다 먼저 끝나 취소한 것이 없다
     if record.status in ("completed", "in_progress"):
         return _accepted(spec, effect)
     return _blocked("CANCEL_RETRYABLE" if record.status == "retryable" else "CANCEL_FAILED", effect)
