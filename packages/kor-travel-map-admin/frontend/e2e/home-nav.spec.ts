@@ -748,6 +748,17 @@ test.describe("home page (/) — nav + metric/status depth", () => {
       page.getByTestId("home-stat-features").getByText("—", { exact: true }),
     ).toBeVisible();
 
+    // 네 칸의 안쪽 여백이 같고, 안내의 단추는 아이콘 칸이 아니라 글과 같은 줄에서 시작한다.
+    for (const id of ["features", "pipeline", "dedup", "issues"])
+      await expect(page.getByTestId(`home-stat-${id}`)).toHaveCSS("padding-left", "16px");
+    const notice = page.getByRole("alert").filter({ hasText: "운영 summary 확인 필요" });
+    const [title, retry] = await Promise.all([
+      notice.locator('[data-slot="alert-title"]').boundingBox(),
+      notice.getByRole("button", { name: "다시 시도" }).boundingBox(),
+    ]);
+    expect(retry!.x).toBeCloseTo(title!.x, 0);
+    expect(retry!.y).toBeGreaterThan(title!.y);
+
     // Backend StatusBadge "error" (health.isError) — Backend Card로 scope.
     const backendCard = page.getByTestId("service-backend");
     await expect(backendCard.getByText("오류", { exact: true })).toBeVisible();
@@ -767,7 +778,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
       }),
     });
     await expect(
-      importCard.getByText(/실패 \(HTTP 500\)/),
+      importCard.getByText(/\(HTTP 500\)/),
     ).toBeVisible();
     await expect(importCard.getByText("파이프라인 실행이 없습니다.")).toBeVisible();
 

@@ -7,11 +7,12 @@ export {
   AlertAction,
 } from "@kor-travel/ui/alert";
 
+/** 글 아래에 두는 단추. 아이콘이 있으면 아이콘 칸이 아니라 글 칸에 놓는다. */
 export function AlertActions({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       data-slot="alert-actions"
-      className={cn("mt-3 flex flex-wrap items-center gap-2", className)}
+      className={cn("mt-3 flex flex-wrap items-center gap-2 group-has-[>svg]/alert:col-start-2", className)}
       {...props}
     />
   );

@@ -1,3 +1,5 @@
+import { responseErrorMessage } from "./error-message";
+
 const KOR_TRAVEL_GEO_PROXY_BASE = "/api/geo";
 
 export interface KorTravelGeoPoint {
@@ -75,9 +77,7 @@ async function postKorTravelGeo<T>(
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    throw new Error(
-      `kor-travel-geo ${path} 실패 (HTTP ${response.status})${detail ? ` ${detail}` : ""}`,
-    );
+    throw new Error(responseErrorMessage(response, detail));
   }
   return (await response.json()) as T;
 }

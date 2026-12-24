@@ -1095,7 +1095,7 @@ test.describe("admin/dedup-reviews actions", () => {
       page.getByRole("alert").filter({ hasText: "dedup review 처리 실패" }),
     ).toBeVisible();
     // AlertDescription = reviews.error.message; 전체 로컬라이즈 메시지 결합을 피해 부분 매칭.
-    await expect(page.getByText(/실패 \(HTTP 500\)/)).toBeVisible();
+    await expect(page.getByText(/오류가 발생했습니다\. \(HTTP 500\)/)).toBeVisible();
     // 헤딩 + AdminShell 새로고침 버튼은 그대로 남는다.
     await expect(
       page.getByRole("heading", { level: 1, name: "중복 검토" }),

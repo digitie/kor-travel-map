@@ -21,6 +21,7 @@ import { BackDismissRoot } from "@kor-travel/ui/back-dismiss";
 import { AdminShellFrame } from "@/components/admin-shell";
 import { ConfirmDialogProvider } from "@/components/confirm-dialog";
 import { Toaster } from "@/components/ui/sonner";
+import { ADMIN_BRAND } from "@/lib/admin-brand";
 import { cn } from "@/lib/utils";
 import { AppQueryClientProvider } from "@/providers/query-client-provider";
 
@@ -33,7 +34,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "kor-travel-map admin",
+  title: ADMIN_BRAND,
   description:
     "Debug + admin + ops UI for kor-travel-map. Intranet-only (ADR-005/035).",
 };

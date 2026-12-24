@@ -461,7 +461,7 @@ test.describe("admin/ops consistency drilldown (route-mocked depth)", () => {
     await expect(alert).toBeVisible();
     await expect(alert.getByText("consistency 조회 실패")).toBeVisible();
     // AlertDescription = 실패 쿼리 error.message.
-    // ApiClientError: `GET /v1/ops/consistency/issues?status=open 실패 (HTTP 500) ...`.
+    // ApiClientError: `설명 (HTTP 500)`.
     // 전체 한국어+detail 문자열을 하드코딩하지 않고 'HTTP 500' 부분만 단언.
     await expect(alert.getByText(/HTTP 500/)).toBeVisible();
 

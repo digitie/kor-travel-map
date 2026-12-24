@@ -40,7 +40,7 @@ import {
   cancelPendingAdminLogout,
   publishAdminLogout,
 } from "@/lib/admin-auth-events";
-import { ADMIN_RAIL_SERVICE } from "@/lib/admin-brand";
+import { ADMIN_BRAND, ADMIN_RAIL_SERVICE } from "@/lib/admin-brand";
 import {
   mapAdminMenu,
   activeAdminNavItem,
@@ -177,8 +177,8 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
       area={activeItem?.section}
       brand={({ collapsed }) => (
         <AdminBrandLink
-          ariaLabel="kor-travel-map"
-          brand="kor-travel-map"
+          ariaLabel={ADMIN_BRAND}
+          brand={ADMIN_BRAND}
           className="rounded-kt-control text-kt-text-primary"
           collapsed={collapsed}
           compact="ktm"

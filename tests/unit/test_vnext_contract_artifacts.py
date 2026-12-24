@@ -116,6 +116,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-20 Map #1691 — 코스 출처, 지도 여행 필터와 관리자 API 점검, Pinvi 재검증 대기.
     # Map #1707 — 교통 중계 종료, 사용자 식별자 설명 정정과 소비자 전환 대기.
     # 2026-12-23 Map #1723 — 파일 검증 결과의 주소 이유별 건수, full-admin만 재고정(pending 유지).
+    # 2026-12-25 Map #1734 — 수집 상태 필드 셋, full-admin만 재고정(pending 유지).
     "openapi-diff-v1.json": (
         "b95aeb67dc31743c8a2942722e735bf95c4e9f63683ce190f45ff0d050e12be7"
     ),
@@ -162,6 +163,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-20 Map #1691 — 코스 출처, 지도 여행 필터와 관리자 API 점검, Pinvi 재검증 대기.
     # Map #1707 — 교통 중계 종료, 사용자 식별자 설명 정정과 소비자 전환 대기.
     # 2026-12-23 Map #1723 — 파일 검증 결과의 주소 이유별 건수로 full-admin 지문 갱신(pending 유지).
+    # 2026-12-25 Map #1734 — 수집 상태 필드 셋으로 full-admin 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
         "9992fc2761a0a2dda67d2a5810cd9b26ca220e3b340d30a04d55b9bc8eef8b0f"
     ),

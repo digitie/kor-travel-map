@@ -31,8 +31,8 @@ describe("LoginForm", () => {
     expect(main.matches("[data-kt-surface]:not(.map-common-surface)")).toBe(true);
     expect(main.contains(screen.getByTestId("map-common-login"))).toBe(true);
     expect(screen.getByRole("heading", { name: "관리자 로그인" })).toBeTruthy();
-    expect(screen.getByText("kor-travel-map admin")).toBeTruthy();
-    expect(screen.getByText("kor-travel-map admin · 내부 전용 콘솔")).toBeTruthy();
+    expect(screen.getByText("kor-travel-map")).toBeTruthy();
+    expect(screen.getByText("kor-travel-map · 내부 전용 콘솔")).toBeTruthy();
     expect(screen.getByDisplayValue("admin")).toBeTruthy();
     // 메뉴와 같은 색: 메뉴 자리와 단추 두 곳.
     const tinted = [...main.querySelectorAll('[data-kt-surface="rail"]')];

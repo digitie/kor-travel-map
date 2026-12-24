@@ -11,6 +11,8 @@ import type { AppMenuGroup } from "@kor-travel/ui/app-menu";
 import { activeOpsMenuId, opsMenuGroups } from "@kor-travel/ui/ops";
 import type { ReactNode } from "react";
 
+import { ADMIN_BRAND } from "./admin-brand";
+
 export const MAP_OPS_ROUTES = {
   overview: "/ops",
   dagster: "/ops/dagster",
@@ -187,7 +189,7 @@ export function adminAreaFor(pathname: string): string | undefined {
   return activeAdminNavItem(pathname)?.section;
 }
 
-const DOCUMENT_TITLE_SUFFIX = "kor-travel-map";
+const DOCUMENT_TITLE_SUFFIX = ADMIN_BRAND;
 
 /**
  * 공통 `formatAdminTitle`(`@kor-travel/ui/admin-shell`)과 같은 규칙의 "영역 - 페이지".

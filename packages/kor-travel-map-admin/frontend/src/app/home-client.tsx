@@ -60,8 +60,10 @@ const HOME_STAT_TEST_ID = {
 /**
  * KPI 컬럼 수: 모바일 1 · 태블릿 2 · 데스크톱 4(StatStrip 기본 auto-fit을 이 페이지에서만 고정).
  * e2e/home-nav.spec.ts의 밀도 계약(390/768/1280 → 1/2/4)이 이 클래스에 걸려 있다.
+ * 모든 칸에 같은 여백과 왼쪽 선을 주고, 줄 맨 앞의 선은 1px 당겨 Card 밖으로 잘라 낸다.
  */
-const HOME_STAT_COLUMNS = "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4";
+const HOME_STAT_COLUMNS =
+  "-ml-px grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 *:border-l *:border-border *:pl-4!";
 
 function StatusLine({
   tone,
@@ -92,7 +94,7 @@ function StatusLine({
 function MetricItemSkeleton() {
   return (
     <div
-      className="flex min-w-0 flex-col gap-2 px-4 first:pl-0 [&:not(:first-child)]:border-l [&:not(:first-child)]:border-border"
+      className="flex min-w-0 flex-col gap-2 px-4"
       data-testid="metric-skeleton"
     >
       <Skeleton className="h-3.5 w-20" />

@@ -104,7 +104,7 @@ Tailwind `text-sm`/`text-xs`를 무작정 쓰지 말고, 새 admin surface는 �
 
 ## 7. 대시보드/KPI 규칙
 
-운영 홈이나 summary 화면은 다음 순서를 기본값으로 삼는다.
+홈이나 summary 화면은 다음 순서를 기본값으로 삼는다.
 
 1. page header card: 현재 화면의 제목, 짧은 설명, 주요 action.
 2. KPI grid: 2~4개 핵심 metric. 각 카드에는 숫자+단위와 서로 다른 보조 요소를 둔다.
