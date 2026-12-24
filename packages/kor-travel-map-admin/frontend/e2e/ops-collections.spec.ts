@@ -24,7 +24,7 @@ function collection(overrides: Record<string, unknown> = {}): Record<string, unk
     recommended: { ...view(NOW_CRON, "0시부터 4시간마다, 10분"), reason: "겹치지 않습니다.", decided_by_owner: false },
     matches_recommended: true, enabled: true, seasonal: false, cadence: null,
     next_run_at: at("12:10"), next_run_may_skip: false, crowded_runs: 2, recent_together: 2, targets: null,
-    crowd: { at: [at("12:10")], together: 3, others: ["꺼 둔 수집"] }, often: { text: "거의 매일", runs: 40, needed: 10 },
+    crowd: { at: ["12:10"], together: 3, others: ["꺼 둔 수집"] }, often: { text: "거의 매일", runs: 40, needed: 10 },
     last_run: { run_id: "run-1", started_at: at("08:10"), seconds: 90, status: "SUCCESS" }, last_load: null,
     edit: { editable: ["interval", "time"], locked_reason: null, min_interval_seconds: 3600, max_interval_seconds: 86400 },
     allowed_actions: [{ action: "schedule.set_cron", tier: 1, disabled_reason: null, confirm: "reason", required_role: "admin" }],
