@@ -1,7 +1,6 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (dashboard) · design-system: design.md · designed-as-app
 import { MAP_OPS_ROUTES } from "@/lib/admin-nav";
-import { ADMIN_HOME_MENU_LABEL } from "@kor-travel/ui/admin-menu";
 import { opsNavLabel } from "@kor-travel/ui/ops";
 
 import { type ColumnDef } from "@kor-travel/ui/virtual-table";
@@ -452,7 +451,7 @@ function HomePageClientView({
         </>
       }
       description="운영 상태를 한 화면에서 확인합니다."
-      title={ADMIN_HOME_MENU_LABEL}
+      title="홈"
     >
       <div className="space-y-6">
         {failures.length > 0 ? (
