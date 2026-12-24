@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
-import { Card } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   DataTable,
   type DataTableColumnMeta,
@@ -92,7 +92,7 @@ function StatusLine({
 function MetricItemSkeleton() {
   return (
     <div
-      className="flex min-w-0 flex-col gap-2 px-4 first:pl-0 [&:not(:first-child)]:border-l [&:not(:first-child)]:border-border"
+      className="flex min-w-0 flex-col gap-2 px-4"
       data-testid="metric-skeleton"
     >
       <Skeleton className="h-3.5 w-20" />
@@ -371,7 +371,7 @@ function HomeOperationalStats({
   return metricsLoading ? (
     <div
       aria-label="운영 요약"
-      className={cn("grid gap-y-6", HOME_STAT_COLUMNS)}
+      className={cn("-ml-4 grid gap-y-6", HOME_STAT_COLUMNS)}
       role="group"
     >
       <MetricItemSkeleton />
@@ -451,7 +451,7 @@ function HomePageClientView({
         </>
       }
       description="운영 상태를 한 화면에서 확인합니다."
-      title="운영 홈"
+      title="홈"
     >
       <div className="space-y-6">
         {failures.length > 0 ? (
@@ -487,7 +487,7 @@ function HomePageClientView({
         ) : null}
 
         <Card aria-busy={metricsLoading || undefined} size="sm">
-          {
+          <CardContent>
             <HomeOperationalStats
               {...{
                 metricsLoading,
@@ -501,7 +501,7 @@ function HomePageClientView({
                 openIssueCount,
               }}
             />
-          }
+          </CardContent>
         </Card>
 
         <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_var(--rail)]">

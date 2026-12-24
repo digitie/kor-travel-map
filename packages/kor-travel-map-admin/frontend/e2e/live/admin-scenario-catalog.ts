@@ -81,7 +81,7 @@ export const ADMIN_SURFACES: readonly AdminSurface[] = [
   {
     id: "home",
     route: "/",
-    readyHeading: "운영 홈",
+    readyHeading: "홈",
     readApis: [
       "/v1/ops/metrics",
       "/v1/ops/pipeline/overview",

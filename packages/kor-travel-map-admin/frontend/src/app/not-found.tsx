@@ -17,7 +17,7 @@ export default function NotFound() {
       <p className="text-sm text-text-secondary">
         주소가 바뀌었거나 없는 화면입니다. 메뉴에서 다시 찾거나{" "}
         <Link className="underline" href="/">
-          운영 홈
+          홈
         </Link>
         으로 이동하세요.
       </p>

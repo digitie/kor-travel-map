@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: digitie/kor-travel-common
-          ref: efa7d358a5e47fcb07ef0084a467116482d49d75
+          ref: 84829748eb41b48bca812483b7ec5d844f4f567c
           path: common
           persist-credentials: false
       - name: Check Common adoption

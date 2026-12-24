@@ -472,7 +472,7 @@ test.describe("admin/offline-uploads edge depth", () => {
     await expect.poll(() => createCount).toBe(1);
 
     // createUpload.isError → destructive Alert (role=alert) '업로드 실패' + 'HTTP 413'.
-    // ApiClientError 메시지: 'POST ... 실패 (HTTP 413) offline upload ...' (client.ts).
+    // ApiClientError 메시지: '요청이 너무 큽니다. (HTTP 413)' (client.ts).
     await expect(page.getByText("업로드 실패")).toBeVisible();
     await expect(page.getByText(/HTTP 413/)).toBeVisible();
 

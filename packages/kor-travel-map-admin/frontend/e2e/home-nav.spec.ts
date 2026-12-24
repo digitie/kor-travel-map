@@ -413,7 +413,7 @@ async function mockHomeHappyPath(page: Page) {
 
 // 전체 권한에서 기대하는 메뉴를 실제 구현과 독립적으로 검증한다.
 const NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> = [
-  { label: "운영 홈", href: "/" },
+  { label: "홈", href: "/" },
   // [Feature 관리]
   { label: "Feature 지도", href: "/features" },
   { label: "Feature 목록", href: "/admin/features" },
@@ -483,7 +483,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
       await page.goto("/");
 
       await expect(
-        page.getByRole("heading", { level: 1, name: "개요 - 운영 홈" }),
+        page.getByRole("heading", { level: 1, name: "개요 - 홈" }),
       ).toBeVisible();
       // 공통 AdminShell(@kor-travel/ui 0.2.3): lg(1024px) 이상은 좌측 rail, 그 미만은
       // 상단 바 메뉴 버튼으로 여는 좌측 drawer다. 어느 쪽이든 메뉴는 세로 목록이다.
@@ -602,7 +602,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await page.goto("/");
 
     await expect(
-      page.getByRole("heading", { level: 1, name: "운영 홈" }),
+      page.getByRole("heading", { level: 1, name: "개요 - 홈" }),
     ).toBeVisible();
 
     // ── 요약 KPI (StatStrip — 라벨은 dt 안의 딥링크, 값 단언은 stat testid로 scope) ──
@@ -736,7 +736,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
 
     // shell 생존: heading level1 + nav가 4/6 query 실패에도 렌더.
     await expect(
-      page.getByRole("heading", { level: 1, name: "운영 홈" }),
+      page.getByRole("heading", { level: 1, name: "개요 - 홈" }),
     ).toBeVisible();
     await expect(page.getByRole("navigation")).toBeVisible();
 
@@ -747,6 +747,20 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await expect(
       page.getByTestId("home-stat-features").getByText("—", { exact: true }),
     ).toBeVisible();
+
+    // 숫자의 첫 칸은 아래 카드의 제목과 같은 자리에서, 안내의 단추는 글과 같은 자리에서 시작한다.
+    const [stat, heading] = await Promise.all([
+      page.getByTestId("home-stat-features").getByText("Feature", { exact: true }).boundingBox(),
+      page.getByRole("heading", { name: "최근 파이프라인 실행" }).boundingBox(),
+    ]);
+    expect(stat!.x).toBeCloseTo(heading!.x, 0);
+    const notice = page.getByRole("alert").filter({ hasText: "운영 summary 확인 필요" });
+    const [title, retry] = await Promise.all([
+      notice.locator('[data-slot="alert-title"]').boundingBox(),
+      notice.getByRole("button", { name: "다시 시도" }).boundingBox(),
+    ]);
+    expect(retry!.x).toBeCloseTo(title!.x, 0);
+    expect(retry!.y).toBeGreaterThan(title!.y);
 
     // Backend StatusBadge "error" (health.isError) — Backend Card로 scope.
     const backendCard = page.getByTestId("service-backend");
@@ -767,7 +781,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
       }),
     });
     await expect(
-      importCard.getByText(/실패 \(HTTP 500\)/),
+      importCard.getByText(/\(HTTP 500\)/),
     ).toBeVisible();
     await expect(importCard.getByText("파이프라인 실행이 없습니다.")).toBeVisible();
 

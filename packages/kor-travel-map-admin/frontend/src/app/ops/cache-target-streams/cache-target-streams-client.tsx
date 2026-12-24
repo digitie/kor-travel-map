@@ -15,7 +15,6 @@ import {
   useReplayCacheTargetDeadLetterMutation,
   useRequestCacheTargetReconciliationMutation,
 } from "@/api/cacheTargetStreams";
-import { ApiClientError } from "@/api/client";
 import { AdminOnly } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
@@ -64,10 +63,6 @@ function selectedOrFirst<T extends { externalSystem: string }>(
 function errorMessage(error: unknown): string | null {
   if (error === null || error === undefined) {
     return null;
-  }
-  if (error instanceof ApiClientError && error.problem) {
-    const code = error.problem.code ? `${error.problem.code}: ` : "";
-    return `${code}${error.problem.detail}`;
   }
   return error instanceof Error ? error.message : String(error);
 }

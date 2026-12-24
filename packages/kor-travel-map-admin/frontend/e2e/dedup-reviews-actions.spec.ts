@@ -454,6 +454,12 @@ test.describe("admin/dedup-reviews actions", () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("후보 A")).toBeVisible();
     await expect(dialog.getByText("후보 B")).toBeVisible();
+    // 닫기는 제목과 같은 줄의 오른쪽에 있다. 아래로 내려가면 빈 줄이 하나 더 생긴다.
+    const title = await dialog.getByRole("heading", { name: "중복 상세 비교" }).boundingBox();
+    const close = await dialog.getByRole("button", { name: "닫기", exact: true }).boundingBox();
+    const frame = await dialog.boundingBox();
+    expect(close!.y).toBeLessThan(title!.y + title!.height);
+    expect(close!.x).toBeGreaterThan(frame!.x + frame!.width / 2);
     await expect(dialog).toContainText("DEDUP_A_detail detail");
     await expect(dialog).toContainText("DEDUP_B_detail detail");
     await expect(page.getByTestId("dedup-detail-map")).toBeVisible();
@@ -1095,7 +1101,7 @@ test.describe("admin/dedup-reviews actions", () => {
       page.getByRole("alert").filter({ hasText: "dedup review 처리 실패" }),
     ).toBeVisible();
     // AlertDescription = reviews.error.message; 전체 로컬라이즈 메시지 결합을 피해 부분 매칭.
-    await expect(page.getByText(/실패 \(HTTP 500\)/)).toBeVisible();
+    await expect(page.getByText(/오류가 발생했습니다\. \(HTTP 500\)/)).toBeVisible();
     // 헤딩 + AdminShell 새로고침 버튼은 그대로 남는다.
     await expect(
       page.getByRole("heading", { level: 1, name: "중복 검토" }),

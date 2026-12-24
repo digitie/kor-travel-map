@@ -13,8 +13,8 @@ import {
 describe("admin nav 정본", () => {
   it.each([
     ["Feature 관리", "중복 검토"],
-    ["", "운영 홈"],
-    [undefined, "운영 홈"],
+    ["", "홈"],
+    [undefined, "홈"],
     ["개요", ""],
     ["설정", "설정"],
     ["  시스템 ", " 백업  "],
@@ -51,8 +51,8 @@ describe("admin nav 정본", () => {
     expect(adminDocumentTitle("/admin/backups", "백업")).toBe(
       "시스템 - 백업 | kor-travel-map",
     );
-    expect(adminDocumentTitle("/", "운영 홈")).toBe(
-      "개요 - 운영 홈 | kor-travel-map",
+    expect(adminDocumentTitle("/", "홈")).toBe(
+      "개요 - 홈 | kor-travel-map",
     );
   });
 
@@ -115,4 +115,20 @@ it("rail 메뉴는 공용 buildAdminMenu 순서·이름을 따르고 nav 정본�
   const flat = (groups: readonly { items: readonly { label?: string; href?: string }[] }[]) =>
     groups.flatMap((group) => group.items.map(({ href, label }) => ({ href, label })));
   expect(flat(menu)).toEqual(flat(ADMIN_NAV_GROUPS));
+});
+
+it("표준 항목은 공용 아이콘을 쓰고 앱 전용 항목만 Map 아이콘을 받는다", () => {
+  const asked: string[] = [];
+  const all = ["overview", "dagster", "datasets", "resources", "calls", "logs"];
+  const menu = mapAdminMenu(all, (href) => {
+    asked.push(href);
+    return "map-icon";
+  });
+  const own = ["features", "ops-extensions"];
+  for (const group of menu)
+    for (const item of group.items) {
+      expect(item.icon, item.label).toBeTruthy();
+      expect(item.icon === "map-icon", item.label).toBe(own.includes(group.id));
+    }
+  expect(asked).toHaveLength(16);
 });

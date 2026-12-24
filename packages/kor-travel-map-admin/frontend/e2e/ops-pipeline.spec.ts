@@ -807,6 +807,14 @@ test.describe("/ops/pipeline 스케줄", () => {
       }], null, 20),
     });
     const history = page.getByTestId("schedule-action-history");
+    await expect(history.getByRole("button", { name: "결과 확인 처리" })).toBeVisible();
+    // 이력 표와 긴 일정 이름은 좁은 화면에서도 페이지를 옆으로 밀지 않는다.
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 900 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+      .toBe(0);
+    await page.setViewportSize(desktop);
     await history.getByRole("button", { name: "결과 확인 처리" }).click();
     const dialog = page.getByRole("alertdialog");
     await dialog.getByLabel("확인 결과").selectOption("applied");

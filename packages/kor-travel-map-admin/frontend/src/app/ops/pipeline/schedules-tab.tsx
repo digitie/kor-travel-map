@@ -37,9 +37,9 @@ function History({ target }: { target: { kind: string; id: string } }) {
   const refetch = query.refetch;
   const onResolved = useCallback(() => void refetch(), [refetch]);
   return (
-    <section aria-label="운영 동작 이력" className="grid gap-2" data-testid="schedule-action-history">
+    <section aria-label="운영 동작 이력" className="grid grid-cols-[minmax(0,1fr)] gap-2" data-testid="schedule-action-history">
       <h3 className="text-sm font-semibold">
-        운영 동작 이력 · <span className="font-mono">{target.id}</span>
+        운영 동작 이력 · <span className="font-mono break-all">{target.id}</span>
       </h3>
       <ActionHistory
         items={query.data?.data.items ?? null}

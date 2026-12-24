@@ -292,7 +292,7 @@ test.describe("admin/issues actions + pagination + errors", () => {
       .getByRole("alert")
       .filter({ hasText: "admin issue 처리 실패" });
     await expect(topAlert).toBeVisible();
-    await expect(topAlert).toContainText("실패 (HTTP 500)");
+    await expect(topAlert).toContainText("boom (HTTP 500)");
   });
 
   test("detail-query 500 surfaces the in-panel destructive alert", async ({

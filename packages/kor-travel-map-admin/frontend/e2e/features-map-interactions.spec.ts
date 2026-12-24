@@ -1204,6 +1204,12 @@ test.describe("/features map interactions", () => {
       const box = await map.boundingBox();
       expect(box?.height).toBeGreaterThanOrEqual(698);
       if (width === 375) expect(box?.y).toBeLessThanOrEqual(450);
+      // 좁은 화면에서 나란한 두 선택 칸이 서로 겹치지 않는다.
+      const travel = await page.getByLabel("여행 자료 필터").boundingBox();
+      const source = await page.getByLabel("소스 필터").boundingBox();
+      expect(
+        travel!.x + travel!.width <= source!.x || travel!.y + travel!.height <= source!.y,
+      ).toBe(true);
       await expect(page.getByLabel("수명주기 필터")).toHaveCount(0);
       await page.getByRole("button", { name: "추가 필터", exact: true }).click();
       for (const label of ["수명주기 필터", "공개 상태 필터", "품질 상태 필터"]) {

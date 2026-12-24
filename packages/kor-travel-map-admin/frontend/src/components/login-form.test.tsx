@@ -5,6 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import PasswordPage from "@/app/password/page";
+
 import { LoginForm } from "./login-form";
 
 const LOGIN_CONTROL_SLOTS = ["login-username", "login-password", "login-submit"] as const;
@@ -25,12 +27,23 @@ describe("LoginForm", () => {
   it("공통 로그인 화면은 Map 테마와 관리자 기본값을 유지한다", () => {
     render(<LoginForm nextPath="/" />);
     const main = screen.getByRole("main");
-    expect(main.matches("[data-kt-surface].map-common-surface")).toBe(true);
+    // `map-common-surface`를 함께 붙이면 `--border`와 `--kt-border`가 서로를 가리켜 테두리가 글자색이 된다.
+    expect(main.matches("[data-kt-surface]:not(.map-common-surface)")).toBe(true);
     expect(main.contains(screen.getByTestId("map-common-login"))).toBe(true);
     expect(screen.getByRole("heading", { name: "관리자 로그인" })).toBeTruthy();
-    expect(screen.getByText("kor-travel-map admin")).toBeTruthy();
-    expect(screen.getByText("kor-travel-map admin · 내부 전용 콘솔")).toBeTruthy();
+    expect(screen.getByText("kor-travel-map")).toBeTruthy();
+    expect(screen.getByText("kor-travel-map · 내부 전용 콘솔")).toBeTruthy();
     expect(screen.getByDisplayValue("admin")).toBeTruthy();
+    // 메뉴와 같은 색: 메뉴 자리와 단추 두 곳.
+    const tinted = [...main.querySelectorAll('[data-kt-surface="rail"]')];
+    expect(tinted.map((node) => node.getAttribute("data-kt-service"))).toEqual(["map", "map"]);
+  });
+
+  it("첫 비밀번호 화면도 메뉴와 같은 이름과 색을 쓴다", () => {
+    render(<PasswordPage />);
+    const brand = screen.getByText("kor-travel-map");
+    expect(brand.dataset.slot).toBe("login-brand");
+    expect(brand.closest('[data-kt-surface="rail"]')?.getAttribute("data-kt-service")).toBe("map");
   });
 
   it("로그인 실패 시 미확정 요청을 유지하고 성공 시에만 도메인 키를 지운다", async () => {

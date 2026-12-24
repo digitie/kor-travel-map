@@ -81,7 +81,8 @@ const changeButton = (page: Page) =>
   page.getByRole("button", { name: "기상특보 주기 바꾸기" }).filter({ visible: true });
 
 test.describe("/ops/collections — 수집 일정", () => {
-  for (const width of [390, 1440]) {
+  // 1100px은 메뉴가 왼쪽에 있어도 목록이 카드로 보이는 폭이다.
+  for (const width of [390, 1100, 1440]) {
     test(`목록과 하루 시간표를 보이고 가로로 넘치지 않는다(${width}px)`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
       await install(page);
@@ -89,6 +90,10 @@ test.describe("/ops/collections — 수집 일정", () => {
       await expect(page.getByRole("heading", { level: 1, name: "수집 일정" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "수집 2개" })).toBeVisible();
       await expect(changeButton(page)).toBeVisible();
+      await expect(changeButton(page)).toBeInViewport({ ratio: 1 });
+      const headers = page.getByRole("columnheader").filter({ visible: true });
+      if (width === 1440) await expect(headers.first()).toBeVisible();
+      else await expect(headers).toHaveCount(0);
       await expect(page.getByText("소유자가 정한 주기").filter({ visible: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "꺼 둔 수집 주기 바꾸기" })).toHaveCount(0);
       // 켜고 끄기는 스케줄 화면에만 있다.
@@ -96,7 +101,9 @@ test.describe("/ops/collections — 수집 일정", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`collections-${width}.png`), fullPage: true });
     });
+  }
 
+  for (const width of [390, 1440]) {
     test(`주기 바꾸기 창이 전과 뒤, 경고를 화면 안에 보인다(${width}px)`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
       await install(page);

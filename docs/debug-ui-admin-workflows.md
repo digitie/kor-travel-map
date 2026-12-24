@@ -117,7 +117,7 @@ Frontend 작업 후에는 `react-doctor` 실행, 결과 검토, 개선 반영이
 
 | Route | 목적 | 기본 API |
 |-------|------|----------|
-| `/` | 운영 홈. 최근 job, provider 실패, 열린 이슈, dedup pending 요약 | `/ops/metrics`, `/ops/import-jobs`, `/admin/features/dedup-reviews`, `/ops/dagster/summary` |
+| `/` | 홈. 최근 job, provider 실패, 열린 이슈, dedup pending 요약 | `/ops/metrics`, `/ops/import-jobs`, `/admin/features/dedup-reviews`, `/ops/dagster/summary` |
 | `/features` | feature 운영 목록. 지도/테이블 전환 | `/admin/features`, `/features`, `/features/{feature_id}` |
 | `/admin/features/new` | 수동 feature 추가 change request | `POST /v1/admin/features`, `/v1/features/nearby`, kor-travel-geo REST v2 |
 | `/features/[feature_id]` | 상세, 위치, 원천, 이슈, 조치 | `/v1/features/{feature_id}`, `/v1/admin/features/{feature_id}`, `/v1/features/{feature_id}/weather` |
@@ -132,7 +132,7 @@ Frontend 작업 후에는 `react-doctor` 실행, 결과 검토, 개선 반영이
 | `/admin/poi-cache-targets` | 외부 POI/cache target 등록/삭제/정책 관리 | `/admin/poi-cache-targets` |
 | `/ops/providers` (refresh policy 편집) | provider별 update 주기/rate limit 정책 (별도 frontend 경로로 만들지 않고 `/ops/providers`로 접었다. `/admin/provider-refresh-policies` REST는 backend-only) | `/admin/provider-refresh-policies` |
 | `/admin/settings` | 외부 서비스 API 키 저장/교체/삭제, 외부에 발급한 키의 발급·바꾸기·폐기·사용량 조회, admin 로그인 감사 이벤트 조회 | `/v1/admin/settings`, `/v1/admin/public-api-keys`, `/v1/admin/auth-events` |
-| `/` (운영 홈 summary) | feature/source/job/dedup/issue/consistency summary (별도 frontend 경로로 만들지 않고 운영 홈 `/`에서 소비한다. `/ops/metrics` REST는 backend-only) | `/ops/metrics` |
+| `/` (홈 summary) | feature/source/job/dedup/issue/consistency summary (별도 frontend 경로로 만들지 않고 홈 `/`에서 소비한다. `/ops/metrics` REST는 backend-only) | `/ops/metrics` |
 | `/ops/consistency` | consistency report와 issue 큐 | `/ops/consistency/reports`, `/ops/consistency/issues` |
 | `/ops/logs` | system/API/job event 로그 | `/ops/system-logs`, `/ops/api-call-logs`, `/ops/import-job-events` |
 | `/debug/etl` | provider 변환 preview | 기존 `/debug/etl/*` |
@@ -1503,7 +1503,7 @@ CREATE INDEX idx_offline_uploads_status
 
 Route: `/`
 
-운영 홈은 설명 페이지가 아니라 바로 쓸 수 있는 콘솔이어야 한다.
+홈은 설명 페이지가 아니라 바로 쓸 수 있는 콘솔이어야 한다.
 
 필수 위젯:
 
@@ -1518,7 +1518,7 @@ Route: `/`
 
 #### `GET /ops/metrics`
 
-> 구 초안의 `GET /admin/dashboard`는 별도로 만들지 않았다. 운영 홈 summary는 구현된
+> 구 초안의 `GET /admin/dashboard`는 별도로 만들지 않았다. 홈 summary는 구현된
 > `GET /ops/metrics`로 제공한다(아래 응답 shape은 그 요약 위젯용 예시다).
 
 응답:

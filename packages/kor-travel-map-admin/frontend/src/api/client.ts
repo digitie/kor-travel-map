@@ -7,6 +7,7 @@
 
 import { isAdminLogoutPending, subscribeAdminLogout } from "@/lib/admin-auth-events";
 
+import { responseErrorMessage } from "./error-message";
 import type { components } from "./types";
 
 const BASE_URL = "/api/proxy";
@@ -483,18 +484,16 @@ function parseProblemDetail(value: string): ProblemDetail | null {
 }
 
 async function apiClientErrorFromResponse(
-  method: string,
   path: string,
   response: Response,
 ): Promise<ApiClientError> {
   const rawDetail = await response.text().catch(() => "");
   const problem = parseProblemDetail(rawDetail);
   const retryAfterSeconds = parseRetryAfterSeconds(response);
-  const detail = problem?.detail ?? rawDetail;
   const retry =
     retryAfterSeconds === null ? "" : ` 재시도: ${retryAfterSeconds}초 후`;
   return new ApiClientError(
-    `${method} ${path} 실패 (HTTP ${response.status})${detail ? ` ${detail}` : ""}${retry}`,
+    responseErrorMessage(response, rawDetail, retry),
     response.status,
     path,
     problem,
@@ -572,7 +571,7 @@ async function requestJson<T>(
   });
   if (!response.ok) {
     redirectToLoginOnAuthRequired(response.status);
-    throw await apiClientErrorFromResponse(method, path, response);
+    throw await apiClientErrorFromResponse(path, response);
   }
   return (await response.json()) as T;
 }
@@ -600,7 +599,7 @@ export async function getJsonWithResponse<T>(
   });
   if (!response.ok) {
     redirectToLoginOnAuthRequired(response.status);
-    throw await apiClientErrorFromResponse("GET", path, response);
+    throw await apiClientErrorFromResponse(path, response);
   }
   return { body: (await response.json()) as T, response };
 }
@@ -633,7 +632,7 @@ export async function postFormData<T>(
   });
   if (!response.ok) {
     redirectToLoginOnAuthRequired(response.status);
-    throw await apiClientErrorFromResponse("POST", path, response);
+    throw await apiClientErrorFromResponse(path, response);
   }
   return (await response.json()) as T;
 }

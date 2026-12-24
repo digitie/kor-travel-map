@@ -4,21 +4,14 @@
 import {
   ActivityIcon,
   AlertTriangleIcon,
-  ArchiveIcon,
-  CalendarClockIcon,
-  ChartNoAxesCombinedIcon,
   DatabaseIcon,
-  FolderTreeIcon,
   GitCompareArrowsIcon,
-  HomeIcon,
-  LayersIcon,
   LinkIcon,
   ListChecksIcon,
   MapIcon,
   MapPinnedIcon,
   RadarIcon,
   RouteIcon,
-  SettingsIcon,
   SparklesIcon,
   UploadCloudIcon,
   WorkflowIcon,
@@ -47,16 +40,16 @@ import {
   cancelPendingAdminLogout,
   publishAdminLogout,
 } from "@/lib/admin-auth-events";
+import { ADMIN_BRAND, ADMIN_RAIL_SERVICE } from "@/lib/admin-brand";
 import {
   mapAdminMenu,
   activeAdminNavItem,
-  type AdminNavHref,
+  type AppNavHref,
 } from "@/lib/admin-nav";
 import { cn } from "@/lib/utils";
 
-/** nav 항목 아이콘 — 라벨·그룹·href 정본은 `lib/admin-nav.ts`. */
-const NAV_ICONS: Record<AdminNavHref, LucideIcon> = {
-  "/": HomeIcon,
+/** 앱 전용 항목의 아이콘. 표준 항목은 공용 아이콘을 쓴다. 라벨·그룹·href 정본은 `lib/admin-nav.ts`. */
+const NAV_ICONS: Record<AppNavHref, LucideIcon> = {
   "/features": MapIcon,
   "/admin/features": DatabaseIcon,
   "/admin/features/dedup-reviews": GitCompareArrowsIcon,
@@ -67,26 +60,12 @@ const NAV_ICONS: Record<AdminNavHref, LucideIcon> = {
   "/admin/features/curated": SparklesIcon,
   "/admin/curations/candidates": ListChecksIcon,
   "/curated-features": MapPinnedIcon,
-  "/ops": ActivityIcon,
-  "/ops/dagster": DatabaseIcon,
-  "/ops/pipeline?tab=schedules": ListChecksIcon,
-  "/ops/logs?tab=api": LinkIcon,
   "/ops/pipeline": WorkflowIcon,
-  "/ops/collections": CalendarClockIcon,
-  "/ops/datasets": LayersIcon,
-  "/ops/resources": ChartNoAxesCombinedIcon,
   "/admin/offline-uploads": UploadCloudIcon,
   "/admin/poi-cache-targets": RouteIcon,
   "/ops/cache-target-streams": ActivityIcon,
   "/admin/ops/geo-releases": RadarIcon,
-  "/ops/logs": ActivityIcon,
   "/ops/consistency": RadarIcon,
-  "/admin/files": FolderTreeIcon,
-  "/admin/backups": ArchiveIcon,
-  "/admin/settings/audit": SettingsIcon,
-  "/admin/settings/credentials": SettingsIcon,
-  "/admin/api-test": ActivityIcon,
-  "/admin/settings": SettingsIcon,
 };
 
 function MapMenuLink(props: AppMenuLinkProps) {
@@ -198,8 +177,8 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
       area={activeItem?.section}
       brand={({ collapsed }) => (
         <AdminBrandLink
-          ariaLabel="kor-travel-map"
-          brand="kor-travel-map"
+          ariaLabel={ADMIN_BRAND}
+          brand={ADMIN_BRAND}
           className="rounded-kt-control text-kt-text-primary"
           collapsed={collapsed}
           compact="ktm"
@@ -223,7 +202,7 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
         </>
       )}
       railTone="brand"
-      railService="map"
+      railService={ADMIN_RAIL_SERVICE}
       testId="map-admin-shell"
       title={activeItem?.label}
     >

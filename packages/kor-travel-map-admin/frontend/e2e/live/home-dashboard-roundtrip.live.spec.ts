@@ -29,7 +29,7 @@ function shortId(value: string, size = 12): string {
   return value.length > size ? `${value.slice(0, size)}...` : value;
 }
 
-test.describe("운영 홈 live canonical round-trip", () => {
+test.describe("홈 live canonical round-trip", () => {
   test("pipeline overview와 root 목록을 실제 응답으로 렌더한다", async ({
     page,
   }) => {
@@ -47,7 +47,7 @@ test.describe("운영 홈 live canonical round-trip", () => {
       (await executions.json()) as PipelineExecutionsListResponse;
 
     await expect(
-      page.getByRole("heading", { level: 1, name: "운영 홈" }),
+      page.getByRole("heading", { level: 1, name: "개요 - 홈" }),
     ).toBeVisible({ timeout: TIMEOUT });
     await expect(
       page.getByRole("heading", { name: "최근 파이프라인 실행" }),

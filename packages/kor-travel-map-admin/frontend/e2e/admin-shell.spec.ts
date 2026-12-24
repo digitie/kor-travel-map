@@ -64,7 +64,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       await expect(page.getByRole("heading", { level: 1 })).toContainText(
         "페이지를 찾을 수 없습니다",
       );
-      await expect(page.getByRole("link", { name: "운영 홈" }).last()).toBeVisible();
+      await expect(page.getByRole("link", { name: "홈", exact: true }).last()).toBeVisible();
       // React가 붙은 뒤에 본다. hydration 오류는 그때 난다.
       await page.waitForFunction(() =>
         Object.keys(document.querySelector("main") ?? {}).some((key) => key.startsWith("__reactFiber")),
@@ -123,7 +123,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
   // `AdminPageTitle`로 등록한 제목이다. 둘이 다르면 첫 화면에서 제목이 한 번 바뀐다(깜빡임).
   // nav 라벨 = 페이지 제목으로 맞춘 네 화면을 SSR HTML과 hydration 뒤 DOM 양쪽에서 고정한다.
   for (const [route, title] of [
-    ["/", "개요 - 운영 홈"],
+    ["/", "개요 - 홈"],
     ["/admin/manual-provider-dedup", "Feature 관리 - 수동/provider 중복 판정"],
     ["/admin/curations/candidates", "Feature 관리 - 큐레이션 후보 검토"],
     ["/ops/cache-target-streams", "지도 데이터 - 캐시 전파 스트림"],

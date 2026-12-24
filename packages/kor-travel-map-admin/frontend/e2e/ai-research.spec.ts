@@ -225,7 +225,7 @@ test("메뉴·로고·로그아웃과 브라우저 새로고침을 취소하면 
   await page.goto("/admin/ai-research");
   const description = page.getByLabel("장소 설명");
   await description.fill("떠나기 전 초안");
-  const home = page.getByRole("link", { name: "운영 홈", exact: true });
+  const home = page.getByRole("link", { name: "홈", exact: true });
   for (const trigger of [
     home,
     page.getByRole("link", { name: "kor-travel-map", exact: true }),
@@ -262,7 +262,7 @@ test("모바일 메뉴 이동은 미완성 영업시간도 보호하고 폐기 �
   const hours = page.getByLabel("금요일 1구간 시작");
   await hours.fill("");
   const menu = button("메뉴 열기");
-  const home = page.getByRole("link", { name: "운영 홈", exact: true });
+  const home = page.getByRole("link", { name: "홈", exact: true });
   await menu.click();
   await home.click();
   await confirm("취소");

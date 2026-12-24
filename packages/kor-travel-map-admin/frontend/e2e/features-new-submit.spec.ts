@@ -331,7 +331,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
 
     await expect.poll(() => create.count).toBe(1);
     await expect(page.getByText("Feature 작성 실패")).toBeVisible();
-    // 클라이언트가 만든 메시지: `POST /v1/admin/features 실패 (HTTP 422) <body>`.
+    // 클라이언트가 만든 메시지: `category invalid (요청 번호 …)`.
     // 422는 detail("category invalid")이 필드 에러도 트리거하므로 role=alert가
     // 두 개(상단 페이지 알림 + 필드 에러) 렌더된다. 상단 알림(AlertTitle
     // "Feature 작성 실패")으로 한정해 strict-mode 위반을 피한다.
@@ -339,7 +339,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
       page
         .getByRole("alert")
         .filter({ hasText: "Feature 작성 실패" })
-        .filter({ hasText: "(HTTP 422)" }),
+        .filter({ hasText: "category invalid (요청 번호 e2e-422)" }),
     ).toBeVisible();
     await expect(page.locator("#create-category-error")).toHaveText(
       "category invalid",
@@ -385,7 +385,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
     await expect.poll(() => create.count).toBe(1);
     await expect(page.getByText("Feature 작성 실패")).toBeVisible();
     await expect(
-      page.getByRole("alert").filter({ hasText: "(HTTP 409)" }),
+      page.getByRole("alert").filter({ hasText: "(요청 번호 e2e-409)" }),
     ).toBeVisible();
     await expect(
       page.getByText("같은 이름·종류·좌표의 수동 Feature가 이미 있습니다"),
@@ -774,7 +774,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
     await expect(
       page
         .getByRole("alert")
-        .filter({ hasText: "/v2/geocode 실패 (HTTP 502)" }),
+        .filter({ hasText: "upstream down (HTTP 502)" }),
     ).toBeVisible();
   });
 });
