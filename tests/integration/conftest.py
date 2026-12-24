@@ -353,11 +353,13 @@ async def migrated_engine(
 _LEFTOVER_ROWS_SQL = (
     "SELECT EXISTS (SELECT 1 FROM feature.features)"
     " OR EXISTS (SELECT 1 FROM ops.dedup_review_queue)"
+    " OR EXISTS (SELECT 1 FROM ops.import_jobs)"
 )
 _LEFTOVER_CLEANUP_SQL = (
     "TRUNCATE feature.features, provider_sync.source_entities, "
     "provider_sync.source_entity_heads, provider_sync.source_records, "
-    "provider_sync.source_links, ops.dedup_review_queue RESTART IDENTITY CASCADE"
+    "provider_sync.source_links, ops.dedup_review_queue, "
+    "ops.import_jobs RESTART IDENTITY CASCADE"
 )
 
 
