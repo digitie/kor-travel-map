@@ -689,7 +689,7 @@ function FeatureMapToolbar({
             id="travel-filter"
             aria-label="여행 자료 필터"
             size="sm"
-            className="w-48"
+            className="w-48 max-w-full"
             value={travelFilter}
             onChange={(event) => selectTravel(event.target.value)}
           >
@@ -702,7 +702,7 @@ function FeatureMapToolbar({
         <FilterField htmlFor="feature-provider-filter" label="소스">
           <NativeSelect
             aria-label="소스 필터"
-            className="w-44"
+            className="w-44 max-w-full"
             id="feature-provider-filter"
             size="sm"
             value={effectiveProvider}

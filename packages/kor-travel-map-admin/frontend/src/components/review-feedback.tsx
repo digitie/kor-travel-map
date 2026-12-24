@@ -24,7 +24,7 @@ export function ReviewDialogHeading({
   onClose: () => void;
 }) {
   return (
-    <DialogHeader>
+    <DialogHeader className="flex-row items-start justify-between">
       <div className="flex min-w-0 flex-col gap-0.5">
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
