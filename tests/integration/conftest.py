@@ -372,6 +372,8 @@ async def _no_leftover_features(request: pytest.FixtureRequest) -> AsyncIterator
     from sqlalchemy.ext.asyncio import AsyncSession
 
     async with AsyncSession(engine) as session, session.begin():
+        # 열어 둔 transaction이 표를 잡고 있으면 끝없이 기다리지 않고 이 파일의 오류로 드러낸다.
+        await session.execute(text("SET LOCAL lock_timeout = '30s'"))
         if (await session.execute(text(_LEFTOVER_ROWS_SQL))).scalar_one():
             await truncate_committed_test_rows(session, _LEFTOVER_CLEANUP_SQL)
 
