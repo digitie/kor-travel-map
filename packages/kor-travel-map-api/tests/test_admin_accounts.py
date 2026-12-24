@@ -246,6 +246,16 @@ def _request(app: Any, headers: dict[str, str]) -> Any:
     )
 
 
+def test_refused_requests_keep_the_account_name() -> None:
+    app = _app()
+    for require in (auth.require_ops_operator, auth.require_admin_frontend):
+        request = _request(app, _headers("second", "unknown"))
+        with pytest.raises(HTTPException) as refused:
+            require(request, request.headers[ADMIN_PROXY_SECRET_HEADER])
+        assert refused.value.status_code == 403
+        assert request.state.actor == "second"
+
+
 @pytest.mark.parametrize(
     "extra",
     [

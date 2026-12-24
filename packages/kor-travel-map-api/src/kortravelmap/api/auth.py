@@ -409,6 +409,8 @@ def resolve_admin_proxy_context(
             return None
     if not authorize_roles:
         return AdminProxyContext(actor=actor, roles=frozenset())
+    # 역할이 모자라 거절해도 요청 기록에 누구인지 남긴다.
+    _note_actor(request, actor)
     # BFF 인증을 통과한 뒤의 역할 거부는 403이다(서비스 token 경로로 넘기지 않는다).
     return AdminProxyContext(actor=actor, roles=_authorize_admin_roles(request, settings))
 
@@ -603,7 +605,6 @@ def require_ops_operator(
             authorize_roles=True,
         )
         if frontend is not None:
-            _note_actor(request, frontend.actor)
             return OpsOperatorContext(
                 actor=frontend.actor, scopes=OPS_ADMIN_SCOPES, roles=frontend.roles
             )

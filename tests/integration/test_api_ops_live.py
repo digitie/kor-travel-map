@@ -3,6 +3,7 @@
 - ``GET /v1/ops/capabilities``의 ``meta.live_cursor``는 원장 high-water다.
 - ``GET /v1/ops/live/events``는 cursor 뒤에 commit된 Map 원장 이벤트를 돌려준다(filter 적용).
 - 허용 목록 밖 ``Origin``은 accept 전에 거절된다.
+- 다른 계정의 동작 기록(``action``)은 WS와 polling 어느 쪽으로도 받지 못한다.
 - 유효 ticket(`kt1.`)으로 연 WS는 ``kt-ops-live.v1``만 되돌리고, ``since`` 뒤의 이벤트를 받는다.
 """
 
@@ -20,7 +21,9 @@ import pytest_asyncio
 from fastapi.testclient import TestClient
 from kortravelcommon.ops.ticket import issue_ticket
 from kortravelmap.api import db as api_db
+from kortravelmap.api.admin_roles import ADMIN_ROLES_HEADER
 from kortravelmap.api.app import create_app
+from kortravelmap.api.auth import ADMIN_ACTOR_HEADER, ADMIN_PROXY_SECRET_HEADER
 from kortravelmap.api.routers.ops_live import MAP_LIVE_AUDIENCE
 from kortravelmap.api.settings import ApiSettings
 from pydantic import SecretStr
@@ -62,16 +65,16 @@ async def live_dsn(migrated_engine: AsyncEngine) -> AsyncIterator[str]:
         await engine.dispose()
 
 
-async def _emit(dsn: str, *, key: str) -> None:
+async def _emit(dsn: str, *, key: str, topic: str = "x.map.poi_cache_target") -> None:
     engine = create_async_engine(dsn, poolclass=NullPool)
     try:
         async with engine.begin() as conn:
             await conn.execute(
                 text(
-                    "SELECT ops.emit_event('x.map.poi_cache_target', :key, 'upserted', "
+                    "SELECT ops.emit_event(:topic, :key, 'upserted', "
                     "CAST(:data AS jsonb), NULL, NULL)"
                 ),
-                {"key": key, "data": json.dumps({"target_id": key})},
+                {"topic": topic, "key": key, "data": json.dumps({"target_id": key})},
             )
     finally:
         await engine.dispose()
@@ -175,3 +178,65 @@ async def test_websocket_rejects_unlisted_origin_and_resumes_from_since(live_dsn
     assert event["sub_ids"] == ["poi#1"]
     assert int(event["seq"]) > int(cursor)
     assert "x.map.poi_cache_target" in result["hello"]["topics_allowed"]
+
+
+async def test_operator_does_not_receive_other_accounts_actions(live_dsn: str) -> None:
+    secret = "integration-admin-proxy-secret-0123456789"
+    app = create_app(_settings().model_copy(update={"admin_proxy_secret": SecretStr(secret)}))
+    headers = {
+        ADMIN_PROXY_SECRET_HEADER: secret,
+        ADMIN_ACTOR_HEADER: "second",
+        ADMIN_ROLES_HEADER: "operator",
+    }
+
+    def _sub(topic: str, cursor: str) -> dict[str, Any]:
+        return {"sub_id": f"{topic}#1", "topic": topic, "filter": None, "since": cursor}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://map.test", headers=headers
+    ) as client:
+        caps = await client.get("/v1/ops/capabilities")
+        assert caps.status_code == 200, caps.text
+        cursor = caps.json()["meta"]["live_cursor"]
+        assert "action" not in caps.json()["data"]["topics"]
+        await _emit(live_dsn, key="first:action-1", topic="action")
+        await _emit(live_dsn, key="visible-target")
+
+        refused = await client.get(
+            "/v1/ops/live/events", params={"subs": _subs_param([_sub("action", cursor)])}
+        )
+        assert refused.status_code >= 400
+        assert "first:action-1" not in refused.text
+        polled = await client.get(
+            "/v1/ops/live/events",
+            params={"subs": _subs_param([_sub("x.map.poi_cache_target", cursor)])},
+        )
+        assert [event["key"] for event in polled.json()["data"]["events"]] == ["visible-target"]
+
+    def _flow() -> list[dict[str, Any]]:
+        ticket = issue_ticket(
+            _SECRET,
+            aud=MAP_LIVE_AUDIENCE,
+            sub="second",
+            scopes=["ops:read", "ops:logs", "ops:metrics"],
+            origin=_ORIGIN,
+        )
+        with TestClient(app) as test_client, test_client.websocket_connect(
+            "/v1/ops/live",
+            headers={"origin": _ORIGIN},
+            subprotocols=["kt-ops-live.v1", ticket],
+        ) as ws:
+            frames = [ws.receive_json()]
+            for number, topic in enumerate(("action", "x.map.poi_cache_target")):
+                ws.send_json(
+                    {"type": "subscribe", "id": f"s{number}", "subs": [_sub(topic, cursor)]}
+                )
+            while not any(frame.get("type") == "event" for frame in frames):
+                frames.append(ws.receive_json())
+                assert len(frames) < 20, frames
+            return frames
+
+    frames = await asyncio.to_thread(_flow)
+    errors = [(frame["id"], frame["code"]) for frame in frames if frame["type"] == "error"]
+    assert errors == [("s0", "UNKNOWN_TOPIC")]
+    assert "first:action-1" not in json.dumps(frames)

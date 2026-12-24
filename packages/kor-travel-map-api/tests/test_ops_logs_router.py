@@ -679,9 +679,10 @@ def test_registered_capabilities_follow_principal_without_ws(
     ]
     assert not read["actions"]
     assert "dagster.run" in read["topics"]
-    restricted = {"action", "log.tail", "dagster.run_log"}
+    restricted = {"log.tail", "dagster.run_log"}
     assert restricted.isdisjoint(read["topics"])
     assert restricted.issubset(full["topics"])
+    assert "action" not in full["topics"]
     assert full["actions"]
     for endpoint in (path, "/v1/ops/live/events"):
         assert client.get(endpoint, headers=_service(_LOGS, "ops:logs")).status_code == 403

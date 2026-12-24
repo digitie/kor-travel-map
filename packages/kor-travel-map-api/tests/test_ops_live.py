@@ -66,7 +66,8 @@ def test_hub_declares_common_topics_and_uses_configured_origins() -> None:
     )
     assert hub.audience == MAP_LIVE_AUDIENCE == "map-ops-live"
     assert hub.allowed_origins == frozenset({"https://admin.example"})
-    assert {spec.name for spec in DEFAULT_TOPICS} <= set(hub.topics)
+    # 동작 기록(``action``)은 작업한 계정을 담고 있어 실시간으로 내보내지 않는다.
+    assert {spec.name for spec in DEFAULT_TOPICS} - set(hub.topics) == {"action"}
     assert hub.ticket_keys == _SECRET.encode()
 
 
