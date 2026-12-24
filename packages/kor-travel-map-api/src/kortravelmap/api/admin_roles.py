@@ -5,16 +5,18 @@
 
 - ``viewer``(조회자): 조회.
 - ``operator``(운영자): 수집 실행·재시도·취소, Feature·큐레이션·업로드 같은 운영 쓰기.
-- ``admin``(관리자): 공개 API 키 발급·폐기, 로그인 기록 열람, 파괴적 작업
+- ``admin``(관리자): 삭제, 공개 API 키 발급·폐기, 외부 키 저장, 로그인 기록 열람, 파괴적 작업
   (``require_admin_destructive_enabled``가 거는 경로, ops 동작 tier 3).
 
-역할은 admin frontend BFF(Next.js 서버)가 세션 설정 ``KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES``(쉼표
-구분, 없으면 ``admin``)에서 읽어 ``X-Kor-Travel-Map-Roles`` 헤더로 넘긴다. API는 BFF 인증
+역할은 admin frontend BFF(Next.js 서버)가 로그인한 계정의 권한(관리자 또는 운영자)을 요청마다
+읽어 ``X-Kor-Travel-Map-Roles`` 헤더로 넘긴다(ADR-140). API는 BFF 인증
 (허용 CIDR + proxy secret + actor)을 통과한 요청에서만 이 헤더를 읽는다. 브라우저가 보낸 같은
 헤더는 BFF 허용 목록에서 버려진다.
 
 등급은 route policy registry(``route_policy.ROUTE_POLICIES``)의 ``operator`` 정책 route 안에서
-나눈다. 기본은 HTTP method — 읽기(GET·HEAD·OPTIONS)는 ``viewer``, 그 밖은 ``operator``다.
+나눈다. 기본은 HTTP method — 읽기(GET·HEAD·OPTIONS)는 ``viewer``, ``DELETE``는 ``admin``,
+그 밖은 ``operator``다. 본문을 보고 삭제인지 정해지는 route(Feature 종료, 병합, 수동본 폐기)는
+route가 ``require_admin_role``이나 ``require_admin_destructive_enabled``로 관리자를 요구한다.
 다른 등급이 필요한 route만 ``ADMIN_ROLE_OVERRIDES``에 두며, ``assert_route_policy_wiring``이
 그 항목이 실제 ``operator`` route·method를 가리키는지 검사한다(stale 항목은 CI 실패).
 """
@@ -33,7 +35,6 @@ from kortravelcommon.admin_roles import (
     expand_roles,
     has_role,
     parse_roles_header,
-    roles_env_name,
     roles_header_name,
 )
 
@@ -47,7 +48,6 @@ __all__ = [
     "AdminRole",
     "ADMIN_ROLES_HEADER",
     "ADMIN_ROLE_OVERRIDES",
-    "ADMIN_SESSION_ROLES_ENV",
     "ALL_ROLES",
     "OPERATOR",
     "VIEWER",
@@ -62,8 +62,6 @@ AdminRole = Literal["viewer", "operator", "admin"]
 
 #: BFF가 넘기는 역할 헤더(OpenAPI M8.1 ``X-<AppId>-Roles``).
 ADMIN_ROLES_HEADER: Final[str] = roles_header_name("Kor-Travel-Map")
-#: BFF가 읽는 세션 역할 환경 변수.
-ADMIN_SESSION_ROLES_ENV: Final[str] = roles_env_name("KOR_TRAVEL_MAP_")
 #: 세 기준 역할 전부(단일 관리자 호환 값).
 ALL_ROLES: Final[frozenset[str]] = frozenset(BASELINE_ROLES)
 
@@ -80,10 +78,20 @@ ADMIN_ROLE_OVERRIDES: Final[Mapping[tuple[str, str], str]] = {
     ("POST", "/v1/admin/public-api-keys/{public_api_key_id}/revoke"): ADMIN,
     # 외부 서비스 API 키의 저장과 삭제.
     ("PATCH", "/v1/admin/settings"): ADMIN,
+    # 외부 서비스가 받아 갈 변경 알림을 등록한다.
+    ("POST", "/v1/admin/feature-reference-reconciliation-subscriptions"): ADMIN,
+    # DELETE가 아니지만 지우거나 덮어쓴다. route의 파괴적 작업 검사와 같은 등급이다.
+    ("POST", "/v1/admin/files/{file_id}/purge"): ADMIN,
+    ("POST", "/v1/admin/restore/{backup_id}"): ADMIN,
+    ("POST", "/v1/admin/restore/{backup_id}/swap"): ADMIN,
+    ("POST", "/v1/admin/cache-target-event-dead-letters/{event_id}/replays"): ADMIN,
+    ("POST", "/v1/admin/cache-target-reconciliations"): ADMIN,
+    # 옛 확정 경로는 누가 보낸 명령인지 가리지 않는다. 운영자는 자기 동작을 새 경로로 확정한다
+    # (``POST /v1/ops/actions/{action_id}/resolve``).
+    ("POST", "/v1/ops/pipeline/schedules/{schedule_name}/claims/{command_id}/resolve"): ADMIN,
     # 로그인 기록은 사용자명·IP·user agent를 담는다.
     ("GET", "/v1/admin/auth-events"): ADMIN,
-    # 로그인·로그아웃 기록 쓰기는 BFF의 인증 경계(세션 확인 전)가 남긴다.
-    # 조회자 세션도 남겨야 한다.
+    # 로그인·로그아웃 기록은 계정을 확인하기 전에도 남긴다. BFF가 늘 가장 낮은 역할로 보낸다.
     ("POST", "/v1/admin/auth-events"): VIEWER,
 }
 
@@ -96,7 +104,9 @@ def required_route_role(method: str, route_path: str | None) -> str:
         override = ADMIN_ROLE_OVERRIDES.get((upper, route_path))
         if override is not None:
             return override
-    return VIEWER if upper in _READ_METHODS else OPERATOR
+    if upper in _READ_METHODS:
+        return VIEWER
+    return ADMIN if upper == "DELETE" else OPERATOR
 
 
 def _forbidden(code: str, message: str) -> HTTPException:

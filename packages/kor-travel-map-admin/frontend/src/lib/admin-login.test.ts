@@ -50,7 +50,7 @@ it("로그인하면 세션을 주고 내부 API에 기록한다", async () => {
   const record = recorded(fetchMock);
   expect(record.path).toBe("/v1/admin/auth-events");
   expect(record.headers.get("x-kor-travel-map-actor")).toBe("ui-auth");
-  expect(record.headers.get("x-kor-travel-map-roles")).toBe("viewer,operator,admin");
+  expect(record.headers.get("x-kor-travel-map-roles")).toBe("viewer");
   expect(record.headers.get("x-kor-travel-map-admin-proxy-secret")).toBe(SECRET);
   // 앞단을 신뢰하지 않으므로 브라우저가 보낸 주소와 요청 ID는 싣지 않는다.
   expect(record.body).toMatchObject({ outcome: "succeeded", client_ip: null, request_id: null });

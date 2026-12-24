@@ -18,6 +18,7 @@ import {
   type AdminFeatureDetailData,
   type NearbyFeatureSummary,
 } from "@/api/features";
+import { AdminOnly, useIsAdmin } from "@/components/admin-only";
 import { useConfirm } from "@/components/confirm-dialog";
 import { CopyButton } from "@/components/copy-button";
 import { DetailList } from "@/components/detail-list";
@@ -1152,6 +1153,7 @@ function FeatureStatePanel({
   const qualityChanged = qualityState !== feature.quality_state;
   const hasStateChange = publicationChanged || qualityChanged;
   const isRetired = feature.lifecycle_state === "retired";
+  const isAdmin = useIsAdmin();
 
   const submitPatch = () => {
     if (!basis.data) return;
@@ -1278,22 +1280,25 @@ function FeatureStatePanel({
               >
                 공개·품질 적용
               </Button>
-              <Button
-                disabled={basis.isLoading || isRetired}
-                disabledReason={retireDisabledReason}
-                loading={patchState.isPending}
-                size="sm"
-                type="button"
-                variant="destructive"
-                onClick={() => void retire()}
-              >
-                종료
-              </Button>
+              <AdminOnly>
+                <Button
+                  disabled={basis.isLoading || isRetired}
+                  disabledReason={retireDisabledReason}
+                  loading={patchState.isPending}
+                  size="sm"
+                  type="button"
+                  variant="destructive"
+                  onClick={() => void retire()}
+                >
+                  종료
+                </Button>
+              </AdminOnly>
             </div>
             <p className="min-h-[1lh] text-2xs text-text-secondary">
               {applyDisabledReason ??
-                retireDisabledReason ??
-                "종료는 확인 후 실행됩니다."}
+                (isAdmin
+                  ? (retireDisabledReason ?? "종료는 확인 후 실행됩니다.")
+                  : null)}
             </p>
           </div>
           {isRetired ? (

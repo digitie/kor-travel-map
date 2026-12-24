@@ -217,7 +217,7 @@ sudo apt install -y \
 
 # 4) WSL에서 가상환경 셋업 (uv 권장)
 curl -LsSf https://astral.sh/uv/install.sh | sh
-uv venv --python 3.12
+uv venv --python 3.14
 source .venv/bin/activate
 uv pip install -e ".[dev,api,providers]"
 

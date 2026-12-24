@@ -42,6 +42,7 @@ from kortravelmap.api.ops_actions import (
 )
 
 if TYPE_CHECKING:
+    from kortravelmap.api.pipeline_cancellation_schema import PipelineCancellationDetailRecord
     from kortravelmap.api.provider_catalog import ProviderDatasetCatalogEntry
 
 __all__ = [
@@ -293,6 +294,11 @@ async def request_create(
     return await _create(ctx, spec, _create_body(req.params, req.reason), dry_run=req.dry_run)
 
 
+def _cancellation_effect(record: PipelineCancellationDetailRecord) -> dict[str, Any]:
+    """동작 기록에 남길 취소 결과. 먼저 취소한 다른 계정의 이름은 넣지 않는다."""
+    return record.model_dump(mode="json", exclude={"requested_by"})
+
+
 async def request_cancel(
     ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest
 ) -> HandlerResult:
@@ -313,11 +319,11 @@ async def request_cancel(
         return _rejected("WORK_ITEM_NOT_FOUND", 404)
     except pipeline_cancellation_service.PipelineCancellationServiceError as exc:
         detail = getattr(exc, "detail", None)
-        effect = {"cancellation": detail.model_dump(mode="json")} if detail is not None else None
+        effect = {"cancellation": _cancellation_effect(detail)} if detail is not None else None
         return _blocked(_code(exc, "CANCEL_FAILED"), effect)
     effect = {
         "work_item": {"kind": kind, "item_id": execution_id},
-        "cancellation": record.model_dump(mode="json"),
+        "cancellation": _cancellation_effect(record),
     }
     if record.status in ("completed", "in_progress"):
         return _accepted(spec, effect)

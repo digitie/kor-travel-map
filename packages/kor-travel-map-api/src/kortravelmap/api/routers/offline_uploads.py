@@ -1163,7 +1163,7 @@ async def create_offline_upload_request(
             checksum_sha256=checksum_sha256,
             upload_id=upload_id,
             downloaded_at=upload.created_at,
-            actor="api:admin",
+            actor=command.actor,
             meta={
                 "physical": {"bucket": stored.bucket},
                 "original_filename": filename,
@@ -1414,12 +1414,12 @@ async def delete_offline_upload_request(
             checksum_sha256=deleted.checksum_sha256,
             upload_id=deleted.upload_id,
             event_kind=None,
-            actor="api:admin",
+            actor=command.actor,
         )
         await file_registry.mark_deleted(
             session,
             file_id=registered.file_id,
-            actor="api:admin",
+            actor=command.actor,
             detail={"upload_id": upload_id},
         )
     return response

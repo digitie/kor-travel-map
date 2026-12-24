@@ -2,6 +2,7 @@ import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
+import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 /**
  * `/admin/poi-cache-targets` (`poi-cache-targets-client.tsx`) — route-mocked
@@ -363,6 +364,8 @@ test.describe("/admin/poi-cache-targets (edge/depth)", () => {
   test("stale DELETE 412 뒤 fresh list entity_tag로 재시도하고 선택 상세를 갱신한다", async ({
     page,
   }) => {
+    // 삭제 단추는 관리자에게만 보인다.
+    await installInertOpsLiveWebSocket(page);
     const targetId = "55555555-5555-4555-8555-555555555555";
     const staleTag = `"${targetId}:7"`;
     const freshTag = `"${targetId}:8"`;

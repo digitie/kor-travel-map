@@ -1,6 +1,7 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
+import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 // admin-ops.spec.ts house pattern: 손으로 쓴 record shape 대신 생성된 OpenAPI
 // 스키마(components["schemas"])에 mock factory를 바인딩한다(#308). 백엔드 DTO가
@@ -559,6 +560,8 @@ test.describe("admin/features list depth", () => {
   });
 
   test("retire command fires an atomic state transition", async ({ page }) => {
+    // 삭제 단추는 관리자에게만 보인다.
+    await installInertOpsLiveWebSocket(page);
     const activeFeature = makeAdminFeature({
       feature_id: "mock::active::retire-1",
       name: "Mock active feature",

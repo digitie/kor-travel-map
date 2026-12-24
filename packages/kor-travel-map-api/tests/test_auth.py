@@ -615,7 +615,6 @@ def test_ops_operator_uses_constant_time_token_and_server_actor(
     monkeypatch.setattr("kortravelcommon.auth.hmac.compare_digest", _compare)
     request = _ops_request(
         settings,
-        headers={ADMIN_ACTOR_HEADER: "spoofed"},
         token=OPS_READ_TOKEN,
     )
     context = require_ops_operator(request, scope="ops:read")
@@ -836,7 +835,6 @@ def test_canonical_ops_read_accepts_bff_and_service_principal(
     service = client.get(
         "/v1/ops/datasets",
         headers={
-            ADMIN_ACTOR_HEADER: "spoofed",
             OPS_SCOPE_HEADER: "ops:read",
             OPS_TOKEN_HEADER: OPS_READ_TOKEN,
         },

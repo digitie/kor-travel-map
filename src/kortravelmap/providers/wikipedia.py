@@ -45,6 +45,7 @@ from typing import Any, Final, Literal
 
 import jellyfish
 
+from kortravelmap.core.iso_datetime import parse_iso_datetime
 from kortravelmap.core.wikipedia_match import (
     EVIDENCE_MAX_BYTES,
     MATCH_METHOD_STRENGTH,
@@ -977,7 +978,7 @@ def _parse_timestamp(value: object) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = parse_iso_datetime(value.replace("Z", "+00:00"))
     except ValueError:
         return None
     return parsed if parsed.tzinfo is not None else None

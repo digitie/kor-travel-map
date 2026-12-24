@@ -52,7 +52,6 @@ import time
 from collections import Counter, OrderedDict, deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import (
     TYPE_CHECKING,
@@ -76,6 +75,7 @@ from kortravelmap.core.address import (
 )
 from kortravelmap.core.address_region import is_north_korea_address, sido_conflicts
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError, GeoRequestError
+from kortravelmap.core.iso_datetime import parse_iso_datetime
 from kortravelmap.dto import Address, Coordinate
 from kortravelmap.dto.geo_dataset import DatasetRef
 from kortravelmap.infra.outbound_http import GEO_CALL_TARGET, outbound_async_client
@@ -1318,7 +1318,7 @@ def _dataset_observation_fields(current: dict[str, Any]) -> dict[str, Any]:
     activated_at = current.get("activated_at")
     if isinstance(activated_at, str):
         with contextlib.suppress(ValueError):
-            fields["activated_at"] = datetime.fromisoformat(activated_at)
+            fields["activated_at"] = parse_iso_datetime(activated_at)
     months = current.get("reference_months")
     if isinstance(months, dict) and all(
         isinstance(key, str) and isinstance(value, str) for key, value in months.items()

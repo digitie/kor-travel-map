@@ -56,20 +56,25 @@
 **DB 이전은 앱을 재구축하기 전에 별도 컨테이너로 먼저 한다.** 운영 API는 시작할 때 DB를 올리지 않는다. 이미지와 DB의 schema
 head가 다르면 멈춘다. 이전이 끝나지 않았거나 실패했을 때 앱이 재시작을 되풀이하지 않게, 결과를 본 뒤 앱을 띄운다.
 
-1. 앱을 멈추기 전에 서버 키를 확인한다([access-keys.md](access-keys.md) §서버 키).
+1. 앱을 멈추기 전에 서버 키를 확인한다([access-keys.md](access-keys.md) §서버 키). 새 migration이 멈추는 조건도 이때 본다.
+   한 트랜잭션이라 마지막 migration이 멈추면 앞의 것까지 모두 되돌아간다.
 2. 도는 run과 대기 중인 run이 0인 것을 보고 Dagster와 API를 멈춘다.
 3. **새 API 이미지로** 아래를 실행한다. `KOR_TRAVEL_MAP_PG_DSN` 한 줄만 담은 권한 600 임시 파일을 쓰고 끝나면 지운다.
-   운영 `.env`를 통째로 넘기지 않는다. 오래 걸릴 수 있으니 접속이 끊겨도 계속 돌게 띄우고, 도중에 멈추지 않는다.
+   운영 `.env`를 통째로 넘기지 않는다. 오래 걸릴 수 있으니 접속이 끊겨도 계속 돌게 `-d`로 띄우고, 도중에 멈추지 않는다.
 
    ```bash
-   docker run --name map-db-upgrade --network <DB 네트워크> --env-file <DSN만 담은 임시 파일> \
+   docker run -d --name map-db-upgrade --network <DB 네트워크> --env-file <DSN만 담은 임시 파일> \
      -e KOR_TRAVEL_MAP_ALEMBIC_USE_SCHEMA_OWNER_ROLE=true \
      --entrypoint /bin/sh <새 API 이미지> \
      -ec '/usr/local/bin/python -I -m alembic upgrade head
           /usr/local/bin/python -I -m kortravelmap.infra.runtime_privileges'
+   docker logs -f map-db-upgrade
+   docker wait map-db-upgrade   # 종료 코드. 0이어야 한다
+   docker rm map-db-upgrade
    ```
 
-   둘째 명령은 새 표의 권한을 맞춘다. 빼면 앱이 새 표를 읽지 못한다.
+   둘째 명령은 새 표의 권한을 맞춘다. 빼면 앱이 새 표를 읽지 못한다. 끝난 컨테이너는
+   꼭 지운다. 남기면 `docker inspect`에 접속 문자열이 보이고 다시 돌릴 때 이름이 겹친다.
 4. 종료 코드가 0이고 DB의 `alembic_version`이 새 head인 것을 본 뒤 앱을 재구축한다. `alembic`은 한
    트랜잭션이라 실패하면 모두 되돌아가고, 이때는 이전 이미지를 그대로 다시 띄울 수 있다. 둘째 명령만 실패했으면 그것만 다시
    돌린다.
@@ -100,7 +105,8 @@ API는 이미지와 DB의 schema head가 다르면 시작하지 않는다. 어�
    넘기지 말고, `KOR_TRAVEL_MAP_PG_DSN` 한 줄만 담은 권한 600 임시 파일을 만들어 쓰고 끝나면 지운다.
 4. 이전 API 이미지로 `kortravelmap.infra.runtime_privileges`를 실행한다. 내리면서 다시 만든 표의 권한을 맞춘다. 명령은 위
    "DB 이전을 먼저 하기" 3번에서 `alembic` 줄만 뺀 것이다.
-5. 이전 이미지를 띄운다.
+5. 이전 이미지를 띄운다. `KOR_TRAVEL_MAP_MIGRATION_EXPECTED_HEAD`는 띄우는 이미지의 schema head와 같아야 한다. 다르면 API가
+   시작하지 않는다. Manager는 재구축할 때 이미지에서 읽어 넣는다.
 
 ```bash
 docker run --rm --network <DB 네트워크> --env-file <DSN만 담은 임시 파일> \

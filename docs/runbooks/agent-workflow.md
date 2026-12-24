@@ -117,8 +117,8 @@ gh pr checks <N> --watch              # lint + pytest unit/integration/fixture +
 gh pr merge <N> --merge --delete-branch
 ```
 
-- **CI green 전 머지 금지**(ADR-021/038). 3.11/3.12/3.13 모두 통과 확인 — 버전별
-  실패가 흔하다([failure-patterns §A3](./agent-failure-patterns.md)).
+- **CI green 전 머지 금지**(ADR-021/038). CI의 Python은 3.14 하나다. 로컬이 다른
+  버전이면 CI에서만 실패할 수 있다([failure-patterns §A3](./agent-failure-patterns.md)).
 
 ## 7. 머지 후 동기화
 

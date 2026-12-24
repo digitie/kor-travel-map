@@ -50,8 +50,8 @@ function useSettingsAccess() {
 function settingsDescription(audit: boolean, isAdmin: boolean) {
   if (audit) return "관리 화면 로그인·로그아웃 기록";
   return isAdmin
-    ? "외부 서비스 키, 관리자 비밀번호, 외부에 발급한 키를 관리합니다."
-    : "외부 서비스 키와 외부에 발급한 키의 상태를 확인합니다.";
+    ? "계정과 비밀번호, 외부 서비스 키, 외부에 발급한 키를 관리합니다."
+    : "내 비밀번호를 바꾸고 외부 서비스 키와 외부에 발급한 키의 상태를 확인합니다.";
 }
 
 /**
@@ -106,11 +106,7 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
         ),
         credentials: view !== "audit" && (
           <>
-            {isAdmin ? (
-              <div onSubmitCapture={guard.guardPasswordSubmit}>
-                <AdminPasswordSection sessionKey={sessionKey} />
-              </div>
-            ) : null}
+            <OwnPassword guard={guard} isAdmin={isAdmin} sessionKey={sessionKey} />
             <PublicApiKeySection
               key={sessionKey}
               apiKeys={apiKeys}
@@ -131,6 +127,24 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
         ) : null}
       </SettingsWorkspace>
     </AdminShell>
+  );
+}
+
+function OwnPassword({ guard, isAdmin, sessionKey }: {
+  guard: ReturnType<typeof useSettingsAccess>["guard"];
+  isAdmin: boolean;
+  sessionKey: string | null;
+}) {
+  // 관리자의 비밀번호는 위의 계정 구역(`AccountsPanel`)에서 바꾼다.
+  if (!sessionKey || isAdmin) return null;
+  return (
+    <div onSubmitCapture={guard.guardPasswordSubmit}>
+      <AdminPasswordSection
+        sessionKey={sessionKey}
+        title="내 비밀번호"
+        description="바꾸면 다른 기기에서는 로그아웃됩니다."
+      />
+    </div>
   );
 }
 

@@ -24,7 +24,7 @@ export function subscribeMapOps(listener: () => void) {
   };
 }
 
-// Map은 단일 관리자 계정이다. 세션 쿠키는 서버에서만 검증한다.
+// 세션 쿠키는 서버에서만 검증한다.
 export async function verifyMapOps(signal: AbortSignal) {
   const response = await fetch("/api/auth/session", {
     signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),

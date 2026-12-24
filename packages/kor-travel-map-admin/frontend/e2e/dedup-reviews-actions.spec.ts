@@ -6,6 +6,7 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
+import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 // 손으로 쓴 record shape 대신 **생성된 OpenAPI 스키마**에 바인딩한다(#308 리뷰).
 // 백엔드 DTO가 바뀌면 mock factory가 타입 불일치로 컴파일 실패 → mock-실계약 drift 감지.
@@ -421,6 +422,9 @@ async function mockDedupReviews(
  * accept/reject/ignore/merge(수동·자동)·취소·mutex·status filter·empty·error·bulk.
  */
 test.describe("admin/dedup-reviews actions", () => {
+  // 병합 단추는 관리자에게만 보인다.
+  test.beforeEach(({ page }) => installInertOpsLiveWebSocket(page));
+
   test("row click opens detail compare dialog with map and raw fields", async ({
     page,
   }) => {

@@ -27,7 +27,7 @@ import re
 from collections.abc import Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Final, Protocol
 
 from fastapi import Depends, Header, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
@@ -43,9 +43,11 @@ from kortravelcommon.service_tokens import (
 from kortravelcommon.web.callers import note_caller
 from kortravelcommon.web.external_keys import check_public_api_key, public_api_key_rejection
 from kortravelcommon.web.metrics_auth import MIN_METRICS_TOKEN_LENGTH, matches_metrics_bearer
+from pydantic import BaseModel
 
 from kortravelmap.api.admin_roles import (
     ADMIN,
+    ADMIN_ROLES_HEADER,
     ALL_ROLES,
     require_route_role,
     required_route_role,
@@ -102,6 +104,7 @@ __all__ = [
     "require_service_token",
     "require_public_api_key",
     "require_admin_destructive_enabled",
+    "require_admin_role",
     "resolve_admin_proxy_context",
     "service_token_matches",
 ]
@@ -264,6 +267,51 @@ class FeatureReferenceReconciliationServiceContext:
     principal_id: str
 
 
+class _Caller(Protocol):
+    @property
+    def actor(self) -> str: ...
+
+    @property
+    def roles(self) -> frozenset[str]: ...
+
+
+def record_owner(caller: _Caller) -> str | None:
+    """동작 기록을 볼 범위. 관리자는 모든 계정의 것(``None``), 나머지는 자기 것만."""
+    return None if ADMIN in caller.roles else caller.actor
+
+
+def shown_actor(caller: _Caller, actor: str | None) -> str | None:
+    """상태나 요청 기록에 붙은 계정 이름. 관리자가 아니면 다른 계정의 이름은 뺀다."""
+    return actor if record_owner(caller) in (None, actor) else None
+
+
+#: 이름이 꼭 문자열이어야 하는 응답에서 다른 계정을 부르는 말.
+OTHER_ACCOUNT: Final = "다른 계정"
+_REQUESTER_FIELDS: Final = frozenset({"operator", "requested_by"})
+
+
+def hide_requesters[Data](data: Data, caller: _Caller) -> Data:
+    """작업 응답에 든 요청 계정의 이름을 관리자가 아니면 가린다. 자기 이름은 남긴다.
+
+    목록의 요약과 상세가 같은 값을 갖도록 모든 자리를 한 번에 바꾼다(PinVi가 둘을 견준다).
+    """
+    if record_owner(caller) is None:
+        return data
+    stack: list[object] = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, list):
+            stack.extend(item)
+        elif isinstance(item, BaseModel | dict):
+            values = item if isinstance(item, dict) else item.__dict__
+            for name in _REQUESTER_FIELDS & values.keys():
+                if isinstance(values[name], str) and values[name] != caller.actor:
+                    values[name] = OTHER_ACCOUNT
+            if isinstance(item, BaseModel):  # dict는 작업 payload라 맨 위 항목만 본다.
+                stack.extend(values.values())
+    return data
+
+
 def _note_actor(request: Request, actor: str) -> None:
     """요청 로그(common ``RequestLogMiddleware``)의 ``actor`` 열 — 불투명 사용자 id(이메일 아님)."""
     state = getattr(request, "state", None)
@@ -358,6 +406,21 @@ def _admin_proxy_secret_matches(
     return bool(actual) and constant_time_equal(actual, expected.get_secret_value())
 
 
+def _reject_failed_admin_proxy(request: Request) -> None:
+    """관리자 proxy 헤더를 보냈는데 인증하지 못한 요청은 다른 인증으로 넘기지 않고 거절한다.
+
+    관리자 헤더와 자기 키를 함께 보내는 서버도 여기서 막힌다. PinVi는 관리자 proxy 비밀을 설정하면
+    둘 다 보내므로, 비밀이나 접속 주소가 맞지 않으면 서비스 키로 통과하지 않는다.
+    """
+
+    headers = (ADMIN_PROXY_SECRET_HEADER, ADMIN_ACTOR_HEADER, ADMIN_ROLES_HEADER)
+    if any(name in request.headers for name in headers):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="admin frontend proxy 인증 헤더가 유효하지 않습니다.",
+        )
+
+
 def resolve_admin_proxy_context(
     request: Request,
     settings: ApiSettings,
@@ -393,6 +456,8 @@ def resolve_admin_proxy_context(
             return None
     if not authorize_roles:
         return AdminProxyContext(actor=actor, roles=frozenset())
+    # 역할이 모자라 거절해도 요청 기록에 누구인지 남긴다.
+    _note_actor(request, actor)
     # BFF 인증을 통과한 뒤의 역할 거부는 403이다(서비스 token 경로로 넘기지 않는다).
     return AdminProxyContext(actor=actor, roles=_authorize_admin_roles(request, settings))
 
@@ -587,10 +652,10 @@ def require_ops_operator(
             authorize_roles=True,
         )
         if frontend is not None:
-            _note_actor(request, frontend.actor)
             return OpsOperatorContext(
                 actor=frontend.actor, scopes=OPS_ADMIN_SCOPES, roles=frontend.roles
             )
+        _reject_failed_admin_proxy(request)
 
     caller = _match_ops_key(request, ("ops:read", "ops:cancel", "ops:logs"), scope)
     bound = {
@@ -1071,11 +1136,10 @@ async def require_public_api_key(request: Request) -> None:
     settings = _settings(request)
     if not settings.public_api_key_required:
         return
-    if (
-        settings.admin_proxy_secret is not None
-        and resolve_admin_proxy_context(request, settings) is not None
-    ):
-        return
+    if settings.admin_proxy_secret is not None:
+        if resolve_admin_proxy_context(request, settings) is not None:
+            return
+        _reject_failed_admin_proxy(request)
     if service_token_matches(request):
         return
     keys = _public_api_keys(request)
@@ -1122,11 +1186,10 @@ def require_metrics_token(request: Request) -> None:
         )
 
 
-def require_admin_destructive_enabled(request: Request) -> None:
-    """``admin_destructive_enabled=False``면 파괴적 admin 작업을 403으로 차단한다.
+def require_admin_role(request: Request) -> None:
+    """관리자 역할이 아니면 403으로 거절한다.
 
-    파괴적 작업은 관리자 역할 전용이다. 역할은 router 의존성(``require_admin_frontend``)이 먼저
-    ``request.state.admin_roles``에 둔다.
+    역할은 router 의존성(``require_admin_frontend``)이 먼저 ``request.state.admin_roles``에 둔다.
     """
     settings = _settings(request)
     roles = getattr(getattr(request, "state", None), "admin_roles", None)
@@ -1138,7 +1201,12 @@ def require_admin_destructive_enabled(request: Request) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="관리자 역할을 확인할 수 없어 파괴적 작업을 거부합니다.",
         )
-    if not settings.admin_destructive_enabled:
+
+
+def require_admin_destructive_enabled(request: Request) -> None:
+    """관리자 역할이 아니거나 ``admin_destructive_enabled=False``면 403으로 차단한다."""
+    require_admin_role(request)
+    if not _settings(request).admin_destructive_enabled:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=("파괴적 admin 작업이 비활성화되어 있습니다 (admin_destructive_enabled=False)."),

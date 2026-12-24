@@ -25,6 +25,12 @@ async function proxy(
       { status: 401, headers: { "cache-control": "no-store" } },
     );
   }
+  if (session.status === "password_change") {
+    return Response.json(
+      { error: "PASSWORD_CHANGE_REQUIRED" },
+      { status: 403, headers: { "cache-control": "no-store" } },
+    );
+  }
   if (session.status !== "valid") {
     return new Response(null, {
       status: 503,

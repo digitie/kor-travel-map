@@ -227,9 +227,9 @@ def test_api_tests_are_split_without_losing_tests_or_the_coverage_gate() -> None
     assert f"--shard ${{{{ matrix.shard }}}} --shards {shards}" in plan
     assert api_steps["Upload API shard record"]["with"]["name"] == "shard-api-${{ matrix.shard }}"
 
-    # required check `pytest (Python 3.12)`은 판정 job이 낸다. unit이나 api가 실패·취소·건너뜀이면
+    # required check `pytest`은 판정 job이 낸다. unit이나 api가 실패·취소·건너뜀이면
     # 첫 단계가 막고, 조각의 합과 coverage는 그다음에 본다.
-    assert gate["name"] == "pytest (Python 3.12)"
+    assert gate["name"] == "pytest"
     assert gate["needs"] == ["unit", "api"]
     assert gate["if"] == "${{ !cancelled() }}"
     assert all("if" not in step for step in gate["steps"])
@@ -265,7 +265,7 @@ def test_shard_tools_and_gate_use_one_pinned_common_commit() -> None:
 
 
 #: CI·정적 검사·운영 이미지가 함께 쓰는 Python. 올릴 때 이 값과 아래가 읽는 파일을 같이 바꾼다.
-_PYTHON = "3.12"
+_PYTHON = "3.14"
 
 
 @pytest.mark.unit

@@ -34,7 +34,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.api import dagster_graphql
-from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext, require_ops_operator
+from kortravelmap.api.auth import (
+    OPS_ACTOR,
+    OpsOperatorContext,
+    record_owner,
+    require_ops_operator,
+)
 from kortravelmap.api.db import get_session
 from kortravelmap.api.ops_actions import (
     ActionHttpResult,
@@ -332,7 +337,7 @@ async def list_ops_action_history(
     service: Annotated[OpsActionService, Depends(get_ops_action_service)],
 ) -> Any:
     """``?target_kind=&target_id=&page_size=&cursor=`` — 현재 주체가 실행할 수 있는 그 대상 kind
-    동작만. 다른 actor의 행도 보인다(재생·복구는 같은 actor만). cursor는 ``ops.cursor`` 서명."""
+    동작만. 관리자는 모든 계정의 행을, 운영자는 자기 행만 본다. cursor는 ``ops.cursor`` 서명."""
     from time import monotonic
 
     from kortravelmap.api.routers.ops_logs import _cursor_codec
@@ -355,7 +360,8 @@ async def list_ops_action_history(
         return _history_problem(request, 422, "INVALID_QUERY")
     codec = _cursor_codec(request)
     fingerprint = query_fingerprint(
-        "created_at_desc", {"target_kind": target_kind, "target_id": target_id}
+        "created_at_desc",
+        {"target_kind": target_kind, "target_id": target_id, "actor": record_owner(context)},
     )
     before: tuple[str, int] | None = None
     if cursor is not None:

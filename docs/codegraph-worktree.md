@@ -59,7 +59,7 @@ git worktree add -b sandbox/claude /mnt/f/dev/kor-travel-map-claude main
 
 # 3) 개발 셋업도 같은 WSL 경로에서 실행
 cd /mnt/f/dev/kor-travel-map-claude
-uv venv --python 3.12
+uv venv --python 3.14
 uv pip install -e ".[dev]"
 
 # 4) codegraph CLI 전역 설치 — WSL npm 글로벌

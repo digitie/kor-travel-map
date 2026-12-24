@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 from urllib.parse import urlparse
 
+from kortravelmap.core.iso_datetime import parse_iso_datetime
 from kortravelmap.curation_import import parse_curation_csv
 
 if TYPE_CHECKING:
@@ -379,7 +380,7 @@ def _enum_string(value: object, allowed: frozenset[str], *, path: str) -> str:
 def _aware_datetime(value: object, *, path: str) -> datetime:
     text = _nonempty_string(value, path=path)
     try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        parsed = parse_iso_datetime(text.replace("Z", "+00:00"))
     except ValueError as exc:
         raise CurationProvenanceError(f"{path}는 ISO-8601 datetime이어야 합니다.") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:

@@ -7,7 +7,7 @@ name = "kor-travel-map-api"
 version = "0.2.0-dev"
 description = "FastAPI/OpenAPI backend for kor-travel-map (intranet-only, no auth)."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 license = { text = "GPL-3.0-or-later" }
 authors = [{ name = "digitie" }]
 keywords = ["pinvi", "kor-travel-map", "api", "openapi", "fastapi"]
@@ -16,7 +16,7 @@ classifiers = [
   "Intended Audience :: Developers",
   "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.14",
   "Typing :: Typed",
 ]
 # 본 패키지는 monorepo 동기 release. 메인 패키지와 동일 version 유지.
@@ -68,13 +68,13 @@ namespaces = true
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "PIE", "PT", "RET", "SIM", "TID"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.14"
 strict = true
 warn_unused_ignores = true
 plugins = ["pydantic.mypy"]

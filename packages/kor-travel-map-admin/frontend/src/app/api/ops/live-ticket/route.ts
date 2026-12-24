@@ -38,6 +38,7 @@ export async function POST(request: NextRequest) {
     return problem(403, "INVALID_ORIGIN");
   }
   const session = await verifyAdminRequest(request);
+  if (session.status === "password_change") return problem(403, "PASSWORD_CHANGE_REQUIRED");
   if (session.status !== "valid") {
     return problem(401, "AUTH_REQUIRED");
   }

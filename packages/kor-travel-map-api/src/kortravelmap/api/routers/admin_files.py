@@ -46,7 +46,11 @@ from kortravelmap.settings import KorTravelMapSettings
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kortravelmap.api.auth import require_admin_destructive_enabled
+from kortravelmap.api.auth import (
+    AdminProxyContext,
+    require_admin_destructive_enabled,
+    require_admin_frontend,
+)
 from kortravelmap.api.db import get_read_snapshot_session, get_session
 from kortravelmap.api.domain_command_service import (
     domain_command_transaction,
@@ -515,6 +519,7 @@ async def file_events(
 @idempotent_domain_command("admin.managed-file.rescan")
 async def rescan_files(
     body: RescanRequest,
+    context: Annotated[AdminProxyContext, Depends(require_admin_frontend)],
     session: Annotated[AsyncSession, Depends(get_session)],
     request: Request,
 ) -> ManagedFileRescanResponse:
@@ -552,7 +557,7 @@ async def rescan_files(
                     e2e_backup_ttl_days=(
                         core_settings.file_registry_e2e_backup_ttl_days
                     ),
-                    actor="scan:api:rescan",
+                    actor=context.actor,
                 )
             )
 
@@ -564,7 +569,7 @@ async def rescan_files(
     if backfill_requested:
         async with domain_command_transaction(session):
             backfilled = await backfill_offline_upload_rows(
-                session, actor="scan:api:rescan"
+                session, actor=context.actor
             )
         if backfilled:
             results.append(
@@ -600,6 +605,7 @@ async def rescan_files(
 @idempotent_domain_command("admin.managed-file.purge")
 async def purge_file(
     file_id: int,
+    context: Annotated[AdminProxyContext, Depends(require_admin_frontend)],
     session: Annotated[AsyncSession, Depends(get_session)],
     request: Request,
 ) -> ManagedFilePurgeResponse:
@@ -640,7 +646,7 @@ async def purge_file(
         await file_registry.mark_deleted(
             session,
             file_id=file_id,
-            actor="api:admin:purge",
+            actor=context.actor,
             detail={"reason": row.orphan_reason, "via": "admin_files.purge"},
             purged=True,
         )

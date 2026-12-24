@@ -151,11 +151,14 @@ function listBody(items: unknown[]) {
  * mock이 무조건 200을 주면 그 위반이 테스트에서 보이지 않는다 — 앞선 판이 정확히
  * 그렇게 결함을 통과시켰다.
  */
-function context(decisionStatus = 0) {
+function context(decisionStatus = 0, role = "admin") {
   const calls: Recorded[] = [];
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes("/v1/admin/me")) {
+        return jsonResponse({ data: { actor: "tester", roles: [role] }, meta: META });
+      }
       if (url.includes("/decisions")) {
         if (decisionStatus !== 0) {
           calls.push({ url, init, status: decisionStatus });
@@ -217,11 +220,12 @@ function decisionPayload(calls: Recorded[]): Record<string, unknown> {
   return JSON.parse(String(call?.init?.body)) as Record<string, unknown>;
 }
 
-async function openCase(decisionStatus = 0) {
-  const { calls, wrapper } = context(decisionStatus);
+async function openCase(decisionStatus = 0, role = "admin") {
+  const { calls, wrapper } = context(decisionStatus, role);
   render(<ManualProviderDedupClient />, { wrapper });
   fireEvent.click(await screen.findByRole("button", { name: /f_manual_1/ }));
   await screen.findByRole("heading", { name: "판정" });
+  if (role === "admin") await screen.findByRole("radio", { name: /병합/ });
   return calls;
 }
 
@@ -262,6 +266,13 @@ describe("M05-5 admin 판정 화면", () => {
         (screen.getByRole("radio", { name }) as HTMLInputElement).checked,
       ).toBe(false);
     }
+  });
+
+  it("운영자에게는 되돌릴 수 없는 판정을 내놓지 않는다", async () => {
+    await openCase(0, "operator");
+    fillReason("중복 아님");
+    expect(screen.getAllByRole("radio")).toHaveLength(1);
+    expect(submitDisabled()).toBe(false);
   });
 
   it("사유가 비어 있으면 제출을 막는다", async () => {

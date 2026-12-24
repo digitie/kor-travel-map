@@ -15,6 +15,10 @@ from kortravelmap.infra.backup import (
     validate_backup_id,
 )
 
+needs_permission_checks = pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root는 권한 없는 폴더도 읽는다"
+)
+
 
 def _write_artifact(root, backup_id: str, *, created_at: str) -> None:
     backup_dir = root / backup_id
@@ -58,6 +62,30 @@ def test_list_backup_artifacts_reads_manifest_and_sorts_newest_first(tmp_path) -
     assert artifacts[0].components["postgres_app"] == "postgres/kor_travel_map.dump"
     assert artifacts[0].checksum_count == 2
     assert artifacts[0].byte_size > 0
+
+
+@needs_permission_checks
+@pytest.mark.parametrize("locked", ["parent", "root", "artifact", "meta"])
+def test_list_backup_artifacts_unreadable_directory_is_an_error(tmp_path, locked: str) -> None:
+    """권한이 없는 폴더를 "없음"으로 읽으면 등록된 백업이 모두 사라진 것으로 기록된다."""
+    root = tmp_path / "mount" / "backups"
+    _write_artifact(root, "backup-1", created_at="2026-06-06T01:00:00Z")
+    target = {
+        "parent": root.parent,
+        "root": root,
+        "artifact": root / "backup-1",
+        "meta": root / "backup-1" / "meta",
+    }[locked]
+    target.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            list_backup_artifacts(root)
+    finally:
+        target.chmod(0o700)
+
+
+def test_list_backup_artifacts_missing_root_is_empty(tmp_path) -> None:
+    assert list_backup_artifacts(tmp_path / "absent") == ()
 
 
 def test_backup_artifact_missing_manifest_is_visible(tmp_path) -> None:
@@ -189,16 +217,14 @@ def test_list_db_backups_missing_root_is_empty(tmp_path) -> None:
     assert list_db_backups(tmp_path / "absent") == ()
 
 
-@pytest.mark.skipif(
-    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root는 권한 없는 폴더도 읽는다"
-)
-@pytest.mark.parametrize("locked", ["root", "role"])
+@needs_permission_checks
+@pytest.mark.parametrize("locked", ["parent", "root", "role"])
 def test_list_db_backups_unreadable_directory_is_an_error(tmp_path, locked: str) -> None:
     from kortravelmap.infra.backup import DbBackupRootError, list_db_backups
 
-    root = tmp_path / "backups"
+    root = tmp_path / "mount" / "backups"
     (root / "map_app").mkdir(parents=True)
-    target = root if locked == "root" else root / "map_app"
+    target = {"parent": root.parent, "root": root, "role": root / "map_app"}[locked]
     target.chmod(0)
     try:
         with pytest.raises(DbBackupRootError):

@@ -18,7 +18,7 @@ admin field-override는 재적재에도 남는다(`feature.apply_provider_featur
    상세 `GET /v1/admin/features/{feature_id}`에는 `ETag` 헤더가 없다 — 그 값을 쓰면 `If-Match`가 비어
    428 `PRECONDITION_REQUIRED`다(2026-11-11 운영 적용에서 실측, admin acceptance spec도 `/revision`을 쓴다).
 2. `POST /v1/admin/features/{feature_id}/field-overrides`
-   - 헤더: `If-Match: <ETag>`, `Idempotency-Key: <새 UUID>`, admin proxy 헤더(`X-Kor-Travel-Map-Admin-Proxy-Secret`, `X-Kor-Travel-Map-Actor`) — admin UI 컨테이너 안에서 보낸다.
+   - 헤더: `If-Match: <ETag>`, `Idempotency-Key: <새 UUID>`, admin proxy 헤더(`X-Kor-Travel-Map-Admin-Proxy-Secret`, `X-Kor-Travel-Map-Actor`, `X-Kor-Travel-Map-Roles: operator`) — admin UI 컨테이너 안에서 보낸다.
    - 본문: `{"reason_code": "source_data_error", "values": {"core.category": "<바꿀 값>"}}`
 3. 응답 200과 새 `ETag`를 확인하고, `GET`으로 `category`가 바뀐 것을 본다.
 

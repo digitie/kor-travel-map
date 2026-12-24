@@ -66,6 +66,7 @@ from kortravelmap.api import (
 from kortravelmap.api.auth import (
     OPS_AUTH_ERROR_RESPONSES,
     OpsOperatorContext,
+    hide_requesters,
     require_ops_operator,
 )
 from kortravelmap.api.dagster_graphql import DagsterUrlConfigurationError, DagsterUrls
@@ -1219,6 +1220,7 @@ def _parse_dagster_overview(
 )
 async def list_executions(
     session: Annotated[AsyncSession, Depends(get_session)],
+    context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
     kind: Annotated[ExecutionKind | None, Query()] = None,
     status_filter: Annotated[ExecutionState | None, Query(alias="status")] = None,
     provider_dataset_id: Annotated[int | None, Query(ge=1)] = None,
@@ -1282,7 +1284,9 @@ async def list_executions(
         ) from exc
     return PipelineExecutionsListResponse(
         data=PipelineExecutionsData(
-            items=[_record_from_execution(item) for item in page.items],
+            items=[
+                hide_requesters(_record_from_execution(item), context) for item in page.items
+            ],
             canonical_url=_canonical_list_url(
                 "/v1/ops/pipeline/executions",
                 (
@@ -1411,6 +1415,7 @@ async def get_execution_detail(
     kind: ExecutionKind,
     execution_id: UUID,
     session: Annotated[AsyncSession, Depends(get_read_snapshot_session)],
+    context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
     level: Annotated[JobEventLevel | None, Query()] = None,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query()] = None,
@@ -1427,7 +1432,7 @@ async def get_execution_detail(
         cursor=cursor,
     )
     return PipelineExecutionDetailResponse(
-        data=data,
+        data=hide_requesters(data, context),
         meta=make_meta(started_at=started_at),
     )
 
@@ -1456,9 +1461,10 @@ async def _cancel_execution(
             reason=body.reason if body is not None else None,
         )
     except pipeline_cancellation_service.PipelineCancellationServiceError as exc:
+        hide_requesters(exc.detail, context)
         raise cancellation_to_http_exception(exc) from exc
     return PipelineCancellationResponse(
-        data=record,
+        data=hide_requesters(record, context),
         meta=make_meta(started_at=started_at),
     )
 
@@ -2182,7 +2188,7 @@ async def preview_pipeline_update_request(
 async def run_pipeline_update_request_now(
     request_id: UUID,
     session: Annotated[AsyncSession, Depends(get_session)],
-    _context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
+    context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
     _body: FeatureUpdateRequestRunNowRequest | None = None,
 ) -> FeatureUpdateRequestMutationResponse:
     started_at = perf_counter()
@@ -2194,10 +2200,13 @@ async def run_pipeline_update_request_now(
             )
     except feature_update_service.FeatureUpdateServiceError as exc:
         raise to_http_exception(exc) from exc
-    return feature_update_service.persisted_response(
-        result,
-        started_at=started_at,
-        status_url_prefix=_UPDATE_REQUEST_STATUS_URL_PREFIX,
+    return hide_requesters(
+        feature_update_service.persisted_response(
+            result,
+            started_at=started_at,
+            status_url_prefix=_UPDATE_REQUEST_STATUS_URL_PREFIX,
+        ),
+        context,
     )
 
 

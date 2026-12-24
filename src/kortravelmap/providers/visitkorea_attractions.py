@@ -57,6 +57,7 @@ from kortravelmap.core.address import (
     normalize_phone_number,
 )
 from kortravelmap.core.ids import make_feature_id, make_payload_hash, make_source_record_key
+from kortravelmap.core.iso_datetime import parse_iso_datetime
 from kortravelmap.core.providers import normalize_provider_name
 from kortravelmap.core.visitor_text import clean_text, http_url
 from kortravelmap.dto import (
@@ -711,7 +712,7 @@ def _aware(value: object) -> datetime | None:
         parsed = value
     elif isinstance(value, str) and value:
         try:
-            parsed = datetime.fromisoformat(value)
+            parsed = parse_iso_datetime(value)
         except ValueError:
             return None
     else:

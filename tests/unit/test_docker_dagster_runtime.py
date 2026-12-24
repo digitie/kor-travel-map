@@ -694,7 +694,6 @@ def test_docker_compose_isolates_provider_credentials_from_api() -> None:
         "KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET",
         "KOR_TRAVEL_MAP_ADMIN_FEATURE_CREATE_TOKEN",
         "KOR_TRAVEL_MAP_UI_ADMIN_USERNAME",
-        "KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES",
         "KOR_TRAVEL_MAP_UI_ADMIN_PASSWORD_HASH",
         "KOR_TRAVEL_MAP_UI_SESSION_SECRET",
         "KOR_TRAVEL_MAP_UI_TRUSTED_PROXY_HOPS",
@@ -6651,8 +6650,8 @@ def test_runtime_docker_images_are_multistage_and_non_root() -> None:
     frontend = _dockerfile("frontend.Dockerfile")
 
     base = (
-        "python:3.12-slim-trixie@sha256:"
-        "d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14"
+        "python:3.14-slim-trixie@sha256:"
+        "6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0"
     )
     for image in (api, dagster):
         assert image.count(f"FROM {base} AS ") == 2

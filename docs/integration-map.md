@@ -114,13 +114,13 @@
   policy, preview, claim, update-request 등 나머지 mutation은 service principal에 항상 `403`이고
   trusted frontend BFF만 실행한다. token 누락은 `401`, token 또는 결박 불일치는 `403`, token이
   있는데 scope가 없거나 알 수 없는 값이면 `422` RFC7807이다. 감사 actor는 설정값이 아닌
-  코드 상수 `service:pinvi`이며 요청 `X-Kor-Travel-Map-Actor`를 신뢰하지 않는다. 제거된
+  코드 상수 `service:pinvi`다. 관리자 헤더(`X-Kor-Travel-Map-Actor` 등)를 함께 보낸 요청은 `403`이다. 제거된
   `KOR_TRAVEL_MAP_API_OPS_ACTOR`가 존재하면 API 시작을 거부한다. T-VN-41F1J의 fixture
   secret은 `PUT|GET /v1/ops/contract-fixtures/c6c-cancel-probe/{transaction_id}`와
   `POST .../{transaction_id}/finalize` + `ops:fixture`에만 결박하고, actor는 코드 상수
   `service:docker-manager`다. fixture token은 read/cancel token이나 PinVi 권한을 넓히지 않는다.
-- 관리자 BFF 요청에는 세션 기준 역할 `X-Kor-Travel-Map-Roles`(`viewer`·`operator`·`admin`, BFF 환경
-  `KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES`)가 붙는다. production API는 이 헤더가 없거나 틀리면 `403`이다.
+- 관리자 BFF 요청에는 로그인한 계정의 역할 `X-Kor-Travel-Map-Roles`(`admin`·`operator`, 로그인 기록만 `viewer`)가
+  붙는다([ADR-140](adr/140-admin-accounts.md)). production API는 이 헤더가 없거나 틀리면 `403`이다.
   서비스 token principal은 역할이 없고 위 결박만 따른다. 등급 표는
   `docs/architecture/admin-login-proxy-public-api-keys.md` 2026-12-17 개정.
 - 이 principal은 canonical datasets/pipeline router에만 적용한다. 기존 trusted frontend BFF는
@@ -718,6 +718,9 @@ Pinvi 소비자 PR은 이 owner 계약이 병합된 뒤 admin OpenAPI를 exact v
     `KOR_TRAVEL_MAP_API_OPS_TIMELINE_PEERS`(JSON — `app`·`targets`·`ops_base_url`·`token_header`·`token`·`extra_headers`)뿐이다(SSRF 금지).
   - **PinVi 연동**: `list_system_logs`는 `/v1/ops/logs?source=system`과 정확 단계·logger 필터 또는
     404·405 때 쓰는 `/v1/ops/system-logs` 모두 `ops:logs`가 필요하다. `ops:read`로 대신하지 않는다.
+    서비스 키는 관리자가 아니므로 타임라인에 `action` 행이 없고 로그와 `calls/inbound`의 `actor`는 다른 계정이면 null이다.
+    작업 목록, 상세, 취소, 데이터셋 응답의 `operator`와 `requested_by`는 다른 계정이면 "다른 계정"이다.
+    PinVi가 목록과 상세의 값을 견주므로 두 곳에 같은 문구를 넣는다.
     `list_ops_api_call_logs`는 `/v1/ops/calls/inbound`와 별칭 `/v1/ops/api-call-logs`에 `ops:read`를 쓴다.
     `system-logs` 별칭의 `source`는 logger 이름
     (`kortravelmap.` 접두 생략)이고 `request_id`는 이제 서버 필터다.

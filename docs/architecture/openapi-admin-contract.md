@@ -1160,8 +1160,10 @@ queued/running job을 best-effort로 `cancelled` 전이한다. 이미 `done` / `
   `x.map.import_job`(job_id·job_kind·status·dagster_run_id·root_id·request_id), `x.map.import_job_event`(job_id),
   `x.map.feature_update_request`(request_id·job_id), `x.map.offline_upload`(upload_id·provider_dataset_id·status),
   `x.map.poi_cache_target`(target_id), `x.map.provider_sync`, `x.map.dataset_projection`, `x.map.dagster_schedules`.
-  생산 지점은 `docs/architecture/data-model.md` §9.12. common 기본 topic(`dagster.*`·`log.tail`·지표)은 선언만 돼
-  있고 PR2(브리지)·PR3(로그)에서 이벤트가 온다.
+  생산 지점은 `docs/architecture/data-model.md` §9.12. common 기본 topic(`dagster.*`·`log.tail`·지표)도
+  받는다. 동작 기록(`action`)은 작업한 계정이 들어 있어 구독할 수 없다. REST의 동작 이력·감사 로그·타임라인은
+  관리자에게 모든 계정의 것을, 운영자에게 자기 것만 준다. 요청·시스템 로그와 작업 목록은 행을 두고 남의 이름만 가린다.
+  옛 `/v1/ops/pipeline`·`/v1/ops/datasets` 응답은 문자열이 필요해 "다른 계정"을 넣는다.
 - **재개·lease·polling**: 구독 `since` = `GET /ops/capabilities`의 `meta.live_cursor`(또는 `hb.delivered_through`),
   연결 lease 15분 뒤 `bye{reauth}`·4000. `GET /ops/live/events?subs=<b64url JSON>`이 polling 대체다(ops REST 인증).
 - **admin UI**: `src/api/live.ts`의 `useOpsLiveInvalidation`이 common `useOpsLive` 위의 무효화 어댑터다 — cursor를

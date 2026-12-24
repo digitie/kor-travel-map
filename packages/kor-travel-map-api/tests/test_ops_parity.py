@@ -313,6 +313,12 @@ def test_work_item_projection_and_actions() -> None:
     assert {a.action: a.disabled_reason for a in item.allowed_actions} == {
         "request.cancel": None, "request.dispatch": None,
     }
+    # 다른 계정이 요청한 작업도 상태는 보이고 이름만 빠진다.
+    roles = frozenset({"viewer", "operator"})
+    for actor, shown in (("second", None), ("admin", "admin")):
+        operator = ActionPrincipal(actor, True, True, roles=roles)
+        seen = ops_parity.work_item_from_root(_root(), operator)
+        assert (seen.actor, seen.status) == (shown, item.status)
     done = ops_parity.work_item_from_root(_root(status="done"), ADMIN)
     assert {a.action: a.disabled_reason for a in done.allowed_actions} == {
         "request.cancel": "ALREADY_TERMINAL", "request.dispatch": "NOT_QUEUED",

@@ -609,6 +609,10 @@ def _wiring_satisfied(row: RoutePolicyMatrixRow) -> bool:
     raise RoutePolicyError(f"unknown route policy: {row.policy!r}")  # pragma: no cover
 
 
+def _route_group(path: str) -> str:
+    return "/".join(path.split("/", 3)[:3])
+
+
 def _role_override_problems(matrix: tuple[RoutePolicyMatrixRow, ...]) -> list[str]:
     """``ADMIN_ROLE_OVERRIDES``가 실제 ``operator`` route·method만 가리키는지 확인한다."""
 
@@ -617,13 +621,14 @@ def _role_override_problems(matrix: tuple[RoutePolicyMatrixRow, ...]) -> list[st
     for row in matrix:
         if row.policy is RoutePolicy.OPERATOR:
             operator_methods.setdefault(row.path, set()).update(row.methods)
-    # admin router를 끈 profile에서는 검사할 route가 없다 — 같은 prefix route가 있을 때만 본다.
-    admin_mounted = any(path.startswith("/v1/admin/") for path in mounted)
+    # admin이나 ops router를 끈 profile에서는 검사할 route가 없다 — 같은 묶음(``/v1/admin``,
+    # ``/v1/ops``)의 route가 있을 때만 본다.
+    groups = {_route_group(path) for path in mounted}
     return [
         f"{method} {path}: ADMIN_ROLE_OVERRIDES entry does not match an operator route "
         "— remove or fix the role override"
         for method, path in sorted(ADMIN_ROLE_OVERRIDES)
-        if (path in mounted or admin_mounted)
+        if _route_group(path) in groups
         and method not in operator_methods.get(path, set())
     ]
 

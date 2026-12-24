@@ -11,6 +11,7 @@ import {
   usePoiCacheTargets,
   useUpsertPoiCacheTargetMutation,
 } from "@/api/poiCacheTargets";
+import { useIsAdmin } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -93,6 +94,7 @@ function usePoiCacheTargetsClientController() {
   const upsert = useUpsertPoiCacheTargetMutation();
   const remove = useDeletePoiCacheTargetMutation();
   const confirm = useConfirm();
+  const isAdmin = useIsAdmin();
   const nearby = useNearbyFeaturesByTarget(
     selectedTarget
       ? {
@@ -181,6 +183,7 @@ function usePoiCacheTargetsClientController() {
         enableSorting: false,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => {
+          if (!isAdmin) return null;
           const target = row.original;
           const removing =
             remove.isPending &&
@@ -232,7 +235,7 @@ function usePoiCacheTargetsClientController() {
         },
       },
     ],
-    [confirm, remove, targets.isFetching],
+    [confirm, isAdmin, remove, targets.isFetching],
   );
 
   const nearbyColumns = useMemo<ColumnDef<NearbyRow, unknown>[]>(

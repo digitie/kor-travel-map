@@ -88,6 +88,7 @@ from kortravelmap.infra.feature_subtype import (
     EXTERNAL_GEOMETRY_KINDS,
     EXTERNAL_GEOMETRY_UNION_SQL,
 )
+from kortravelmap.infra.path_probe import is_dir
 from kortravelmap.infra.primary_source import PRIMARY_SOURCE_DRIFT_SQL
 from kortravelmap.settings import BACKUP_LAST_SUCCESS_WARN_HOURS_DEFAULT
 
@@ -1045,13 +1046,13 @@ def _check_f9_backup_staleness(
     artifacts: Iterable[BackupArtifact] = ()
     scan_error: str | None = None
     root_missing = False
-    if backup_root is not None and not backup_root.expanduser().is_dir():
-        # 스캔하기 전에 자리 자체가 있는지 먼저 본다. 없는 경로를 스캔하면 빈 튜플이
-        # 돌아와 "성공 기록이 하나도 없다"로 읽히는데, 그것은 관측이 아니라 오해다.
-        root_missing = True
-    elif backup_root is not None:
+    if backup_root is not None:
         try:
-            artifacts = list_backup_artifacts(backup_root)
+            # 스캔하기 전에 자리 자체가 있는지 먼저 본다. 없는 경로를 스캔하면 빈 튜플이
+            # 돌아와 "성공 기록이 하나도 없다"로 읽히는데, 그것은 관측이 아니라 오해다.
+            root_missing = not is_dir(backup_root.expanduser())
+            if not root_missing:
+                artifacts = list_backup_artifacts(backup_root)
         except (OSError, UnicodeDecodeError, BackupArtifactError) as exc:
             # **artifact 하나가 리포트 전체를 죽이면 안 된다.** `list_backup_artifacts`는
             # `BackupArtifactError`만 잡고 `OSError`·`UnicodeDecodeError`는 흘려보내는데,

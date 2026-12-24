@@ -12,6 +12,7 @@ import {
   type Place,
   type Result,
 } from "@/api/place-research";
+import { AdminOnly } from "@/components/admin-only";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -133,17 +134,19 @@ function Photos({ place, busy, submit }: Props) {
               원본 출처
             </a>
           </figcaption>
-          <Button
-            disabled={busy}
-            variant="outline"
-            size="sm"
-            type="button"
-            onClick={() =>
-              submit({ action: "remove", place, id: photo.photo_id })
-            }
-          >
-            사진 삭제
-          </Button>
+          <AdminOnly>
+            <Button
+              disabled={busy}
+              variant="outline"
+              size="sm"
+              type="button"
+              onClick={() =>
+                submit({ action: "remove", place, id: photo.photo_id })
+              }
+            >
+              사진 삭제
+            </Button>
+          </AdminOnly>
         </figure>
       ))}
     </div>
@@ -278,15 +281,17 @@ export function Editor({
             onChange={(value) => put({ sources: value })}
           />
           <div className="flex justify-between gap-3">
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={editing}
-              onClick={() => submit({ action: "delete", place })}
-            >
-              조사 결과 삭제
-            </Button>
-            <Button type="submit" disabled={!!hoursError}>
+            <AdminOnly>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={editing}
+                onClick={() => submit({ action: "delete", place })}
+              >
+                조사 결과 삭제
+              </Button>
+            </AdminOnly>
+            <Button className="ml-auto" type="submit" disabled={!!hoursError}>
               수정 저장
             </Button>
           </div>

@@ -30,11 +30,11 @@
 
 ### A3 — 로컬과 CI의 Python 버전 차이
 
-- **증상**: 로컬 green, CI `pytest (Python 3.12)`만 red. CI와 운영 이미지는 3.12 하나다(2026-12-22).
+- **증상**: 로컬 green, CI `pytest`만 red. CI와 운영 이미지는 3.14 하나다.
 - **원인**: 로컬이 다른 버전이고 버전 한정 API를 썼다. 실제 사례(CI가 3.11도 돌던 때): `typing.Protocol.__protocol_attrs__`는
   **3.12+ 전용** — 3.11엔 없어 AttributeError.
 - **회피**: 버전 비의존 코드. Protocol 멤버 열거가 필요하면 `__protocol_attrs__`
-  대신 **명시 필드 집합**을 쓴다. 로컬 시험도 3.12로 돌린다.
+  대신 **명시 필드 집합**을 쓴다. 로컬 시험도 3.14로 돌린다.
 
 ### A4 — OpenAPI drift 게이트 red (debug-ui 라우터 변경)
 

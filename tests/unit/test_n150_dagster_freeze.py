@@ -1118,7 +1118,7 @@ def test_a_skipped_tick_with_a_reason_handled_an_event_and_is_not_caught_up(
 
     Dagster run-status sensor 감싸개는 사용자 함수가 돌려준 값을 내고 그 tick을 끝낸다 — tick은
     SKIPPED지만 사건 하나를 처리했고, 실패가 몰리면 뒤에 사건이 남아 있다. 처리할 사건이 없던
-    tick만 사유가 없다(감싸개가 아무것도 내지 않는다).
+    tick만 사유가 없거나 Dagster가 정한 문구다(감싸개가 아무것도 내지 않는다).
     """
 
     fake = _FakeDagster()
@@ -1130,6 +1130,32 @@ def test_a_skipped_tick_with_a_reason_handled_an_event_and_is_not_caught_up(
     # 사유 있는 SKIPPED 세 번은 따라잡음이 아니다 — 그 뒤 사유 없는 tick을 서로 다른 두 시각에 본다.
     assert fake.calls.count("ticks") == 5
     assert clock.sleeps == [90.0, 30.0, 30.0, 30.0, 30.0]
+
+
+_EMPTY_TICK = "Sensor function returned an empty result"
+
+
+@pytest.mark.parametrize(
+    ("reason", "caught_up"),
+    [
+        (_EMPTY_TICK, True),
+        ("", True),
+        (f"{_EMPTY_TICK}: r9", False),
+        (f" {_EMPTY_TICK}", False),
+    ],
+)
+def test_only_the_exact_empty_tick_message_counts_as_no_event(
+    tmp_path: Path, reason: str, caught_up: bool
+) -> None:
+    """Dagster 1.13.35는 처리할 사건이 없던 tick에도 정해진 문구를 사유로 넣는다."""
+
+    fake = _FakeDagster()
+    sensor = "feature_update_request_failure_sensor"
+    fake.tick_script = [{sensor: ("SKIPPED", reason)}] * 2
+    clock = _Clock()
+
+    assert _freeze(fake, tmp_path / "freeze.json", clock) == 0
+    assert fake.calls.count("ticks") == (2 if caught_up else 4)
 
 
 def test_resume_restores_run_status_sensors_left_off_while_runs_exist(tmp_path: Path) -> None:

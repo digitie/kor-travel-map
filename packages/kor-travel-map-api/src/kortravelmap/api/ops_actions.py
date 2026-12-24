@@ -54,12 +54,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
@@ -109,7 +110,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.api import dagster_schedule_service
 from kortravelmap.api.admin_roles import ADMIN, ALL_ROLES, OPERATOR
-from kortravelmap.api.auth import OPS_ACTOR
+from kortravelmap.api.auth import OPS_ACTOR, record_owner
 from kortravelmap.api.ops_failures import emit_signature_event
 
 if TYPE_CHECKING:
@@ -1054,6 +1055,44 @@ class OpsActionStatusRecord(BaseModel):
 OpsActionRecord = OpsActionStatusRecord
 
 
+async def _own_history(
+    store: ActionStore,
+    actor: str,
+    target_kind: str,
+    target_id: str,
+    allowed: frozenset[str],
+    limit: int,
+    before: tuple[str, int] | None,
+) -> tuple[list[ActionRecord], tuple[str, int] | None]:
+    """한 계정의 대상별 이력. 공용 ``list_for_target``에는 계정 조건이 없어 여기서 읽는다."""
+    columns = ", ".join(item.name for item in fields(ActionRecord))
+    params: dict[str, Any] = {
+        "actor": actor, "kind": target_kind, "target": target_id,
+        "allowed": sorted(allowed), "limit": limit + 1,
+    }
+    keyset = ""
+    if before is not None:
+        keyset = " AND (created_at, id) < (CAST(CAST(:at AS text) AS timestamptz), :id)"
+        params["at"], params["id"] = before
+    async with store.engine.connect() as conn:
+        rows = (await conn.execute(text(
+            f"SELECT {columns}, id FROM {store.table} WHERE actor = :actor "
+            "AND target_kind = :kind AND target_id = :target "
+            f"AND action = ANY(CAST(:allowed AS text[])){keyset} "
+            "ORDER BY created_at DESC, id DESC LIMIT :limit"
+        ), params)).mappings().all()
+    records = []
+    for row in rows[:limit]:
+        values = {name: value for name, value in row.items() if name != "id"}
+        for name in ("effect", "params"):
+            if isinstance(values[name], str):
+                values[name] = json.loads(values[name])
+        records.append(ActionRecord(**{**values, "action_id": str(values["action_id"])}))
+    if len(rows) <= limit:
+        return records, None
+    return records, (records[-1].created_at.isoformat(), rows[limit - 1]["id"])
+
+
 @dataclass
 class ActionHttpResult:
     status_code: int
@@ -1672,14 +1711,19 @@ class OpsActionService:
     ) -> tuple[list[ActionRecord], tuple[str, int] | None] | None:
         """대상 하나의 감사 이력(최신 순). 현재 주체가 실행할 수 있는 그 대상 kind의 동작만.
 
-        동작 권한이 하나도 없으면 ``None``(403). 다른 actor의 행도 보인다(재생·복구는 불가 —
-        조회·복구는 같은 actor만)."""
+        동작 권한이 하나도 없으면 ``None``(403). 관리자는 모든 계정의 행을, 운영자는 자기 행만 본다
+        (재생·복구는 관리자도 자기 것만)."""
         visible = principal.access.visible(ACTION_SPECS)
         if not visible:
             return None
         allowed = frozenset(
             name for name in visible if target_kind in ACTION_SPECS[name].target_kinds
         )
+        owner = record_owner(principal)
+        if owner is not None:
+            return await _own_history(
+                self.store, owner, target_kind, target_id, allowed, page_size, before
+            )
         return await self.store.list_for_target(
             target_kind, target_id, allowed_actions=allowed, limit=page_size, before=before
         )
@@ -1699,7 +1743,7 @@ class OpsActionService:
 
         ``applied`` → ``accepted``, ``not_applied`` → ``blocked``
         (``OPERATOR_CONFIRMED_NOT_APPLIED``).
-        해소자는 원래 actor가 아니어도 되지만 그 동작 권한이 있어야 한다. 스케줄 동작이면 Map
+        다른 계정의 동작은 관리자만 확정한다(운영자에게는 그 기록이 없다). 스케줄 동작이면 Map
         schedule claim(그 스케줄의 후속 조작을 막는 도메인 fencing, ``command_id = action_id``)도
         같은 판정으로 해제한다 — 옛 ``POST /schedules/{name}/claims/{id}/resolve``의 대체다.
         """
@@ -1709,7 +1753,10 @@ class OpsActionService:
             return _problem(result="rejected", code="FORBIDDEN", status=403,
                             request_id=request_id, action_id=action_id,
                             title=_TITLES["rejected"])
+        owner = actor or principal.actor
         try:
+            if record_owner(principal) not in (None, owner):
+                raise ValueError("다른 계정의 동작")
             key = parse_idempotency_key(action_id)
         except ValueError:
             return _problem(result=None, code="ACTION_NOT_FOUND", status=404,
@@ -1734,7 +1781,6 @@ class OpsActionService:
                                    "확정할 수 있습니다."))
         # common resolve_by_operator는 (동작, 대상 kind) 쌍으로 거른다 — 한 동작이 대상 kind
         # 둘(job.launch: job·schedule)이면 kind마다 한 번 더 부른다.
-        owner = actor or principal.actor
         record: ActionRecord | None = None
         state: str = "not_found"
         for kinds in _target_kind_rounds(visible):

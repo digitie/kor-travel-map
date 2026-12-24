@@ -6,17 +6,22 @@ async scan_*/backfill 은 session(testcontainers)을 필요로 하므로 integra
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from kortravelmap.infra import file_registry_scan
 from kortravelmap.infra.file_registry_scan import (
     ScanLocationResult,
     _enumerate_extra_root,
     _is_e2e_backup,
     _stat_mois_source,
     parse_extra_roots,
+    scan_backup_root,
+    scan_extra_root,
+    scan_mois_source,
 )
 
 pytestmark = pytest.mark.unit
@@ -124,3 +129,48 @@ def test_enumerate_extra_root_truncates(tmp_path: Path) -> None:
 def test_enumerate_extra_root_empty_for_non_dir(tmp_path: Path) -> None:
     missing = tmp_path / "nope"
     assert _enumerate_extra_root(missing, max_entries=10) == ([], False)
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root는 권한 없는 폴더도 읽는다"
+)
+@pytest.mark.parametrize("location", ["backup_root", "mois_source", "extra_root", "extra_entry"])
+async def test_unreadable_location_is_an_error_and_never_swept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, location: str
+) -> None:
+    """권한 오류를 "파일 없음"으로 읽으면 멀쩡한 파일이 모두 ``missing``이 된다(Python 3.14)."""
+
+    async def _forbidden(*_args: object, **_kwargs: object) -> int:
+        raise AssertionError("훑지 못한 위치를 sweep했다")
+
+    monkeypatch.setattr(file_registry_scan.file_registry, "sweep_missing", _forbidden)
+    monkeypatch.setattr(file_registry_scan.file_registry, "register_file", _forbidden)
+    locked = tmp_path / "mount"
+    root = locked / "files"
+    root.mkdir(parents=True)
+    (root / "mois.db").write_bytes(b"x")
+    session = SimpleNamespace()
+    # 폴더에 r만 있으면 이름은 보이지만 항목을 확인할 수 없다.
+    target, mode = (root, 0o400) if location == "extra_entry" else (locked, 0)
+    if location == "backup_root":
+        scan = scan_backup_root(session, backup_root=root, e2e_backup_ttl_days=7)
+    elif location == "mois_source":
+        scan = scan_mois_source(session, db_path=str(root / "mois.db"))
+    else:
+        scan = scan_extra_root(session, logical="x", root=root, actor="test")
+    target.chmod(mode)
+    try:
+        with pytest.raises(PermissionError):
+            await scan
+    finally:
+        target.chmod(0o700)
+
+
+def test_enumerate_extra_root_skips_dangling_link(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_bytes(b"1")
+    try:
+        (tmp_path / "gone").symlink_to(tmp_path / "absent")
+    except OSError:
+        pytest.skip("이 파일 시스템은 링크를 만들 수 없다")
+    entries, _ = _enumerate_extra_root(tmp_path, max_entries=100)
+    assert [entry.name for entry in entries] == ["a.txt"]

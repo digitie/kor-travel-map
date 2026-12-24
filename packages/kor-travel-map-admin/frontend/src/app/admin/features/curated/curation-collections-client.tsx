@@ -31,6 +31,7 @@ import {
   type CurationImportRowStatus,
 } from "@/api/curations";
 import { CurationQuarantinePanel } from "@/app/admin/features/curated/curation-quarantine-panel";
+import { AdminOnly } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { CopyButton } from "@/components/copy-button";
@@ -1299,28 +1300,30 @@ function CurationCollectionTable({
                         </div>
                       )}
                       <div>
-                        <Button
-                          disabled={archiveItem.isPending}
-                          disabledReason="다른 보관 처리가 진행 중입니다"
-                          loading={
-                            archiveItem.isPending &&
-                            archiveItem.variables?.curationItemId ===
-                              item.curation_item_id
-                          }
-                          size="sm"
-                          type="button"
-                          variant="destructive"
-                          onClick={() =>
-                            void removeItem(
-                              item.curation_item_id,
-                              item.place_name,
-                              item.command_etag,
-                            )
-                          }
-                        >
-                          <Trash2Icon data-icon="inline-start" />
-                          항목 보관
-                        </Button>
+                        <AdminOnly>
+                          <Button
+                            disabled={archiveItem.isPending}
+                            disabledReason="다른 보관 처리가 진행 중입니다"
+                            loading={
+                              archiveItem.isPending &&
+                              archiveItem.variables?.curationItemId ===
+                                item.curation_item_id
+                            }
+                            size="sm"
+                            type="button"
+                            variant="destructive"
+                            onClick={() =>
+                              void removeItem(
+                                item.curation_item_id,
+                                item.place_name,
+                                item.command_etag,
+                              )
+                            }
+                          >
+                            <Trash2Icon data-icon="inline-start" />
+                            항목 보관
+                          </Button>
+                        </AdminOnly>
                       </div>
                     </div>
                   </>

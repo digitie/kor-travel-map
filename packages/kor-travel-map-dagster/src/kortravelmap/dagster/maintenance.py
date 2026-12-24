@@ -1958,8 +1958,8 @@ def _optional_string(value: object) -> str | None:
 
 def _dedup_metadata(
     *,
-    pair_results: list["DedupRefreshResult"],
-    sibling_results: list["DedupRefreshResult"],
+    pair_results: list[DedupRefreshResult],
+    sibling_results: list[DedupRefreshResult],
 ) -> dict[str, object]:
     results = [*pair_results, *sibling_results]
     return {
@@ -1980,7 +1980,7 @@ def _dedup_metadata(
     }
 
 
-def _consistency_metadata(report: "ConsistencyReport") -> dict[str, object]:
+def _consistency_metadata(report: ConsistencyReport) -> dict[str, object]:
     # dedup 큐 수치는 `refresh_dedup_candidates` step metadata가 소유한다 — 보고는 그 step보다
     # 먼저 돌기 때문이다(2026-11-29).
     return {

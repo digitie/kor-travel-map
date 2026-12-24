@@ -26,6 +26,7 @@ import {
   useValidateOfflineUploadMutation,
 } from "@/api/offlineUploads";
 import { type OpsDatasetGridRow, useOpsDatasetCatalog } from "@/api/datasets";
+import { AdminOnly } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { DetailList, type DetailItem } from "@/components/detail-list";
@@ -984,33 +985,35 @@ function useOfflineUploadListController() {
                 <PlayIcon data-icon="inline-start" />
                 load
               </Button>
-              <Button
-                data-testid="offline-upload-delete"
-                disabled={deleteUpload.isPending || inProgress}
-                disabledReason={
-                  inProgress
-                    ? DELETE_BLOCKED_REASON
-                    : "다른 업로드를 삭제하는 중입니다"
-                }
-                loading={deleting}
-                size="sm"
-                title="업로드 row + 저장 객체 삭제"
-                type="button"
-                variant="destructive"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  deleteUpload.mutate(upload.upload_id, {
-                    onSuccess: () => {
-                      if (selectedUploadId === upload.upload_id) {
-                        setSelectedUploadId(null);
-                      }
-                    },
-                  });
-                }}
-              >
-                <Trash2Icon data-icon="inline-start" />
-                삭제
-              </Button>
+              <AdminOnly>
+                <Button
+                  data-testid="offline-upload-delete"
+                  disabled={deleteUpload.isPending || inProgress}
+                  disabledReason={
+                    inProgress
+                      ? DELETE_BLOCKED_REASON
+                      : "다른 업로드를 삭제하는 중입니다"
+                  }
+                  loading={deleting}
+                  size="sm"
+                  title="업로드 row + 저장 객체 삭제"
+                  type="button"
+                  variant="destructive"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    deleteUpload.mutate(upload.upload_id, {
+                      onSuccess: () => {
+                        if (selectedUploadId === upload.upload_id) {
+                          setSelectedUploadId(null);
+                        }
+                      },
+                    });
+                  }}
+                >
+                  <Trash2Icon data-icon="inline-start" />
+                  삭제
+                </Button>
+              </AdminOnly>
             </div>
           );
         },

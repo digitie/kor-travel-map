@@ -16,7 +16,12 @@ from kortravelmap.core.sync_scope import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kortravelmap.api.auth import OPS_AUTH_ERROR_RESPONSES
+from kortravelmap.api.auth import (
+    OPS_AUTH_ERROR_RESPONSES,
+    OpsOperatorContext,
+    hide_requesters,
+    require_ops_operator,
+)
 from kortravelmap.api.dagster_http import dagster_http_dependencies
 from kortravelmap.api.db import get_read_snapshot_session, get_session
 from kortravelmap.api.ops_dataset_preview import (
@@ -80,6 +85,7 @@ router = APIRouter(
 async def list_datasets_grid(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_read_snapshot_session)],
+    context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
 ) -> OpsDatasetsGridResponse:
     started_at = perf_counter()
     settings, dagster_client = dagster_http_dependencies(request)
@@ -89,7 +95,7 @@ async def list_datasets_grid(
         dagster_client=dagster_client,
     )
     return OpsDatasetsGridResponse(
-        data=data,
+        data=hide_requesters(data, context),
         meta=make_meta(started_at=started_at),
     )
 
@@ -108,6 +114,7 @@ async def get_dataset_detail(
     provider_dataset_id: Annotated[int, Path(ge=1)],
     sync_scope: Annotated[str, Query(min_length=1)],
     session: Annotated[AsyncSession, Depends(get_read_snapshot_session)],
+    context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
     operation_key: Annotated[
         str | None,
         Query(
@@ -138,7 +145,7 @@ async def get_dataset_detail(
             detail=str(exc),
         ) from exc
     return OpsDatasetDetailResponse(
-        data=data,
+        data=hide_requesters(data, context),
         meta=make_meta(started_at=started_at),
     )
 

@@ -169,8 +169,8 @@ export type AdminShellProps = {
   children: ReactNode;
 };
 
-/** 셸 없이 그리는 경로 — 로그인 화면은 인증 전이라 메뉴를 보이지 않는다. */
-const SHELL_FREE_PATHS: ReadonlySet<string> = new Set(["/login"]);
+/** 셸 없이 그리는 경로. 로그인하기 전과 임시 비밀번호를 바꾸기 전에는 메뉴를 보이지 않는다. */
+const SHELL_FREE_PATHS: ReadonlySet<string> = new Set(["/login", "/password"]);
 
 /**
  * 관리자 화면 공통 프레임. 루트 레이아웃에 **한 번만** 두어 페이지 이동 사이에도 같은 셸이

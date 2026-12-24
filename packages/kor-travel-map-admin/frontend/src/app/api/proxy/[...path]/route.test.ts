@@ -4,14 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DELETE, GET, POST } from "./route";
 
 vi.mock("@/lib/auth", () => ({
-  verifyAdminRequest: () =>
-    Promise.resolve({
-      status: "valid",
-      subject: "proxy-test-admin",
-      sid: "proxy-test-sid",
-      issuedAt: 0,
-      expiresAt: 0,
-    }),
+  requestAdmin: () =>
+    Promise.resolve({ status: "valid", subject: "proxy-test-admin", roles: "operator" }),
 }));
 
 describe("admin API proxy response headers", () => {
@@ -54,8 +48,7 @@ describe("admin API proxy response headers", () => {
     expect(forwarded.get("x-kor-travel-map-ops-token")).toBeNull();
   });
 
-  it("세션 역할은 서버 설정에서 넣고 브라우저가 보낸 역할 헤더는 버린다", async () => {
-    vi.stubEnv("KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES", "operator");
+  it("역할은 로그인한 계정에서 넣고 브라우저가 보낸 역할 헤더는 버린다", async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       void input;
       void init;
@@ -69,7 +62,18 @@ describe("admin API proxy response headers", () => {
     await GET(request, { params: Promise.resolve({ path: ["v1", "admin", "me"] }) });
 
     const forwarded = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
-    expect(forwarded.get("x-kor-travel-map-roles")).toBe("viewer,operator");
+    expect(forwarded.get("x-kor-travel-map-roles")).toBe("operator");
+  });
+
+  it("로그인 기록은 브라우저가 남기지 못한다", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await POST(
+      new NextRequest("http://127.0.0.1:12705/api/proxy/v1/admin/auth-events", { method: "POST", body: "{}" }),
+      { params: Promise.resolve({ path: ["v1", "admin", "auth-events"] }) },
+    );
+    expect(response.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("응답 allowlist만 브라우저에 전달한다", async () => {
