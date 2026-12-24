@@ -13,6 +13,8 @@ import { connect as connectTcp, isIP } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
+import { initializePasswordStore } from "@kor-travel/ui/admin-password-rotation";
+
 import { frontendBuildInputs } from "../../../../scripts/frontend-build-inputs.mjs";
 import { classifyMockedCheckpointOutcome } from "./mocked-checkpoint-outcome.mjs";
 import { pollForResourceAbsence } from "./mocked-checkpoint-cleanup.mjs";
@@ -217,6 +219,9 @@ const imageIdPath = path.join(runtimeDirectory, "frontend-image.id");
 const runtimeEnvPath = path.join(runtimeDirectory, "frontend.env");
 const storageStatePath = path.join(runtimeDirectory, "admin-state.json");
 const playwrightArtifactRoot = path.join(runtimeDirectory, "playwright");
+// 컨테이너의 쓰기 가능한 곳은 tmpfs뿐이다. 계정 저장소를 여기서 만들어 넣는다.
+const passwordStorePath = path.join(runtimeDirectory, "password.sqlite");
+const containerPasswordStore = "/tmp/auth/password.sqlite";
 const reporterOutcomePath = path.join(
   playwrightArtifactRoot,
   "mocked-failure-report.json",
@@ -849,6 +854,7 @@ try {
       `PORT=${basePort}`,
       `KOR_TRAVEL_MAP_UI_ADMIN_USERNAME=${adminUsername}`,
       `KOR_TRAVEL_MAP_UI_ADMIN_PASSWORD_HASH=pbkdf2_sha256$310000$${base64Url(passwordSalt)}$${base64Url(passwordHash)}`,
+      `KOR_TRAVEL_MAP_UI_PASSWORD_DB=${containerPasswordStore}`,
       `KOR_TRAVEL_MAP_UI_SESSION_SECRET=${base64Url(randomBytes(32))}`,
       `KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET=${base64Url(randomBytes(32))}`,
       "KOR_TRAVEL_MAP_API_INTERNAL_URL=http://127.0.0.1:9",
@@ -920,6 +926,24 @@ try {
   );
   if (startResult.status !== 0) {
     throw new Error("self-owned frontend container를 시작할 수 없습니다.");
+  }
+  initializePasswordStore(passwordStorePath, adminUsername);
+  const storeResult = await runManagedChild(
+    "docker",
+    [
+      "exec",
+      ownedContainerId,
+      "node",
+      "-e",
+      `const fs = require("node:fs");
+       fs.mkdirSync("/tmp/auth", { mode: 0o700 });
+       fs.writeFileSync("${containerPasswordStore}", Buffer.from(process.argv[1], "base64"), { mode: 0o600 });`,
+      readFileSync(passwordStorePath).toString("base64"),
+    ],
+    { captureOutput: true },
+  );
+  if (storeResult.status !== 0) {
+    throw new Error("self-owned frontend container에 계정 저장소를 만들 수 없습니다.");
   }
   const containerInspect = await inspectOwnedContainer();
   const frontendContainerIp =

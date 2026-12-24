@@ -297,6 +297,9 @@ filterwarnings = [
   # 중단시켰다(2026-09-03: 미고정 anyio가 새 릴리스로 올라오며 모든 PR이 red).
   # 위 testcontainers 건과 같은 이유로 module 필터가 아니라 message로 막는다.
   "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning",
+  # Python 3.14부터 dagster와 dagster_graphql(1.13.35)이 부르는 `asyncio.iscoroutinefunction`이
+  # 경고다. `dagster`로 시작하는 모듈에서 나는 것만 무시한다. 우리 코드가 부르면 그대로 실패한다.
+  "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:dagster",
 ]
 
 [tool.coverage.run]
