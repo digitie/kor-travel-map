@@ -10,7 +10,7 @@ Feature가 필요한 통합 테스트는 이 모듈로 TourAPI 행을 만든다.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any, Final
 
@@ -63,6 +63,10 @@ class TourApiFestival:
     event_end_date: str | None = None
     overview: str | None = None
     homepage: str | None = None
+
+    def model_copy(self, *, update: dict[str, Any]) -> TourApiFestival:
+        """provider ``TourItem``(frozen pydantic)과 같은 이름 — 저장된 상세를 얹을 때 쓴다."""
+        return replace(self, **update)
 
 
 def _yyyymmdd(value: date | None) -> str | None:

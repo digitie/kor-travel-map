@@ -9,3 +9,4 @@
 - **REMOVED** `KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES` 설정. 역할은 계정마다 정한다.
 - **CHANGED** Python 3.14 이상이 필요하다. API와 Dagster 이미지도 3.14다.
 - **FIXED** 폴더를 읽을 권한이 없을 때 백업과 파일을 없는 것으로 기록하지 않는다.
+- **FIXED** 북한 소재 국가유산의 잘못된 좌표를 걷는 조회가 적재 역할의 권한 안에서 돈다.

@@ -5533,11 +5533,13 @@ async def _needs_coordinate_backfill(
     return bool(stored_is_null)
 
 
+# 적재 역할은 value_geometry를 읽지 못한다. 두 값 열에는 정확히 하나만 값이 있으므로
+# (ck_feature_base_field_values_single_value) value_json이 비었으면 좌표가 있는 것이다.
 _PROVIDER_BASE_HAS_COORD_SQL: Final[str] = """
 SELECT EXISTS (
     SELECT 1 FROM feature.feature_base_field_values
     WHERE feature_id = CAST(:feature_id AS uuid) AND field_path = 'core.coord'
-      AND source_entity_key = :source_entity_key AND value_geometry IS NOT NULL
+      AND source_entity_key = :source_entity_key AND value_json IS NULL
 )
 """
 
