@@ -86,7 +86,10 @@ async def test_summary_service_parses_repository_and_run_payload(
                             "repositoryOrigin": _MAP_RUN_ORIGIN,
                             "jobName": "job",
                             "status": "SUCCESS",
-                            "tags": [],
+                            "tags": [
+                                {"key": "kortravel/action_id", "value": "action-1"},
+                                {"key": "kortravel/actor", "value": "first"},
+                            ],
                         }
                     ],
                 },
@@ -107,6 +110,7 @@ async def test_summary_service_parses_repository_and_run_payload(
     assert response.data.asset_count == 1
     assert response.data.run_counts == {"SUCCESS": 1}
     assert response.data.recent_runs[0].run_id == "run-1"
+    assert response.data.recent_runs[0].tags == {"kortravel/action_id": "action-1"}
 
 
 @pytest.mark.unit

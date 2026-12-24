@@ -568,7 +568,8 @@ def _parse_run_summary(entry: JsonDict) -> DagsterRunSummary:
     tags = {
         _string(as_dict(tag).get("key")): _string(as_dict(tag).get("value"))
         for tag in _list(entry.get("tags"))
-        if _string(as_dict(tag).get("key"))
+        # 실행한 계정의 이름은 내보내지 않는다. 누가 했는지는 동작 이력에서 본다.
+        if _string(as_dict(tag).get("key")) not in ("", "kortravel/actor")
     }
     return DagsterRunSummary(
         run_id=_string(entry.get("runId"), "unknown_run"),
