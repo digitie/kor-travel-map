@@ -11,7 +11,7 @@ import {
   usePoiCacheTargets,
   useUpsertPoiCacheTargetMutation,
 } from "@/api/poiCacheTargets";
-import { AdminOnly } from "@/components/admin-only";
+import { useIsAdmin } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -94,6 +94,7 @@ function usePoiCacheTargetsClientController() {
   const upsert = useUpsertPoiCacheTargetMutation();
   const remove = useDeletePoiCacheTargetMutation();
   const confirm = useConfirm();
+  const isAdmin = useIsAdmin();
   const nearby = useNearbyFeaturesByTarget(
     selectedTarget
       ? {
@@ -182,60 +183,59 @@ function usePoiCacheTargetsClientController() {
         enableSorting: false,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => {
+          if (!isAdmin) return null;
           const target = row.original;
           const removing =
             remove.isPending &&
             remove.variables?.targetKey === target.target_key;
           return (
-            <AdminOnly>
-              <Button
-                disabled={remove.isPending || targets.isFetching}
-                disabledReason={
-                  remove.isPending
-                    ? "다른 대상을 삭제하는 중입니다"
-                    : "목록을 불러오는 중입니다"
-                }
-                loading={removing}
-                size="sm"
-                type="button"
-                variant="destructive"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void (async () => {
-                    const ok = await confirm({
-                      title: `'${target.target_key}' 대상을 삭제할까요?`,
-                      description:
-                        "등록된 POI 캐시 대상이 제거되며 이후 갱신 대상에서 빠집니다.",
-                      confirmLabel: "삭제",
-                      destructive: true,
-                    });
-                    if (!ok) return;
-                    remove.mutate(
-                      {
-                        externalSystem: target.external_system,
-                        targetKey: target.target_key,
-                        entityTag: target.entity_tag,
+            <Button
+              disabled={remove.isPending || targets.isFetching}
+              disabledReason={
+                remove.isPending
+                  ? "다른 대상을 삭제하는 중입니다"
+                  : "목록을 불러오는 중입니다"
+              }
+              loading={removing}
+              size="sm"
+              type="button"
+              variant="destructive"
+              onClick={(event) => {
+                event.stopPropagation();
+                void (async () => {
+                  const ok = await confirm({
+                    title: `'${target.target_key}' 대상을 삭제할까요?`,
+                    description:
+                      "등록된 POI 캐시 대상이 제거되며 이후 갱신 대상에서 빠집니다.",
+                    confirmLabel: "삭제",
+                    destructive: true,
+                  });
+                  if (!ok) return;
+                  remove.mutate(
+                    {
+                      externalSystem: target.external_system,
+                      targetKey: target.target_key,
+                      entityTag: target.entity_tag,
+                    },
+                    {
+                      onSuccess: () => {
+                        setSelectedTargetId((selectedId) =>
+                          selectedId === target.target_id ? null : selectedId,
+                        );
                       },
-                      {
-                        onSuccess: () => {
-                          setSelectedTargetId((selectedId) =>
-                            selectedId === target.target_id ? null : selectedId,
-                          );
-                        },
-                      },
-                    );
-                  })();
-                }}
-              >
-                <Trash2Icon data-icon="inline-start" />
-                삭제
-              </Button>
-            </AdminOnly>
+                    },
+                  );
+                })();
+              }}
+            >
+              <Trash2Icon data-icon="inline-start" />
+              삭제
+            </Button>
           );
         },
       },
     ],
-    [confirm, remove, targets.isFetching],
+    [confirm, isAdmin, remove, targets.isFetching],
   );
 
   const nearbyColumns = useMemo<ColumnDef<NearbyRow, unknown>[]>(

@@ -15,8 +15,8 @@
 
 등급은 route policy registry(``route_policy.ROUTE_POLICIES``)의 ``operator`` 정책 route 안에서
 나눈다. 기본은 HTTP method — 읽기(GET·HEAD·OPTIONS)는 ``viewer``, ``DELETE``는 ``admin``,
-그 밖은 ``operator``다. 본문을 보고 삭제인지 정해지는 route(Feature 종료, 수동본 병합·폐기)는
-route가 ``require_admin_destructive_enabled``로 관리자를 요구한다.
+그 밖은 ``operator``다. 본문을 보고 삭제인지 정해지는 route(Feature 종료, 병합, 수동본 폐기)는
+route가 ``require_admin_role``이나 ``require_admin_destructive_enabled``로 관리자를 요구한다.
 다른 등급이 필요한 route만 ``ADMIN_ROLE_OVERRIDES``에 두며, ``assert_route_policy_wiring``이
 그 항목이 실제 ``operator`` route·method를 가리키는지 검사한다(stale 항목은 CI 실패).
 """

@@ -114,9 +114,9 @@ Python `kortravelcommon.admin_roles`).
 | 경로 | 최소 역할 |
 | --- | --- |
 | admin·ops 읽기(GET), `GET /v1/admin/me`, `GET /v1/admin/public-api-keys` | viewer |
-| admin·ops 쓰기(POST·PUT·PATCH·DELETE), ops 동작 tier 0~2(실행·일정·센서·취소·실패 음소거) | operator |
+| admin·ops 쓰기(POST·PUT·PATCH), ops 동작 tier 0~2(실행·일정·센서·취소·실패 음소거) | operator |
 | `POST /v1/admin/public-api-keys`, `POST …/{id}/revoke`, `GET /v1/admin/auth-events` | admin |
-| `require_admin_destructive_enabled`가 거는 파괴적 작업, ops 동작 tier 3(`run.force_terminate`) | admin |
+| `require_admin_destructive_enabled`가 거는 파괴적 작업, 모든 DELETE, 중복 검토의 병합, ops 동작 tier 3(`run.force_terminate`) | admin |
 | `POST /v1/admin/auth-events`(BFF 로그인 경계 기록) | viewer |
 
 - ops 서비스 token(`ops:read`·`ops:cancel`·`ops:logs`)은 역할이 없고 기존 결박 규칙만 따른다.

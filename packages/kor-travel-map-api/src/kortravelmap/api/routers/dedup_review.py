@@ -30,7 +30,7 @@ from kortravelmap.infra.merge_repo import (
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kortravelmap.api.auth import AdminProxyContext, require_admin_frontend
+from kortravelmap.api.auth import AdminProxyContext, require_admin_frontend, require_admin_role
 from kortravelmap.api.db import get_read_snapshot_session, get_session
 from kortravelmap.api.domain_command_service import (
     domain_command_transaction,
@@ -527,14 +527,27 @@ async def get_review_detail(
     )
 
 
+async def require_admin_for_merge(request: Request) -> None:
+    """병합은 한쪽 Feature를 종료하므로 관리자만 한다. DB session보다 먼저 본문만 보고 거절한다."""
+
+    try:
+        payload = await request.json()
+    except ValueError:
+        return  # 형식 오류는 본문 검증이 422로 처리한다.
+    if isinstance(payload, dict) and payload.get("decision") == "merged":
+        require_admin_role(request)
+
+
 @feature_router.patch(
     "/{review_id}",
     response_model=DedupReviewDecisionResponse,
+    dependencies=[Depends(require_admin_for_merge)],
     responses={404: {"description": "review_id 없음"}, 409: {"description": "전이 불가"}},
 )
 @router.patch(
     "/{review_id}",
     response_model=DedupReviewDecisionResponse,
+    dependencies=[Depends(require_admin_for_merge)],
     responses={404: {"description": "review_id 없음"}, 409: {"description": "전이 불가"}},
 )
 @idempotent_domain_command("admin.dedup-review.decide")

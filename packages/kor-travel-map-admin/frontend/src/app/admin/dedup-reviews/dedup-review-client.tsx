@@ -35,6 +35,7 @@ import {
   useDedupReviewDetail,
   useDedupReviews,
 } from "@/api/dedup";
+import { useIsAdmin } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { DetailList, type DetailItem } from "@/components/detail-list";
@@ -895,6 +896,7 @@ function MasterCandidateLabel({
 
 function useDedupReviewColumns({
   decisionPending,
+  isAdmin,
   mergeKey,
   pendingReviewId,
   pendingDecision,
@@ -904,6 +906,8 @@ function useDedupReviewColumns({
   onSelectMerge,
 }: {
   decisionPending: boolean;
+  /** 병합은 한쪽 Feature를 종료하므로 관리자에게만 보인다. */
+  isAdmin: boolean;
   mergeKey: string | null;
   pendingReviewId: string | null;
   /** 진행 중인 결정이 무엇인지 — 행 안에서 **누른 버튼**을 특정하는 축(mutation variables). */
@@ -1115,17 +1119,19 @@ function useDedupReviewColumns({
                 <XIcon data-icon="inline-start" />
                 reject
               </Button>
-              <Button
-                disabled={decisionPending}
-                disabledReason={reason}
-                size="sm"
-                type="button"
-                variant="outline"
-                onClick={() => onSelectMerge(item.review_id)}
-              >
-                <MergeIcon data-icon="inline-start" />
-                merge
-              </Button>
+              {isAdmin ? (
+                <Button
+                  disabled={decisionPending}
+                  disabledReason={reason}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                  onClick={() => onSelectMerge(item.review_id)}
+                >
+                  <MergeIcon data-icon="inline-start" />
+                  merge
+                </Button>
+              ) : null}
               <Button
                 disabled={decisionPending}
                 disabledReason={reason}
@@ -1144,6 +1150,7 @@ function useDedupReviewColumns({
     ],
     [
       decisionPending,
+      isAdmin,
       mergeKey,
       onDecide,
       onMerge,
@@ -1361,8 +1368,10 @@ export function DedupReviewClient() {
   const selectMerge = useCallback((reviewId: string | null) => {
     dispatch({ type: "select-merge", reviewId });
   }, []);
+  const isAdmin = useIsAdmin();
   const columns = useDedupReviewColumns({
     decisionPending: decision.isPending,
+    isAdmin,
     mergeKey: state.mergeKey,
     pendingReviewId: decision.isPending
       ? (decision.variables?.reviewKey ?? null)

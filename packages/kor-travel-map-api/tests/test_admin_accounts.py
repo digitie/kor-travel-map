@@ -45,6 +45,7 @@ OPERATOR_WRITES = {
     "POST /v1/admin/curations/{collection_id}/items",
     "POST /v1/admin/curations/{collection_id}/items/manual-feature",
     "PATCH /v1/admin/curations/{collection_id}/items/{curation_item_id}",
+    # 중복 검토의 병합은 본문을 보고 관리자만 받는다(아래 features 경로도 같다).
     "PATCH /v1/admin/dedup-reviews/{review_id}",
     "PATCH /v1/admin/enrichment-reviews/{review_id}",
     "POST /v1/admin/feature-commands/reconcile",
@@ -156,6 +157,32 @@ def test_operator_is_refused_by_every_admin_write() -> None:
         response = client.request(method, url, headers=_headers("second", "operator"))
         assert response.status_code == 403, (method, path)
         assert response.json()["code"] == "ADMIN_ROLE_FORBIDDEN", (method, path)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("PATCH", "/v1/admin/features/1/state", {"action": "retire", "reason_code": "x"}),
+        ("PATCH", "/v1/admin/dedup-reviews/1", {"decision": "merged"}),
+        ("PATCH", "/v1/admin/features/dedup-reviews/1", {"decision": "merged"}),
+        ("POST", "/v1/admin/manual-provider-dedup-cases/1/decisions", {"decision": "merged"}),
+        (
+            "POST",
+            "/v1/admin/manual-provider-dedup-cases/1/decisions",
+            {"decision": "manual_retired"},
+        ),
+    ],
+)
+def test_operator_cannot_retire_a_feature_through_the_body(
+    method: str, path: str, body: dict[str, str]
+) -> None:
+    client = TestClient(_app(), client=("127.0.0.1", 50000))
+    response = client.request(method, path, json=body, headers=_headers("second", "operator"))
+    assert response.status_code == 403
+    assert response.json()["code"] == "ADMIN_ROLE_FORBIDDEN"
+    # 같은 요청을 관리자가 보내면 역할 검사는 지난다(빠진 값이나 헤더로 다르게 끝난다).
+    response = client.request(method, path, json=body, headers=_headers("first", "admin,operator"))
+    assert response.json().get("code") != "ADMIN_ROLE_FORBIDDEN"
 
 
 def test_each_account_name_is_recorded(monkeypatch: pytest.MonkeyPatch) -> None:

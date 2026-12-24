@@ -103,6 +103,7 @@ __all__ = [
     "require_service_token",
     "require_public_api_key",
     "require_admin_destructive_enabled",
+    "require_admin_role",
     "resolve_admin_proxy_context",
     "service_token_matches",
 ]
@@ -1137,11 +1138,10 @@ def require_metrics_token(request: Request) -> None:
         )
 
 
-def require_admin_destructive_enabled(request: Request) -> None:
-    """``admin_destructive_enabled=False``면 파괴적 admin 작업을 403으로 차단한다.
+def require_admin_role(request: Request) -> None:
+    """관리자 역할이 아니면 403으로 거절한다.
 
-    파괴적 작업은 관리자 역할 전용이다. 역할은 router 의존성(``require_admin_frontend``)이 먼저
-    ``request.state.admin_roles``에 둔다.
+    역할은 router 의존성(``require_admin_frontend``)이 먼저 ``request.state.admin_roles``에 둔다.
     """
     settings = _settings(request)
     roles = getattr(getattr(request, "state", None), "admin_roles", None)
@@ -1153,7 +1153,12 @@ def require_admin_destructive_enabled(request: Request) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="관리자 역할을 확인할 수 없어 파괴적 작업을 거부합니다.",
         )
-    if not settings.admin_destructive_enabled:
+
+
+def require_admin_destructive_enabled(request: Request) -> None:
+    """관리자 역할이 아니거나 ``admin_destructive_enabled=False``면 403으로 차단한다."""
+    require_admin_role(request)
+    if not _settings(request).admin_destructive_enabled:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=("파괴적 admin 작업이 비활성화되어 있습니다 (admin_destructive_enabled=False)."),
