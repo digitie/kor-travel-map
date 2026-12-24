@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import MISSING, fields, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Final
 
@@ -24,6 +24,12 @@ from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.infra.db import make_async_engine, make_sync_engine
 from kortravelmap.infra.models import collection_load_table_pair, dagster_schedule_settings
 from kortravelmap.infra.provider_refresh_policy_repo import read_operation_refresh_states
+from kortravelmap.mois_authority_changes import (
+    LicenseRowKey,
+    apply_authority_changes,
+    find_authority_changes,
+    record_distinct_places,
+)
 from kortravelmap.providers.krheritage import DATASET_KEY_HERITAGE, PROVIDER_NAME
 from kortravelmap.settings import KorTravelMapSettings
 from tests.integration._db_cleanup import truncate_committed_test_rows
@@ -47,9 +53,9 @@ _NORTH: Final = "기타 전국평남 강서군 수산면 운남리 252"
 
 
 @pytest.fixture
-async def role_client(
+async def role_engine(
     dagster_runtime_engine: AsyncEngine, migrated_engine: AsyncEngine
-) -> AsyncIterator[AsyncKorTravelMapClient]:
+) -> AsyncIterator[AsyncEngine]:
     engine = make_async_engine(
         dagster_runtime_engine.url.render_as_string(hide_password=False), pool_size=2
     )
@@ -57,11 +63,26 @@ async def role_client(
         async with engine.connect() as connection:
             user = await connection.scalar(text("SELECT session_user"))
         assert user == "ktm_feature_service"
-        yield AsyncKorTravelMapClient(engine)
+        yield engine
     finally:
         await engine.dispose()
         async with AsyncSession(migrated_engine) as session, session.begin():
             await truncate_committed_test_rows(session, _TRUNCATE_SQL)
+
+
+@pytest.fixture
+def role_client(role_engine: AsyncEngine) -> AsyncKorTravelMapClient:
+    return AsyncKorTravelMapClient(role_engine)
+
+
+def _license_plan() -> Any:
+    return resolve_mois_load_plan(
+        KorTravelMapSettings.model_construct(
+            mois_source_db_path=None,
+            mois_geocode_concurrency=2,
+            mois_load_run_budget_seconds=14_400,
+        )
+    )
 
 
 async def _stored(engine: AsyncEngine) -> dict[str, tuple[str, bool, str | None]]:
@@ -191,13 +212,6 @@ async def test_parking_load_matches_stored_places(
 async def test_license_load_updates_and_closes_a_place(
     role_client: AsyncKorTravelMapClient, migrated_engine: AsyncEngine
 ) -> None:
-    plan = resolve_mois_load_plan(
-        KorTravelMapSettings.model_construct(
-            mois_source_db_path=None,
-            mois_geocode_concurrency=2,
-            mois_load_run_budget_seconds=14_400,
-        )
-    )
     kept = _MoisRecord("general_restaurants", mng_no="ROLE-M1", place_name="역할시험 식당")
     closing = replace(kept, mng_no="ROLE-M2", place_name="역할시험 닫는 식당")
     closed = replace(
@@ -208,11 +222,45 @@ async def test_license_load_updates_and_closes_a_place(
             assets.run_feature_place_mois_licenses,
             role_client,
             mois_license_records=records,
-            mois_load_plan=plan,
+            mois_load_plan=_license_plan(),
         )
     stored = await _stored(migrated_engine)
     assert stored["역할시험 식당"][0] == "active"
     assert stored["역할시험 닫는 식당"][0] != "active"
+
+
+async def test_license_authority_change_moves_the_same_place(
+    role_client: AsyncKorTravelMapClient, role_engine: AsyncEngine, migrated_engine: AsyncEngine
+) -> None:
+    async def load(*records: _MoisRecord) -> Any:
+        return await _run_asset(
+            assets.run_feature_place_mois_licenses,
+            role_client,
+            mois_license_records=list(records),
+            mois_load_plan=_license_plan(),
+        )
+
+    course = _MoisRecord(
+        "golf_courses",
+        mng_no="ROLE-G1",
+        place_name="역할시험 골프장",
+        license_date=date(2001, 2, 3),
+    )
+    other = replace(course, mng_no="ROLE-G2", place_name="역할시험 다른 골프장")
+    await load(course, other)
+    moved = replace(course, opn_authority_code="3990000")
+    renamed = replace(other, opn_authority_code="3990000")
+    async with AsyncSession(role_engine) as session, session.begin():
+        found = await find_authority_changes(
+            session, [LicenseRowKey.from_record(row) for row in (moved, renamed)]
+        )
+        pairs = {pair.old_entity_id.rsplit("::", 1)[1]: pair for pair in found.changes}
+        assert set(pairs) == {"ROLE-G1", "ROLE-G2"}
+        assert await record_distinct_places(session, [pairs["ROLE-G2"]]) == 1
+        assert await apply_authority_changes(session, [pairs["ROLE-G1"]]) == 1
+    result = await load(moved)
+    assert result.load.features_inserted == 0
+    assert set(await _stored(migrated_engine)) == {course.place_name, other.place_name}
 
 
 def test_schedule_reads_and_run_load_records(dagster_runtime_engine: AsyncEngine) -> None:
