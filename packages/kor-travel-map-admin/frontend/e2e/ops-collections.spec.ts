@@ -23,7 +23,8 @@ function collection(overrides: Record<string, unknown> = {}): Record<string, unk
     current: view(NOW_CRON, "0시부터 4시간마다, 10분"), default: view(NOW_CRON, "0시부터 4시간마다, 10분"),
     recommended: { ...view(NOW_CRON, "0시부터 4시간마다, 10분"), reason: "겹치지 않습니다.", decided_by_owner: false },
     matches_recommended: true, enabled: true, seasonal: false, cadence: null,
-    next_run_at: at("12:10"), next_run_may_skip: false, crowded_runs: 0, crowd: null, recent_together: 2,
+    next_run_at: at("12:10"), next_run_may_skip: false, crowded_runs: 2, recent_together: 2, targets: null,
+    crowd: { at: ["12:10"], together: 3, others: ["꺼 둔 수집"] }, often: { text: "거의 매일", runs: 40, needed: 10 },
     last_run: { run_id: "run-1", started_at: at("08:10"), seconds: 90, status: "SUCCESS" }, last_load: null,
     edit: { editable: ["interval", "time"], locked_reason: null, min_interval_seconds: 3600, max_interval_seconds: 86400 },
     allowed_actions: [{ action: "schedule.set_cron", tier: 1, disabled_reason: null, confirm: "reason", required_role: "admin" }],
@@ -32,7 +33,7 @@ function collection(overrides: Record<string, unknown> = {}): Record<string, unk
 }
 
 const lockedCollection = collection({
-  schedule: LOCKED, label: "꺼 둔 수집", enabled: false, next_run_at: null,
+  schedule: LOCKED, label: "꺼 둔 수집", enabled: false, next_run_at: null, crowded_runs: 0, crowd: null, often: null,
   edit: { editable: [], locked_reason: "소유자가 정한 주기", min_interval_seconds: null, max_interval_seconds: null },
   allowed_actions: [],
 });
@@ -61,11 +62,14 @@ function answer(path: string, query: URLSearchParams) {
   }
   if (path === `/${SCHEDULE}/preview`) {
     const side = (cron: string) => ({
-      view: view(cron, `미리 ${cron}`), runs_per_day: 6, calls_per_day: null, crowded: [], next_run_at: at("12:20"),
+      view: view(cron, `미리 ${cron}`), runs_per_day: 6, calls_per_day: null, crowded: ["12:10"], next_run_at: at("12:20"),
+      often: { text: cron === NOW_CRON ? "거의 매일" : "사흘에 한 번쯤", runs: 40, needed: 10 },
     });
     return ok({
       revision: 3, daily_share: null, before: side(NOW_CRON), after: side(query.get("cron") ?? ""),
-      blockers: [], warnings: [], timeline, timeline_before: row,
+      blockers: [], timeline,
+      warnings: [{ code: "DELAYS_OTHERS", message: "3분 넘게 늦게 시작하는 날이 늘어나는 수집: 꺼 둔 수집." }],
+      timeline_before: row,
     });
   }
   return problem(404, "NOT_FOUND");
@@ -77,7 +81,7 @@ const changeButton = (page: Page) =>
   page.getByRole("button", { name: "기상특보 주기 바꾸기" }).filter({ visible: true });
 
 test.describe("/ops/collections — 수집 일정", () => {
-  for (const width of [390, 1280]) {
+  for (const width of [390, 1440]) {
     test(`목록과 하루 시간표를 보이고 가로로 넘치지 않는다(${width}px)`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
       await install(page);
@@ -91,6 +95,24 @@ test.describe("/ops/collections — 수집 일정", () => {
       await expect(page.getByRole("button", { name: /시작|중지|켜기|끄기|초기화/ })).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`collections-${width}.png`), fullPage: true });
+    });
+
+    test(`주기 바꾸기 창이 전과 뒤, 경고를 화면 안에 보인다(${width}px)`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      await install(page);
+      await page.goto(URL_);
+      await expect(page.getByText("거의 매일").filter({ visible: true })).toBeVisible();
+      await changeButton(page).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("시작 분").selectOption("20");
+      for (const text of ["거의 매일", "사흘에 한 번쯤", "다른 수집이 늦어집니다"]) {
+        const shown = dialog.getByText(text).filter({ visible: true }).first();
+        await expect(shown).toBeVisible();
+        const box = await shown.boundingBox();
+        expect(box && box.x >= 0 && box.x + box.width <= width, text).toBe(true);
+      }
+      expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`collections-edit-${width}.png`) });
     });
   }
 

@@ -13,6 +13,7 @@ from kortravelmap.infra.feature_repo import (
     _RAIL_STATIONS_BY_IDENTITY_KEY_SQL,
     rail_stations_by_identity_key,
 )
+from tests.integration._db_cleanup import truncate_committed_test_rows
 from tests.integration._subtype_seed import seed_feature_subtype
 
 if TYPE_CHECKING:
@@ -115,6 +116,15 @@ async def test_finds_public_stations_for_many_keys_in_one_query(
 
 async def test_reads_only_the_stations_of_the_keys(migrated_session: AsyncSession) -> None:
     """역이 많아도 키로 바로 찾는다. 역 전체를 읽던 때는 버퍼가 역 수에 비례했다."""
+    # 앞 시험이 남긴 통계와 되돌린 행이 계획과 읽는 양을 바꾼다. 빈 표에서 시작한다.
+    await truncate_committed_test_rows(migrated_session, "TRUNCATE feature.features CASCADE")
+    await migrated_session.execute(
+        text(
+            "SELECT pg_catalog.pg_clear_attribute_stats('feature', tablename, attname, false) "
+            "FROM pg_catalog.pg_stats WHERE schemaname = 'feature' "
+            "AND tablename IN ('feature_places', 'features')"
+        )
+    )
     await migrated_session.execute(
         text(
             """

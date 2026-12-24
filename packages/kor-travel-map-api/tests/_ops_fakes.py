@@ -182,12 +182,13 @@ class FakeActionStore:
         allowed_actions: frozenset[str],
         limit: int = 50,
         before: tuple[str, int] | None = None,
+        actor: str | None = None,
     ) -> tuple[list[ActionRecord], tuple[str, int] | None]:
         """대상별 이력 — 최신 순(만든 순서의 역), keyset은 (시각, 삽입 순번)."""
         rows = [
             (index, record) for index, record in enumerate(self.rows.values())
             if record.target_kind == target_kind and record.target_id == target_id
-            and record.action in allowed_actions
+            and record.action in allowed_actions and actor in (None, record.actor)
         ]
         rows.reverse()
         if before is not None:

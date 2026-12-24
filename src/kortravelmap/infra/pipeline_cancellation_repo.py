@@ -554,10 +554,6 @@ async def _insert_pipeline_cancellation_attempt(
     if not scope.members:
         raise PipelineCancellationInvariantError("cancellation scope must not be empty")
     cancellation_id = str(uuid4())
-    no_active_members = not scope.active_members
-    attempt_status: PipelineCancellationStatus = (
-        "completed" if no_active_members else "in_progress"
-    )
     previous_id = (
         _uuid(previous_cancellation_id)
         if previous_cancellation_id is not None
@@ -570,7 +566,9 @@ async def _insert_pipeline_cancellation_attempt(
             "previous_cancellation_id": previous_id,
             "root_kind": scope.root_kind,
             "root_id": scope.root_id,
-            "status": attempt_status,
+            # 이미 끝난 작업뿐이어도 표식은 진행 중인 취소만 붙일 수 있다(DB trigger).
+            # 표식을 붙인 뒤 같은 transaction에서 끝낸다.
+            "status": "in_progress",
             "requested_by": requested_by,
             "reason": reason,
         },
@@ -652,13 +650,18 @@ async def _insert_pipeline_cancellation_attempt(
             "previous_cancellation_id": previous_id,
             "root_kind": scope.root_kind,
             "root_id": scope.root_id,
-            "status": attempt_status,
+            "status": "in_progress",
             "requested_by": requested_by,
             "reason": reason,
             "member_count": len(scope.members),
         },
     )
-    detail = await get_pipeline_cancellation_detail(session, cancellation_id)
+    if scope.active_members:
+        detail = await get_pipeline_cancellation_detail(session, cancellation_id)
+    else:
+        detail = await finish_pipeline_cancellation_attempt(
+            session, cancellation_id=cancellation_id, status="completed", error=None
+        )
     if detail is None:
         raise PipelineCancellationInvariantError("created cancellation attempt is missing")
     return detail

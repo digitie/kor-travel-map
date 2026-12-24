@@ -179,7 +179,7 @@ def work_item_actions(
     items = _allowed(
         "request.cancel",
         principal,
-        "ALREADY_TERMINAL" if terminal else "CANCEL_IN_PROGRESS" if status == "canceling" else None,
+        "NOT_RUNNING" if terminal else "CANCEL_IN_PROGRESS" if status == "canceling" else None,
     )
     if kind == "update_request":
         items += _allowed(

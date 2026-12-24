@@ -512,6 +512,8 @@ function useFeaturesClientController() {
         id: "coord",
         header: "좌표",
         enableSorting: false,
+        // 소수 다섯 자리 좌표 둘이 들어가는 폭. 기본값(150)이면 글자가 옆 칸으로 나간다.
+        size: 176,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => {
           const { lon, lat } = row.original;

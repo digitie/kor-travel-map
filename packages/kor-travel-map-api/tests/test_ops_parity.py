@@ -321,7 +321,7 @@ def test_work_item_projection_and_actions() -> None:
         assert (seen.actor, seen.status) == (shown, item.status)
     done = ops_parity.work_item_from_root(_root(status="done"), ADMIN)
     assert {a.action: a.disabled_reason for a in done.allowed_actions} == {
-        "request.cancel": "ALREADY_TERMINAL", "request.dispatch": "NOT_QUEUED",
+        "request.cancel": "NOT_RUNNING", "request.dispatch": "NOT_QUEUED",
     }
     reader = ActionPrincipal(actor="ops", can_operate=False, can_destructive=False)
     assert ops_parity.work_item_from_root(_root(), reader).allowed_actions == []
