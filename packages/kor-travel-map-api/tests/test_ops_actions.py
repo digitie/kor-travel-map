@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
@@ -81,6 +82,9 @@ def test_role_problem() -> None:
     assert role_problem(ACTION_SPECS["failure.ack"], service) == "FORBIDDEN"
     assert role_problem(ACTION_SPECS["run.cancel"], kill) == "DESTRUCTIVE_DISABLED"
     assert role_problem(ACTION_SPECS["run.reexecute"], kill) is None
+    # 관리자만 다른 계정의 동작 기록까지 본다.
+    operator = replace(kill, roles=frozenset({"operator"}))
+    assert (kill.access.audit_actor, operator.access.audit_actor) == (None, "admin")
 
 
 @pytest.mark.parametrize(
