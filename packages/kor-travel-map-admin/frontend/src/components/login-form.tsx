@@ -13,7 +13,6 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
     <AdminLoginPage
       brand={ADMIN_BRAND}
       railService={ADMIN_RAIL_SERVICE}
-      surfaceClassName="map-common-surface"
       defaultUsername="admin"
       nextPath={nextPath}
       timeoutMs={5000}

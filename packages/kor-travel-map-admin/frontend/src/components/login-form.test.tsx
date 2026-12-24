@@ -27,7 +27,8 @@ describe("LoginForm", () => {
   it("공통 로그인 화면은 Map 테마와 관리자 기본값을 유지한다", () => {
     render(<LoginForm nextPath="/" />);
     const main = screen.getByRole("main");
-    expect(main.matches("[data-kt-surface].map-common-surface")).toBe(true);
+    // `map-common-surface`를 함께 붙이면 `--border`와 `--kt-border`가 서로를 가리켜 테두리가 글자색이 된다.
+    expect(main.matches("[data-kt-surface]:not(.map-common-surface)")).toBe(true);
     expect(main.contains(screen.getByTestId("map-common-login"))).toBe(true);
     expect(screen.getByRole("heading", { name: "관리자 로그인" })).toBeTruthy();
     expect(screen.getByText("kor-travel-map admin")).toBeTruthy();
