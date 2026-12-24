@@ -143,6 +143,7 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-137](137-map-retires-weather-relay.md) | Map Weather 중계·상태 적재 종료 | accepted | — |
 | [ADR-138](138-map-retires-transport.md) | Map 교통 중계·적재 종료와 장소 보존 | accepted | — |
 | [ADR-139](139-map-retires-forest-data.md) | 숲·산 자료의 수집과 저장 종료 | accepted | — |
+| [ADR-140](140-admin-accounts.md) | 관리자 계정 여럿과 두 가지 권한 | accepted | — |
 
 ## 번호 색인(이관·개발 규칙·삭제)
 

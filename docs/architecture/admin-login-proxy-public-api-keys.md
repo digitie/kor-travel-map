@@ -140,3 +140,15 @@ Python `kortravelcommon.admin_roles`).
 - 발급과 목록 응답의 모양이 바뀐다. `public_api_key_id`는 `id`, `state`는 `status`, 발급 응답의 `key`는 `api_key`다.
 
 운영 방법은 [access-keys.md](../runbooks/access-keys.md)에 있다.
+
+## 개정 (2026-12-24, 관리자 계정 여럿)
+
+결정 1의 단일 계정과 2026-12-17 개정의 세션 역할 설정을 [ADR-140](../adr/140-admin-accounts.md)으로 바꾼다.
+
+- BFF는 요청마다 계정 저장소에서 이름과 역할을 읽어 `X-Kor-Travel-Map-Actor`와 `X-Kor-Travel-Map-Roles`로 넘긴다.
+  `KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES`는 없앴다. 저장소를 읽지 못하면 역할을 짐작하지 않고 503으로 답한다.
+- 로그인과 로그아웃 기록은 계정을 확인하기 전에도 남기므로 늘 `viewer`로 보낸다. 화면에서는 남길 수 없다.
+- 위 표에서 `DELETE`는 모두 `admin`으로 올린다. `DELETE`가 아니지만 지우거나 덮어쓰는 API와 외부 서비스의 변경 알림 등록도
+  `admin`이다. 운영자가 쓰는 API의 전체 목록은 `packages/kor-travel-map-api/tests/test_admin_accounts.py`가 고정한다.
+- 관리자 헤더가 하나라도 있는데 관리자 인증이 실패한 요청은 서버 키나 공개 키가 맞아도 403이다. 다른 서버는 관리자 헤더 없이
+  자기 키만 보낸다.
