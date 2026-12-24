@@ -14,6 +14,7 @@ SQL 상수는 ``feature_repo``의 정본을 **읽기만** 하고 재구현하지
 
 from __future__ import annotations
 
+import re
 import uuid as uuid_module
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -50,6 +51,7 @@ __all__ = [
     "count_sql_statements",
     "explain_plan",
     "index_names",
+    "is_key_lookup",
     "measure_index_write_cost",
     "query_result_columns",
     "seed_hot_query_features",
@@ -434,6 +436,32 @@ def seq_scan_relations(plan: Mapping[str, Any]) -> set[str]:
         for node in walk_plan(plan)
         if node.get("Node Type") == "Seq Scan" and node.get("Relation Name") is not None
     }
+
+
+def is_key_lookup(scan: Mapping[str, Any], column: str) -> bool:
+    """표를 읽는 node가 색인에서 ``column`` 값으로 행을 찾는지 본다.
+
+    PostgreSQL은 같은 색인 조건을 일반 색인 읽기와 bitmap 두 방식으로 실행한다. bitmap이면
+    ``Index Cond``가 표 node가 아니라 그 아래 ``Bitmap Index Scan``에 있다. 표 node의
+    ``Recheck Cond``·``Filter``는 읽은 뒤의 조건이라 근거로 쓰지 않는다.
+    """
+
+    node_type = scan.get("Node Type")
+    if node_type in {"Index Scan", "Index Only Scan", "Bitmap Index Scan"}:
+        condition = str(scan.get("Index Cond", ""))
+        return re.search(rf"(?<!\w){re.escape(column)} = ", condition) is not None
+    # 표 node 아래에는 조건 속 하위 질의(SubPlan)도 있다. 행을 찾는 갈래만 본다.
+    children = [
+        child
+        for child in scan.get("Plans", [])
+        if child.get("Parent Relationship") not in {"SubPlan", "InitPlan"}
+    ]
+    if node_type in {"Bitmap Heap Scan", "BitmapOr"}:
+        # OR는 한 갈래라도 다른 조건이면 그 갈래가 행을 넓게 읽는다.
+        return bool(children) and all(is_key_lookup(child, column) for child in children)
+    if node_type == "BitmapAnd":
+        return any(is_key_lookup(child, column) for child in children)
+    return False
 
 
 async def explain_plan(

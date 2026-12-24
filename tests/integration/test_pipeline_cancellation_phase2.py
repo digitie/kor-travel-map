@@ -63,6 +63,7 @@ from tests.integration._membership_seed import (
     MULTI_MEMBER_OPERATION,
     memberships_for_operation,
 )
+from tests.integration._stall_recorder import record_stalls
 from tests.integration.conftest import as_dagster_runtime
 
 pytestmark = pytest.mark.integration
@@ -1510,28 +1511,30 @@ async def test_unlock_exception_hard_invalidates_actual_backend_and_releases_loc
     migrated_engine: AsyncEngine,
 ) -> None:
     lease_key = advisory_lock_key("pipeline-cancellation:test:hard-invalidate")
-    with pytest.raises(service.PipelineCancellationUnsafe):  # noqa: PT012 -- 실제 context exit까지 관측
-        async with service._coordinator_session(migrated_engine) as (connection, session):
-            backend = service._session_backend(session)
-            assert backend is not None
-            assert (
-                await service._acquire_coordinator_lease(
-                    session,
+    async with record_stalls(migrated_engine):
+        with pytest.raises(service.PipelineCancellationUnsafe):  # noqa: PT012 -- 실제 context exit까지 관측
+            async with service._coordinator_session(migrated_engine) as (connection, session):
+                backend = service._session_backend(session)
+                assert backend is not None
+                assert (
+                    await service._acquire_coordinator_lease(
+                        session,
+                        lease_key=lease_key,
+                    )
+                    is True
+                )
+                backend_pid = await session.scalar(text("SELECT pg_backend_pid()"))
+                await session.commit()
+                assert session.in_transaction() is False
+                await service._release_coordinator_lease(
+                    _UnlockFailureSession(session),  # type: ignore[arg-type]
+                    connection,
                     lease_key=lease_key,
                 )
-                is True
-            )
-            backend_pid = await session.scalar(text("SELECT pg_backend_pid()"))
-            await session.commit()
-            assert session.in_transaction() is False
-            await service._release_coordinator_lease(
-                _UnlockFailureSession(session),  # type: ignore[arg-type]
-                connection,
-                lease_key=lease_key,
-            )
-    assert connection.closed is True
-    assert backend.driver.is_closed() is True
-    assert backend.termination_confirmed is True
+        assert connection.closed is True
+        assert backend.driver.is_closed() is True
+        # 0.1초 제한을 넘기는 일이 드물게 있었다. 그때의 상태는 record_stalls가 예외에 남긴다.
+        assert backend.termination_confirmed is True
     assert migrated_engine.pool.checkedout() == 0
 
     async with migrated_engine.connect() as competitor:
