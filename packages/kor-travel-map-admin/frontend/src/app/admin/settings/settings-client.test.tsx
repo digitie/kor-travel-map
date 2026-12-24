@@ -16,11 +16,11 @@ function renderSettings(roles: string[], view?: "audit" | "credentials") {
   );
 }
 
-it("내 비밀번호는 누구나 바꾸고, 관리자의 비밀번호·키 화면에서는 계정 구역에 맡긴다", () => {
+it("내 비밀번호는 운영자에게 보이고 관리자의 것은 계정 구역에 맡긴다", () => {
   const credentials = renderSettings(["admin"], "credentials");
   expect(credentials).not.toContain("내 비밀번호");
   expect(credentials).not.toContain('data-section="audit"');
-  expect(renderSettings(["admin"])).toContain("내 비밀번호");
+  expect(renderSettings(["admin"])).not.toContain("내 비밀번호");
   expect(renderSettings(["operator"], "credentials")).toContain("내 비밀번호");
   const audit = renderSettings(["admin"], "audit");
   expect(audit).toContain('data-section="audit"');

@@ -1,5 +1,6 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
 import type { components } from "../src/api/types";
+import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 type AdminCollection = components["schemas"]["AdminCurationCollectionView"];
 type AdminItem = components["schemas"]["AdminCurationItemView"];
@@ -228,6 +229,8 @@ test.describe("/admin/features/curated", () => {
   });
 
   test("미연결 항목을 Feature에 연결하고 항목을 보관 처리한다", async ({ page }) => {
+    // 삭제 단추는 관리자에게만 보인다.
+    await installInertOpsLiveWebSocket(page);
     const mutations = await mockAdminCurationRoutes(page);
     await page.goto("/admin/features/curated");
 

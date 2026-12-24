@@ -2,6 +2,7 @@ import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
+import { installInertOpsLiveWebSocket } from "./ws-isolation";
 import { expectCallTimeline, expectInboundCall, expectLogControls, expectMobileLogDetail } from "./ops-browser-test";
 import { mockOpsDatasetCatalog } from "./ops-dataset-catalog-mock";
 
@@ -991,6 +992,8 @@ test.describe("admin/ops pages", () => {
   });
 
   test("/v1/admin/poi-cache-targets mutation flow", async ({ page }) => {
+    // 삭제 단추는 관리자에게만 보인다.
+    await installInertOpsLiveWebSocket(page);
     const requests = await mockPoiCacheTargetMutations(page);
 
     await page.goto("/admin/poi-cache-targets");
@@ -1076,6 +1079,8 @@ test.describe("admin/ops pages", () => {
   });
 
   test("/v1/admin/offline-uploads mutation flow", async ({ page }) => {
+    // 삭제 단추는 관리자에게만 보인다.
+    await installInertOpsLiveWebSocket(page);
     const requests = await mockOfflineUploadMutations(page);
 
     await page.goto("/admin/offline-uploads");
@@ -1117,6 +1122,8 @@ test.describe("admin/ops pages", () => {
   });
 
   test("/v1/admin/offline-uploads delete flow (#397)", async ({ page }) => {
+    // 삭제 단추는 관리자에게만 보인다.
+    await installInertOpsLiveWebSocket(page);
     const requests = await mockOfflineUploadMutations(page);
 
     await page.goto("/admin/offline-uploads");

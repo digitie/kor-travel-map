@@ -40,7 +40,8 @@ async function mock(page: Page, identityRoles: string[]) {
 for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
   test(`계정을 더하고 임시 비밀번호로 로그인해 새 비밀번호를 정한다 (${width}px)`, async ({ page, browser }, testInfo) => {
     const password = process.env.E2E_ADMIN_PASSWORD!;
-    const username = `reviewer-${width}`;
+    // 재시도하면 앞 시도에서 더한 계정이 저장소에 남아 있다.
+    const username = `reviewer-${width}-${testInfo.retry}`;
     const shoot = (target: Page, name: string) =>
       target.screenshot({ animations: "disabled", path: testInfo.outputPath(`accounts-${width}-${name}.png`) });
     const fits = (target: Page) => target.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
@@ -48,8 +49,8 @@ for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
     await mock(page, ["admin", "operator"]);
     await page.goto("/admin/settings/credentials");
     const accounts = page.locator("[data-slot=admin-accounts]");
-    await expect(accounts.getByRole("list", { name: "관리자 계정 목록" }))
-      .toContainText(process.env.E2E_ADMIN_USERNAME ?? "admin");
+    const list = accounts.getByRole("list", { name: "관리자 계정 목록" });
+    await expect(list).toContainText(process.env.E2E_ADMIN_USERNAME ?? "admin");
     await shoot(page, "1-list");
 
     await accounts.getByRole("button", { name: "계정 추가" }).click();
@@ -70,7 +71,7 @@ for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
     await expect(page.getByRole("heading", { level: 2, name: "외부에 발급한 키", includeHidden: true })).toBeAttached();
     await expect(issued.getByLabel("임시 비밀번호", { exact: true })).toHaveValue(temporary);
     await issued.getByRole("button", { name: "전달했습니다" }).click();
-    await expect(accounts.getByRole("listitem").filter({ hasText: username })).toContainText("비밀번호 변경 대기");
+    await expect(list.getByRole("listitem").filter({ hasText: username })).toContainText("비밀번호 변경 대기");
     await shoot(page, "3-added");
     expect(await fits(page)).toBe(true);
 

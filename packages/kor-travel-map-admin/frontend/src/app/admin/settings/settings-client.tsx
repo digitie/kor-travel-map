@@ -28,8 +28,6 @@ import { ProviderCredentialSection } from "./provider-credential-section";
 /** Map은 키를 헤더로만 받는다. */
 const SERVER_ONLY = ["server"] as const;
 
-type SettingsView = "audit" | "credentials" | undefined;
-
 function useSettingsAccess() {
   const { identity, roles } = useMapAdminRoles();
   const actor = identity.isSuccess ? identity.data?.data?.actor : null;
@@ -61,7 +59,7 @@ function settingsDescription(audit: boolean, isAdmin: boolean) {
  * 쓰기 권한은 `GET /v1/admin/me`의 역할(관리자)로 판단하고, API도 같은 등급으로
  * 다시 막는다(키 발급·폐기와 로그인 기록 열람은 관리자 전용).
  */
-export function AdminSettingsClient({ title, view }: { title: string; view?: SettingsView }) {
+export function AdminSettingsClient({ title, view }: { title: string; view?: "audit" | "credentials" }) {
   const { identity, guard, sessionKey, isAdmin, unavailable } = useSettingsAccess();
   const apiKeys = usePublicApiKeys(view === "audit" ? null : sessionKey);
   const settings = useAdminSettings(view === "audit" ? null : sessionKey);
@@ -108,7 +106,7 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: Set
         ),
         credentials: view !== "audit" && (
           <>
-            <OwnPassword guard={guard} isAdmin={isAdmin} sessionKey={sessionKey} view={view} />
+            <OwnPassword guard={guard} isAdmin={isAdmin} sessionKey={sessionKey} />
             <PublicApiKeySection
               key={sessionKey}
               apiKeys={apiKeys}
@@ -132,14 +130,13 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: Set
   );
 }
 
-function OwnPassword({ guard, isAdmin, sessionKey, view }: {
+function OwnPassword({ guard, isAdmin, sessionKey }: {
   guard: ReturnType<typeof useSettingsAccess>["guard"];
   isAdmin: boolean;
   sessionKey: string | null;
-  view: SettingsView;
 }) {
-  // "비밀번호·키"에서 관리자의 비밀번호는 위의 계정 구역(`AccountsPanel`)에 있다.
-  if (view === "credentials" && isAdmin) return null;
+  // 관리자의 비밀번호는 위의 계정 구역(`AccountsPanel`)에서 바꾼다.
+  if (!sessionKey || isAdmin) return null;
   return (
     <div onSubmitCapture={guard.guardPasswordSubmit}>
       <AdminPasswordSection
