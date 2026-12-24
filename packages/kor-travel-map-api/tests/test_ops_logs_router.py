@@ -25,10 +25,12 @@ from kortravelmap.infra.ops_log_repo import (
 )
 from pydantic import SecretStr
 
+from kortravelmap.api.admin_roles import ADMIN_ROLES_HEADER
 from kortravelmap.api.app import create_app
 from kortravelmap.api.auth import (
     ADMIN_ACTOR_HEADER,
     ADMIN_PROXY_SECRET_HEADER,
+    OPS_ACTOR,
     OPS_SCOPE_HEADER,
     OPS_TOKEN_HEADER,
 )
@@ -438,8 +440,8 @@ def _install_fake_peer(
 
 @pytest.mark.unit
 def test_timeline_merges_local_records_and_a_called_peer(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _rows(_session: object, request_id: str) -> TimelineRows:
-        assert request_id == _RID
+    async def _rows(_session: object, request_id: str, *, actor: str | None) -> TimelineRows:
+        assert (request_id, actor) == (_RID, None)
         return _timeline_rows()
 
     monkeypatch.setattr(router_mod, "timeline_rows", _rows)
@@ -486,7 +488,7 @@ def test_timeline_merges_local_records_and_a_called_peer(monkeypatch: pytest.Mon
 def test_timeline_local_only_and_uncalled_peer_do_not_call_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _rows(_session: object, request_id: str) -> TimelineRows:
+    async def _rows(_session: object, request_id: str, *, actor: str | None) -> TimelineRows:
         return _timeline_rows(target="dagster")
 
     monkeypatch.setattr(router_mod, "timeline_rows", _rows)
@@ -700,8 +702,23 @@ def test_audit_log_is_not_part_of_read_or_cancel_scope(monkeypatch: pytest.Monke
     for headers in (_service(_READ, "ops:read"), _service(_CANCEL, "ops:cancel")):
         assert client.get(path, headers=headers).status_code == 403
     assert not calls
-    for headers in (_bff(), _service(_LOGS, "ops:logs")):
-        response = client.get(path, headers=headers)
-        assert response.status_code == 200
-        assert response.json()["data"]["items"][0]["actor"] == "admin"
-        assert calls[-1]["source"] == "audit"
+    # 관리자는 모든 계정의 동작 기록을 읽는다. 서비스 토큰은 자기 것만이라 받을 행이 없다.
+    for headers, owner in ((_bff(), None), (_service(_LOGS, "ops:logs"), OPS_ACTOR)):
+        assert client.get(path, headers=headers).status_code == 200
+        assert (calls[-1]["source"], calls[-1]["actor"]) == ("audit", owner)
+
+
+def test_operator_log_rows_hide_other_account_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    row = replace(_log_row(), actor="admin", detail={"requested_by": "admin", "status": "x"})
+    _patch_logs(monkeypatch, [row], has_more=False)
+    client = _secured_client()
+    for headers, shown in (
+        (_bff(), "admin"),
+        ({**_bff(), ADMIN_ACTOR_HEADER: "second", ADMIN_ROLES_HEADER: "operator"}, None),
+    ):
+        for path in ("/v1/ops/logs", "/v1/ops/system-logs"):
+            item = client.get(path, headers=headers).json()["data"]["items"][0]
+            assert item["detail"] == {"requested_by": shown, "status": "x"}
+            assert item.get("actor") == (shown if path.endswith("/logs") else None)

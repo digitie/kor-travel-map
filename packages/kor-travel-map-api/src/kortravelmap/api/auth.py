@@ -27,7 +27,7 @@ import re
 from collections.abc import Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Protocol
 
 from fastapi import Depends, Header, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
@@ -264,6 +264,24 @@ class FeatureReferenceReconciliationServiceContext:
 
     actor: str
     principal_id: str
+
+
+class _Caller(Protocol):
+    @property
+    def actor(self) -> str: ...
+
+    @property
+    def roles(self) -> frozenset[str]: ...
+
+
+def record_owner(caller: _Caller) -> str | None:
+    """동작 기록을 볼 범위. 관리자는 모든 계정의 것(``None``), 나머지는 자기 것만."""
+    return None if ADMIN in caller.roles else caller.actor
+
+
+def shown_actor(caller: _Caller, actor: str | None) -> str | None:
+    """상태나 요청 기록에 붙은 계정 이름. 관리자가 아니면 다른 계정의 이름은 뺀다."""
+    return actor if record_owner(caller) in (None, actor) else None
 
 
 def _note_actor(request: Request, actor: str) -> None:

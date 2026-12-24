@@ -72,7 +72,12 @@ from kortravelmap.infra.outbound_http import outbound_async_client
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kortravelmap.api.auth import OpsOperatorContext, require_ops_scope
+from kortravelmap.api.auth import (
+    OpsOperatorContext,
+    record_owner,
+    require_ops_scope,
+    shown_actor,
+)
 from kortravelmap.api.db import get_session
 from kortravelmap.api.ops_bridge import MAP_LEDGER
 from kortravelmap.api.ops_telemetry import (
@@ -265,7 +270,14 @@ def _ops_meta(
     )
 
 
-def _log_item(row: OpsLogRow) -> OpsLogItem:
+def _log_detail(row: OpsLogRow, caller: OpsOperatorContext) -> dict[str, Any]:
+    detail: dict[str, Any] = redact_value(row.detail)
+    if "requested_by" in detail:  # 작업 취소 기록의 요청 계정
+        detail["requested_by"] = shown_actor(caller, detail["requested_by"])
+    return detail
+
+
+def _log_item(row: OpsLogRow, caller: OpsOperatorContext) -> OpsLogItem:
     return OpsLogItem(
         log_id=row.log_id,
         source=row.source,
@@ -276,8 +288,8 @@ def _log_item(row: OpsLogRow) -> OpsLogItem:
         message=redact_text(row.message),
         request_id=row.request_id,
         run_id=row.run_id,
-        actor=row.actor,
-        detail=redact_value(row.detail),
+        actor=shown_actor(caller, row.actor),
+        detail=_log_detail(row, caller),
     )
 
 
@@ -329,8 +341,11 @@ async def get_ops_logs(
                 "details": {},
             },
         )
+    # 동작 기록은 관리자가 아니면 자기 것만 준다. 다른 원천은 행을 두고 남의 이름만 뺀다.
+    owner = record_owner(_principal) if source == "audit" else None
     filters = {
         "source": source,
+        "actor": owner,
         "min_level": min_level,
         "q": q,
         "request_id": request_id,
@@ -351,6 +366,7 @@ async def get_ops_logs(
         q=q,
         request_id=request_id,
         run_id=run_id,
+        actor=owner,
         after=after,
         page_size=page_size,
     )
@@ -362,6 +378,7 @@ async def get_ops_logs(
             q=q,
             request_id=request_id,
             run_id=run_id,
+            actor=owner,
         )
         if include_total
         else None
@@ -374,7 +391,7 @@ async def get_ops_logs(
         else None
     )
     return OpsEnvelope[OpsLogList](
-        data=OpsLogList(items=[_log_item(row) for row in rows]),
+        data=OpsLogList(items=[_log_item(row, _principal) for row in rows]),
         meta=_ops_meta(
             request,
             started,
@@ -571,7 +588,7 @@ async def get_ops_timeline(
     """``request_id`` 하나에 묶인 요청·호출·로그·동작을 시각순으로. 시계 차이는 보정하지 않는다."""
     started = time.monotonic()
     checked = datetime.now(UTC)
-    rows = await timeline_rows(session, request_id)
+    rows = await timeline_rows(session, request_id, actor=record_owner(_principal))
     items = _local_items(rows)
     sources = [OpsSourceStatus(name=APP_NAME, status="ok", checked_at=checked)]
     if not local_only:
@@ -684,7 +701,10 @@ async def get_inbound_calls(
                     route=row.route,
                     status=row.status,
                     duration_ms=row.duration_ms,
-                    actor=row.actor if can_read_audit(_principal.scopes) else None,
+                    actor=(
+                        shown_actor(_principal, row.actor)
+                        if can_read_audit(_principal.scopes) else None
+                    ),
                     client=row.client,
                     bytes_out=row.bytes_out,
                     error_code=row.error_code,
@@ -839,7 +859,7 @@ async def get_system_logs(
             source=row.logger.removeprefix("kortravelmap."),
             event=row.event or "",
             message=redact_text(row.message),
-            detail=redact_value(row.detail),
+            detail=_log_detail(row, _principal),
             request_id=row.request_id,
             created_at=row.at,
         )

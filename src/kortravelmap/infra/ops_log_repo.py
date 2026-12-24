@@ -277,7 +277,8 @@ SELECT 'a_' || id::text AS log_id, {_AUDIT_LEVEL_SQL} AS level, created_at AS at
                           'http_status', http_status, 'dry_run', dry_run,
                           'attempt', attempt) AS detail
 FROM ops.ops_action
-WHERE (CAST(:levels AS text[]) IS NULL OR {_AUDIT_LEVEL_SQL} = ANY(CAST(:levels AS text[])))
+WHERE (CAST(:actor AS text) IS NULL OR actor = CAST(:actor AS text))
+  AND (CAST(:levels AS text[]) IS NULL OR {_AUDIT_LEVEL_SQL} = ANY(CAST(:levels AS text[])))
   AND (CAST(:q_like AS text) IS NULL
        OR action ILIKE CAST(:q_like AS text) ESCAPE '\\'
        OR target_id ILIKE CAST(:q_like AS text) ESCAPE '\\'
@@ -305,8 +306,10 @@ def _log_params(
     q: str | None,
     request_id: str | None,
     run_id: str | None,
+    actor: str | None,
 ) -> dict[str, Any]:
     return {
+        "actor": actor,
         "levels": [exact_level] if exact_level is not None else levels_at_or_above(min_level),
         "loggers": list(loggers) if loggers else None,
         "q_like": _like(q),
@@ -339,6 +342,7 @@ async def list_ops_logs(
     q: str | None = None,
     request_id: str | None = None,
     run_id: str | None = None,
+    actor: str | None = None,
     after: tuple[datetime, str] | None = None,
     page_size: int = 50,
     exact_level: LogLevel | None = None,
@@ -348,7 +352,7 @@ async def list_ops_logs(
 
     ``request_id``는 **서버 쪽 등호 필터**다(PinVi가 보낸 요청 ID로 Map 기록을 찾는다). ``q``는
     message와 event·logger(요청 원천은 route·error_code·method, 감사 원천은 action·target·reason)를
-    함께 찾는다.
+    함께 찾는다. ``actor``는 감사 원천만 거른다(없으면 모든 계정).
     """
     select_sql, at_column, key_column = _LOG_SOURCES[source]
     limit = _limit(page_size)
@@ -359,6 +363,7 @@ async def list_ops_logs(
         q=q,
         request_id=request_id,
         run_id=run_id,
+        actor=actor,
     )
     from kortravelcommon.ops.log_query import read_log_rows
 
@@ -377,6 +382,7 @@ async def count_ops_logs(
     q: str | None = None,
     request_id: str | None = None,
     run_id: str | None = None,
+    actor: str | None = None,
 ) -> int:
     """``include_total=true``일 때만 부른다(cursor와 무관한 전체 건수)."""
     select_sql, _at, _key = _LOG_SOURCES[source]
@@ -387,6 +393,7 @@ async def count_ops_logs(
         q=q,
         request_id=request_id,
         run_id=run_id,
+        actor=actor,
     )
     count = await session.scalar(text(f"SELECT count(*) FROM ({select_sql}) AS filtered"), params)
     return int(count or 0)
@@ -662,10 +669,17 @@ class TimelineRows:
 
 
 async def timeline_rows(
-    session: AsyncSession, request_id: str, *, limit: int = TIMELINE_SOURCE_LIMIT
+    session: AsyncSession,
+    request_id: str,
+    *,
+    actor: str | None = None,
+    limit: int = TIMELINE_SOURCE_LIMIT,
 ) -> TimelineRows:
-    """``request_id``로 네 표를 읽는다(각 표의 ``request_id`` 색인, 원천당 ``limit``행)."""
-    params = {"request_id": request_id, "limit": limit}
+    """``request_id``로 네 표를 읽는다(각 표의 ``request_id`` 색인, 원천당 ``limit``행).
+
+    ``actor``를 주면 그 계정의 동작만 읽는다.
+    """
+    params: dict[str, Any] = {"request_id": request_id, "limit": limit}
     requests = (
         await session.execute(
             text(
@@ -697,10 +711,11 @@ async def timeline_rows(
         await session.execute(
             text(
                 f"SELECT {_ACTION_COLUMNS} FROM ops.ops_action "
-                "WHERE request_id = :request_id OR recovered_request_id = :request_id "
+                "WHERE (request_id = :request_id OR recovered_request_id = :request_id) "
+                "AND (CAST(:actor AS text) IS NULL OR actor = CAST(:actor AS text)) "
                 "ORDER BY created_at LIMIT :limit"
             ),
-            params,
+            {**params, "actor": actor},
         )
     ).all()
     return TimelineRows(

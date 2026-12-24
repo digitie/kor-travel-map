@@ -2037,7 +2037,7 @@ export interface paths {
         /**
          * 대상별 운영 동작 감사 이력(최신 순, parity §3.1)
          * @description ``?target_kind=&target_id=&page_size=&cursor=`` — 현재 주체가 실행할 수 있는 그 대상 kind
-         *     동작만. 다른 actor의 행도 보인다(재생·복구는 같은 actor만). cursor는 ``ops.cursor`` 서명.
+         *     동작만. 관리자는 모든 계정의 행을, 운영자는 자기 행만 본다. cursor는 ``ops.cursor`` 서명.
          */
         get: operations["list_ops_action_history_v1_ops_actions_get"];
         put?: never;
