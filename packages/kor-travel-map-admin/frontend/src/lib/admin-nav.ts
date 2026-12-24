@@ -1,12 +1,12 @@
 /**
  * 관리자 nav 정본 — 그룹(= 상단 바 "영역")·메뉴 라벨·href의 단일 출처.
- * 셸(`components/admin-shell.tsx`)은 여기에 아이콘만 붙이고, 페이지 metadata는
+ * 셸(`components/admin-shell.tsx`)은 앱 전용 항목의 아이콘만 붙이고(표준 항목은 공용 아이콘), 페이지 metadata는
  * `adminDocumentTitle`로 상단 바와 같은 "영역 - 페이지" 형식의 문서 제목을 만든다.
  * 그룹 헤더는 비링크이며 href는 존치하는 canonical 화면만 가리킨다.
  * rail 메뉴는 공용 `buildAdminMenu`(홈 → 도메인 → 수집 파이프라인 → 모니터링 → 지도 데이터(공용 그룹 id `ops-extensions`) → 시스템,
  * 시스템 항목 이름은 공용 표준)로 만든다(`mapAdminMenu`).
  */
-import { buildAdminMenu } from "@kor-travel/ui/admin-menu";
+import { ADMIN_HOME_MENU_LABEL, adminHomeItem, buildAdminMenu } from "@kor-travel/ui/admin-menu";
 import type { AppMenuGroup } from "@kor-travel/ui/app-menu";
 import { activeOpsMenuId, opsMenuGroups } from "@kor-travel/ui/ops";
 import type { ReactNode } from "react";
@@ -53,7 +53,7 @@ const opsGroups = opsMenuGroups({
   extensionsLabel: MAP_EXTENSIONS_LABEL,
 });
 
-const HOME_ITEMS = [{ href: "/", label: "운영 홈" }] as const;
+const HOME_ITEMS = [{ href: "/", label: ADMIN_HOME_MENU_LABEL }] as const;
 const FEATURE_GROUP = "Feature 관리";
 const FEATURE_ITEMS = [
       { href: "/features", label: "Feature 지도" },
@@ -106,7 +106,12 @@ export const ADMIN_NAV_GROUPS = [
 
 export type AdminNavHref = (typeof ADMIN_NAV_GROUPS)[number]["items"][number]["href"];
 
-type NavIcon = (href: AdminNavHref) => ReactNode;
+/** 공용 아이콘이 없는 앱 전용 항목. 나머지는 공용 메뉴가 아이콘을 정한다. */
+export type AppNavHref =
+  | (typeof FEATURE_ITEMS)[number]["href"]
+  | (typeof extensions)[number]["href"];
+
+type NavIcon = (href: AppNavHref) => ReactNode;
 
 /**
  * rail 메뉴. 제목·활성 경로 판정은 정본(`ADMIN_NAV_GROUPS`)을 유지하고, 운영 메뉴 링크만 현재
@@ -116,7 +121,7 @@ export function mapAdminMenu(
   capabilities: readonly string[],
   icon: NavIcon = () => undefined,
 ): AppMenuGroup[] {
-  const link = ({ href, label }: { href: AdminNavHref; label: string }) => ({
+  const link = ({ href, label }: { href: AppNavHref; label: string }) => ({
     id: href, href, label, icon: icon(href),
   });
   const collections = capabilities.includes("dagster") ? MAP_COLLECTIONS_HREF : undefined;
@@ -124,27 +129,24 @@ export function mapAdminMenu(
     capabilities,
     routes: MAP_OPS_ROUTES,
     collections,
-    extensions: extensions.map((item) => ({ ...item, id: item.href })),
+    extensions: extensions.map(link),
     extensionsLabel: MAP_EXTENSIONS_LABEL,
   }).map((group) => ({
     ...group,
-    items: group.items.map((item) =>
-      link({ href: item.href as AdminNavHref, label: item.label }),
-    ),
+    // 공용 항목의 이름과 아이콘은 그대로 두고 id만 Map의 현재 메뉴 판정(href)에 맞춘다.
+    items: group.items.map((item) => ({ ...item, id: item.href ?? item.id })),
   }));
-  const system = (href: (typeof SYSTEM_ITEMS)[number]["href"]) => ({
-    id: href, href, icon: icon(href),
-  });
+  const standard = (href: AdminNavHref) => ({ id: href, href });
   return buildAdminMenu({
-    home: HOME_ITEMS.map(link),
+    home: [adminHomeItem(standard("/"))],
     domains: [{ id: "features", label: FEATURE_GROUP, items: FEATURE_ITEMS.map(link) }],
     ops,
-    security: { audit: link(SECURITY_ITEMS[0]), credentials: link(SECURITY_ITEMS[1]) },
+    security: { audit: standard("/admin/settings/audit"), credentials: standard("/admin/settings/credentials") },
     system: {
-      files: system("/admin/files"),
-      backup: system("/admin/backups"),
-      settings: system("/admin/settings"),
-      apiCheck: system("/admin/api-test"),
+      files: standard("/admin/files"),
+      backup: standard("/admin/backups"),
+      settings: standard("/admin/settings"),
+      apiCheck: standard("/admin/api-test"),
     },
   });
 }

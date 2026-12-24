@@ -5,6 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ADMIN_RAIL_SERVICE } from "@/lib/admin-brand";
+
 import { LoginForm } from "./login-form";
 
 const LOGIN_CONTROL_SLOTS = ["login-username", "login-password", "login-submit"] as const;
@@ -31,6 +33,12 @@ describe("LoginForm", () => {
     expect(screen.getByText("kor-travel-map admin")).toBeTruthy();
     expect(screen.getByText("kor-travel-map admin · 내부 전용 콘솔")).toBeTruthy();
     expect(screen.getByDisplayValue("admin")).toBeTruthy();
+    // 메뉴와 같은 색: 메뉴 자리와 단추 두 곳.
+    const tinted = [...main.querySelectorAll('[data-kt-surface="rail"]')];
+    expect(tinted.map((node) => node.getAttribute("data-kt-service"))).toEqual([
+      ADMIN_RAIL_SERVICE,
+      ADMIN_RAIL_SERVICE,
+    ]);
   });
 
   it("로그인 실패 시 미확정 요청을 유지하고 성공 시에만 도메인 키를 지운다", async () => {

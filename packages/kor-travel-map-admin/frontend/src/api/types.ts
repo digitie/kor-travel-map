@@ -12711,6 +12711,8 @@ export interface components {
             label: string;
             last_load: components["schemas"]["OpsCollectionLoad"] | null;
             last_run: components["schemas"]["OpsCollectionRun"] | null;
+            /** Last Run Unmeasured */
+            last_run_unmeasured?: ("too_short" | "missed") | null;
             /** Matches Recommended */
             matches_recommended: boolean;
             /** Next Run At */
@@ -12923,19 +12925,23 @@ export interface components {
         };
         /**
          * OpsCollectionTargets
-         * @description 감지기가 대상마다 정한 간격으로 도는 수집의 요약. 정본은 앱이고 여기서는 읽기만 한다.
+         * @description 감지기로 도는 수집의 간격과 대상 요약. 정본은 앱이고 여기서는 읽기만 한다.
          */
         OpsCollectionTargets: {
             /** Count */
             count: number | null;
             /** Due */
             due: number | null;
+            /** Interval Seconds */
+            interval_seconds?: number | null;
             /** Max Interval Seconds */
             max_interval_seconds: number | null;
             /** Min Interval Seconds */
             min_interval_seconds: number | null;
             /** Next Check At */
             next_check_at: string | null;
+            /** None Reason */
+            none_reason?: string | null;
         };
         /**
          * OpsCollectionTimeline

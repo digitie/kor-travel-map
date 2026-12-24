@@ -62,7 +62,7 @@ describe("mocked failure stage provenance", () => {
     const render = [
       step(
         "expect",
-        "Expect \"toBeVisible\" getByRole('heading', { name: '운영 홈' })",
+        "Expect \"toBeVisible\" getByRole('heading', { name: '홈' })",
       ),
     ];
     const request = [step("expect", 'Expect "toMatchObject"')];

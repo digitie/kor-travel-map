@@ -93,23 +93,23 @@ it("section 오버라이드가 nav 유도 영역보다 우선하고, 홈은 '개
   navigation.pathname = "/";
   const { rerender } = render(
     <AdminShellFrame>
-      <AdminShell title="운영 홈">
+      <AdminShell title="홈">
         <p>홈</p>
       </AdminShell>
     </AdminShellFrame>,
   );
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-    "개요 - 운영 홈",
+    "개요 - 홈",
   );
   rerender(
     <AdminShellFrame>
-      <AdminShell section="임시" title="운영 홈">
+      <AdminShell section="임시" title="홈">
         <p>홈</p>
       </AdminShell>
     </AdminShellFrame>,
   );
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-    "임시 - 운영 홈",
+    "임시 - 홈",
   );
 });
 

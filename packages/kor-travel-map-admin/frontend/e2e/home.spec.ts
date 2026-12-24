@@ -17,7 +17,7 @@ const BACKEND_UNAVAILABLE: ProblemDetail = {
 };
 
 /**
- * 홈(`/`) — 운영 홈 대시보드 smoke.
+ * 홈(`/`) 대시보드 smoke.
  * 실 API 데이터가 비어 있거나 일시 실패해도 shell, 주요 metric, 운영 내비게이션은
  * 렌더되어야 한다.
  */
@@ -47,11 +47,11 @@ test.describe("home page (/)", () => {
     await page.route(CAPABILITIES, fullMenuAccess);
   });
 
-  test("운영 홈 shell + 주요 운영 내비 링크 렌더", async ({ page }) => {
+  test("홈 shell + 주요 운영 내비 링크 렌더", async ({ page }) => {
     await page.goto("/");
 
     await expect(
-      page.getByRole("heading", { level: 1, name: "운영 홈" }),
+      page.getByRole("heading", { level: 1, name: "개요 - 홈" }),
     ).toBeVisible();
     const navigation = page.getByRole("navigation");
     for (const linkName of [

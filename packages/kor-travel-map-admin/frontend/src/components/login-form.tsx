@@ -5,12 +5,14 @@
 import { AdminLoginPage } from "@kor-travel/ui/login-form";
 
 import { clearDomainIdempotencyKeys } from "@/api/client";
+import { ADMIN_BRAND, ADMIN_RAIL_SERVICE } from "@/lib/admin-brand";
 
 /** 인증이 확인된 뒤에만 이전 세션의 도메인 요청 키를 정리한다. */
 export function LoginForm({ nextPath }: { nextPath: string }) {
   return (
     <AdminLoginPage
-      brand="kor-travel-map admin"
+      brand={ADMIN_BRAND}
+      railService={ADMIN_RAIL_SERVICE}
       surfaceClassName="map-common-surface"
       defaultUsername="admin"
       nextPath={nextPath}
