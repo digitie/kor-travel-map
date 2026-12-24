@@ -125,7 +125,7 @@ class _Breweries:
         self.collection_id = collection_id
 
     @classmethod
-    async def open(cls, session: AsyncSession) -> "_Breweries":
+    async def open(cls, session: AsyncSession) -> _Breweries:
         collection_id = await session.scalar(
             text(
                 "SELECT collection_id::text FROM feature.curation_collections "

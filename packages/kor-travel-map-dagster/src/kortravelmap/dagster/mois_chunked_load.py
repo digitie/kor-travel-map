@@ -359,7 +359,7 @@ class MoisChunkedLoadOutcome:
     """geo가 답하지 못해 ``stopped_in_slug``의 chunk를 commit하지 않고 멈췄다."""
     geo_sido_conflicts: int = 0
     """답의 시도가 주소의 시도와 달라 버린 주소 수(그 행은 점 없이 적재됐다)."""
-    skipped: "_SkippedRows" = field(default_factory=lambda: _SkippedRows())
+    skipped: _SkippedRows = field(default_factory=lambda: _SkippedRows())
     """장소를 구분하는 데 문제가 있어 적재하지 않은 행."""
 
     @property
@@ -467,7 +467,7 @@ class _ChunkLoad:
     passing_trip: bool
     geocoded: int
     known_unresolvable: int
-    empties: tuple["_Unresolvable", ...]
+    empties: tuple[_Unresolvable, ...]
     """이 chunk에서 빈 답을 받은 행(표식 후보). 쓸지는 run 끝에 업종 상태를 보고 정한다."""
     withdrawn: int = 0
     shadowed: int = 0

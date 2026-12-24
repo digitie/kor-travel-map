@@ -519,7 +519,7 @@ async def _iter_krheritage_details(
     kind_code: str,
     budget: upstream_retry.RetryBudget | None = None,
     with_images: bool = False,
-) -> AsyncGenerator[Any, None]:
+) -> AsyncGenerator[Any]:
     """국가유산 종목코드 하나의 상세(detail) record를 전부 yield한다.
 
     provider의 ``search.iter_all_details()``를 쓰지 않는다. 그 안의

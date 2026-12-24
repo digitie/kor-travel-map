@@ -1256,12 +1256,12 @@ class _DetailCallLedger:
     한다. 그래도 새면 원천 한도 응답(``rate_limit``)에서 그 op만 멈춘다.
     """
 
-    def __init__(self, storage: "DaemonCursorStorage", day: str) -> None:
+    def __init__(self, storage: DaemonCursorStorage, day: str) -> None:
         self._storage = storage
         self._day = day
 
     @classmethod
-    def of(cls, context: AssetExecutionContext) -> "_DetailCallLedger | None":
+    def of(cls, context: AssetExecutionContext) -> _DetailCallLedger | None:
         """실제 Dagster instance가 있으면 장부, 없으면(큐 runner의 직접 context) ``None``."""
         instance = getattr(context, "instance", None)
         if not isinstance(instance, DagsterInstance):
@@ -2556,7 +2556,7 @@ def _feature_result_cursor_extra(result: DagsterFeatureLoadResult) -> dict[str, 
 
 async def _exact_sync_membership(
     context: AssetExecutionContext,
-    client: "AsyncKorTravelMapClient",
+    client: AsyncKorTravelMapClient,
     *,
     boundary: str,
     provider: str,
@@ -2625,7 +2625,7 @@ async def _exact_sync_membership(
 
 async def _record_feature_sync_success(
     context: AssetExecutionContext,
-    client: "AsyncKorTravelMapClient",
+    client: AsyncKorTravelMapClient,
     *,
     provider: str,
     dataset_key: str,

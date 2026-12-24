@@ -92,7 +92,7 @@ class _SweepListUnavailable(RuntimeError):
 
 async def sweep_succeeded_feature_operations(
     instance: Any,
-    client: "AsyncKorTravelMapClient",
+    client: AsyncKorTravelMapClient,
     log: Any,
 ) -> tuple[int, list[str]]:
     """active root 목록을 끝까지 한 번 훑는다. (완결한 root 수, 실패한 run id)를 돌려준다.
@@ -111,7 +111,7 @@ async def sweep_succeeded_feature_operations(
 
 async def _sweep(
     instance: Any,
-    client: "AsyncKorTravelMapClient",
+    client: AsyncKorTravelMapClient,
     log: Any,
     apply_completion_record: Any,
     classify_failure: Any,

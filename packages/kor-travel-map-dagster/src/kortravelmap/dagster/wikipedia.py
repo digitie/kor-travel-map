@@ -648,7 +648,7 @@ class _DriftLog:
         exc.add_context(**identifiers)
         self.errors.append(exc)
 
-    def failure(self, result: "WikipediaRunResult", requests: int) -> Failure:
+    def failure(self, result: WikipediaRunResult, requests: int) -> Failure:
         endpoints = list(dict.fromkeys(exc.endpoint for exc in self.errors))
         stopped_freshness = "info|revisions" in endpoints
         description = (
@@ -687,7 +687,7 @@ _UPSTREAM_ERRORS: Final = (
 
 
 async def run_wikipedia_refresh(
-    client: "AsyncKorTravelMapClient",
+    client: AsyncKorTravelMapClient,
     settings: KorTravelMapSettings,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -849,7 +849,7 @@ def _source_url(status: RevisionStatus, title: str) -> str:
 
 
 async def _refresh_freshness(
-    client: "AsyncKorTravelMapClient",
+    client: AsyncKorTravelMapClient,
     wiki: wikipediaapi.AsyncWikipedia,
     http: httpx.AsyncClient,
     upstream: _WikimediaUpstream,
@@ -904,7 +904,7 @@ async def _refresh_freshness(
 
 
 async def _load_settled_summaries(
-    client: "AsyncKorTravelMapClient",
+    client: AsyncKorTravelMapClient,
     wiki: wikipediaapi.AsyncWikipedia,
     http: httpx.AsyncClient,
     upstream: _WikimediaUpstream,

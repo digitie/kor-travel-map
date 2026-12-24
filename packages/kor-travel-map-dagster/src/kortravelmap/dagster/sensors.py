@@ -275,7 +275,7 @@ def _resource_object(
     return getattr(resources, name)
 
 
-def _run_config_for_request(request: "FeatureUpdateRequest") -> dict[str, object]:
+def _run_config_for_request(request: FeatureUpdateRequest) -> dict[str, object]:
     return {
         "ops": {
             "execute_feature_update_request": {
@@ -288,7 +288,7 @@ def _run_config_for_request(request: "FeatureUpdateRequest") -> dict[str, object
     }
 
 
-def _run_request_for_request(request: "FeatureUpdateRequest") -> RunRequest:
+def _run_request_for_request(request: FeatureUpdateRequest) -> RunRequest:
     return RunRequest(
         run_key=_run_key_for_request(request),
         run_config=_run_config_for_request(request),
@@ -296,11 +296,11 @@ def _run_request_for_request(request: "FeatureUpdateRequest") -> RunRequest:
     )
 
 
-def _run_key_for_request(request: "FeatureUpdateRequest") -> str:
+def _run_key_for_request(request: FeatureUpdateRequest) -> str:
     return f"feature-update:{request.request_id}:{_request_generation(request)}"
 
 
-def _request_generation(request: "FeatureUpdateRequest") -> int:
+def _request_generation(request: FeatureUpdateRequest) -> int:
     return request.generation
 
 
@@ -314,7 +314,7 @@ def _parse_request_generation(value: object) -> int | None:
     return parsed if parsed > 0 else None
 
 
-def _tags_for_request(request: "FeatureUpdateRequest") -> dict[str, str]:
+def _tags_for_request(request: FeatureUpdateRequest) -> dict[str, str]:
     return {
         FEATURE_UPDATE_REQUEST_ID_TAG: request.request_id,
         FEATURE_UPDATE_REQUEST_GENERATION_TAG: str(_request_generation(request)),
@@ -324,7 +324,7 @@ def _tags_for_request(request: "FeatureUpdateRequest") -> dict[str, str]:
 
 
 def _execution_metadata(
-    result: "FeatureUpdateExecutionResult",
+    result: FeatureUpdateExecutionResult,
 ) -> dict[str, object]:
     return {
         "request_id": result.request.request_id,
@@ -349,7 +349,7 @@ def _execution_metadata(
 
 async def _reschedule_after_transient_failure(
     context: OpExecutionContext,
-    client: "AsyncKorTravelMapClient",
+    client: AsyncKorTravelMapClient,
     request_id: str,
     request_generation: int,
     summary: FailureSummary,
