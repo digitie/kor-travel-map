@@ -748,9 +748,12 @@ test.describe("home page (/) — nav + metric/status depth", () => {
       page.getByTestId("home-stat-features").getByText("—", { exact: true }),
     ).toBeVisible();
 
-    // 네 칸의 안쪽 여백이 같고, 안내의 단추는 아이콘 칸이 아니라 글과 같은 줄에서 시작한다.
-    for (const id of ["features", "pipeline", "dedup", "issues"])
-      await expect(page.getByTestId(`home-stat-${id}`)).toHaveCSS("padding-left", "16px");
+    // 숫자의 첫 칸은 아래 카드의 제목과 같은 자리에서, 안내의 단추는 글과 같은 자리에서 시작한다.
+    const [stat, heading] = await Promise.all([
+      page.getByTestId("home-stat-features").getByText("Feature", { exact: true }).boundingBox(),
+      page.getByRole("heading", { name: "최근 파이프라인 실행" }).boundingBox(),
+    ]);
+    expect(stat!.x).toBeCloseTo(heading!.x, 0);
     const notice = page.getByRole("alert").filter({ hasText: "운영 summary 확인 필요" });
     const [title, retry] = await Promise.all([
       notice.locator('[data-slot="alert-title"]').boundingBox(),
