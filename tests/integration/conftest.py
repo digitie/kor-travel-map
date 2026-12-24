@@ -175,6 +175,8 @@ async def pg_engine(pg_container: Any) -> AsyncIterator[AsyncEngine]:
             cursor.execute("SET search_path = public, x_extension")
         finally:
             cursor.close()
+        # 운영 연결처럼 transaction 없이 넘긴다(아래 ``migrated_engine``과 같다).
+        dbapi_conn.commit()
 
     async with engine.begin() as conn:
         for schema in _SCHEMAS:
@@ -317,6 +319,9 @@ async def migrated_engine(
             cursor.execute("SET search_path = public, x_extension")
         finally:
             cursor.close()
+        # 운영 연결처럼 transaction 없이 넘긴다. 열어 둔 채면 되돌릴 때 설정이 사라지고,
+        # pg_stat_activity도 transaction 안에서는 처음 읽은 값만 돌려준다.
+        dbapi_conn.commit()
 
     # asyncpg connection pool은 connect 이벤트의 ``SET search_path``가 모든
     # 체크아웃 연결에 일관 적용된다는 보장이 약하다 (pool 재사용/타이밍). GeoAlchemy2가
@@ -350,11 +355,13 @@ async def migrated_engine(
 _LEFTOVER_ROWS_SQL = (
     "SELECT EXISTS (SELECT 1 FROM feature.features)"
     " OR EXISTS (SELECT 1 FROM ops.dedup_review_queue)"
+    " OR EXISTS (SELECT 1 FROM ops.import_jobs)"
 )
 _LEFTOVER_CLEANUP_SQL = (
     "TRUNCATE feature.features, provider_sync.source_entities, "
     "provider_sync.source_entity_heads, provider_sync.source_records, "
-    "provider_sync.source_links, ops.dedup_review_queue RESTART IDENTITY CASCADE"
+    "provider_sync.source_links, ops.dedup_review_queue, "
+    "ops.import_jobs RESTART IDENTITY CASCADE"
 )
 
 

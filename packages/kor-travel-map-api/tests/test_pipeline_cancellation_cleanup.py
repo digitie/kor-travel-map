@@ -816,6 +816,45 @@ async def test_signal_result_never_substitutes_for_actual_zero_readback(signal_r
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "slow_statement",
+    ["SET default_transaction_read_only", "pg_terminate_backend", "AS backend_present"],
+    ids=["readonly_setup", "exact_termination", "zero_readback"],
+)
+@pytest.mark.parametrize(("delay", "confirmed"), [(0.2, True), (5.0, False)])
+async def test_slow_statement_may_use_the_whole_deadline_but_not_more(
+    slow_statement, delay, confirmed
+):
+    """한 문장이 늦어도 남은 시간 안이면 확인을 마치고, 전체 시간을 넘기면 확인하지 않은 것이다."""
+    original = Connection(Driver(10))
+    observer = Connection(Driver(11, [{"backend_present": False, "advisory_present": False}]))
+    slowed = []
+
+    def slow(call):
+        async def wrapper(sql, *args, timeout):  # noqa: ASYNC109 -- asyncpg의 인자 이름
+            # asyncpg처럼 넘겨받은 제한 시간을 지킨다.
+            if slow_statement in sql:
+                slowed.append(sql)
+                await asyncio.wait_for(asyncio.sleep(delay), timeout)
+            return await call(sql, *args, timeout=timeout)
+
+        return wrapper
+
+    observer.driver.execute = slow(observer.driver.execute)
+    observer.driver.fetchrow = slow(observer.driver.fetchrow)
+    engine = Engine(original, observer)
+    backend = _backend(engine.connect(), engine)
+    started = service.monotonic()
+    result = await service._confirm_backend_termination(
+        backend, deadline=started + service._CLEANUP_SECONDS
+    )
+    assert len(slowed) == 1
+    assert result is confirmed
+    assert service.monotonic() - started < service._CLEANUP_SECONDS + 0.5
+    assert observer.driver.closed
+
+
+@pytest.mark.asyncio
 async def test_signal_permission_failure_is_not_confirmed_and_preserves_cancel(monkeypatch, caplog):
     monkeypatch.setattr(service, "AsyncSession", Session)
     original = Connection(Driver(10))

@@ -51,8 +51,8 @@ const DATASET = {
   schedule_names: [],
 };
 
-async function fulfillJson(route: Route, body: unknown, status = 200) {
-  await route.fulfill({ body: JSON.stringify(body), contentType: "application/json", status });
+async function fulfillJson(route: Route, body: unknown, status = 200, contentType = "application/json") {
+  await route.fulfill({ body: JSON.stringify(body), contentType, status });
 }
 
 type MockOptions = {
@@ -64,6 +64,8 @@ type MockOptions = {
   history?: Array<Record<string, unknown>>;
   /** 쓰기 요청 본문을 모은다(`POST /v1/ops/actions*`). */
   posts?: Array<{ path: string; body: unknown; idempotencyKey: string | null }>;
+  /** 쓰기 요청을 이 `reason_code`로 막는다(409 problem+json). 기본은 접수. */
+  blockedCode?: string;
 };
 
 const ALL_ACTIONS = ["request.create", "request.cancel", "request.dispatch", "schedule.set_cron",
@@ -88,6 +90,13 @@ async function mockOps(page: Page, seen: string[], options: MockOptions = {}) {
     }
     if (request.method() === "POST" && path.startsWith("/v1/ops/actions")) {
       options.posts?.push({ path, body: request.postDataJSON(), idempotencyKey: request.headers()["idempotency-key"] ?? null });
+      if (options.blockedCode) {
+        return fulfillJson(route, {
+          type: "about:blank", title: "동작을 지금 할 수 없습니다.", status: 409, code: options.blockedCode,
+          detail: `동작을 지금 할 수 없습니다. (${options.blockedCode})`, result: "blocked",
+          request_id: "e2e", action_id: "44444444-4444-4444-8444-444444444444",
+        }, 409, "application/problem+json");
+      }
       return fulfillJson(route, { data: { result: "accepted", reason_code: null, effect: null }, meta: META });
     }
     if (path === "/v1/ops/work-items") {
@@ -201,6 +210,22 @@ test.describe("공용 운영 화면 쓰기 배선", () => {
       target: { id: REQUEST_ID },
       reason: "e2e 취소 사유 확인",
     });
+  });
+
+  test("이미 끝난 작업을 취소하면 끝난 실행이라고 알린다", async ({ page }) => {
+    const posts: NonNullable<MockOptions["posts"]> = [];
+    await mockOps(page, seen, { posts, blockedCode: "NOT_RUNNING" });
+    await page.goto(`/ops/pipeline?execution=${encodeURIComponent(`update_request:${REQUEST_ID}`)}`);
+    const detail = page.getByTestId("pipeline-work-item-detail");
+    await expect(detail.getByRole("button", { name: "작업 취소" })).toBeVisible();
+    await expect(detail.getByText("이미 끝난 실행입니다.")).toHaveCount(0);
+    await detail.getByRole("button", { name: "작업 취소" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByLabel(/사유/).fill("끝난 작업 취소 확인");
+    await dialog.locator('button[data-slot="alert-dialog-action"]').click();
+    await expect(detail.getByText("이미 끝난 실행입니다.")).toBeVisible();
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).toMatchObject({ action: "request.cancel", target: { id: REQUEST_ID } });
   });
 
   test("조회 전용 세션(capabilities actions 비어 있음)은 작업 행 동작을 그리지 않는다", async ({ page }) => {

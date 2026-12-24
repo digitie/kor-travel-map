@@ -58,6 +58,7 @@ from kortravelmap.infra.curation_repo import (
 from kortravelmap.infra.curation_repo import import_curation_rows as _import_curation_rows
 from tests.integration._db_cleanup import truncate_committed_test_rows
 from tests.integration.conftest import as_api_runtime
+from tests.integration.perf_gate import indexes_led_by, is_key_lookup
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -685,7 +686,8 @@ async def test_group_search_plan_reads_only_curated_features(
 
     scans = feature_scans(plan)
     assert scans, plan
-    assert all("Index Cond" in scan for scan in scans), scans
+    keys = await indexes_led_by(migrated_session, "feature_id", "feature.features")
+    assert all(is_key_lookup(scan, "feature_id", keys) for scan in scans), scans
 
 
 async def test_public_collection_excludes_unlinked_included_item_everywhere(

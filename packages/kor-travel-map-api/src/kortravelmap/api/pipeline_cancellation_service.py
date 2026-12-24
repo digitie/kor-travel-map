@@ -87,7 +87,6 @@ _TERMINAL_DAGSTER_STATUSES: Final[frozenset[str]] = frozenset({"CANCELED", "SUCC
 _COORDINATOR_LEASE_PREFIX = "pipeline-cancellation:coordinator"
 _CONNECTION_CHECK_MILLISECONDS = 100
 _CLEANUP_SECONDS = 0.6
-_OBSERVER_STATEMENT_SECONDS = 0.1
 _BACKEND_INFO_KEY = "pipeline_cancellation_exact_backend"
 
 
@@ -355,9 +354,11 @@ async def _confirm_backend_termination(backend: _CoordinatorBackend, *, deadline
             observer = _capture_backend(connection, backend.engine)
             driver = observer.driver
             phase = "readonly_setup"
+            # 문장마다 따로 짧게 끊지 않는다. CPU가 밀려 한 문장이 늦으면 남은 시간이 있어도
+            # 확인을 포기하고 종료 요청도 보내지 못한다. 전체 상한은 deadline 하나다.
             await driver.execute(
                 "SET default_transaction_read_only = on",
-                timeout=min(_OBSERVER_STATEMENT_SECONDS, max(0.0, deadline - monotonic())),
+                timeout=max(0.0, deadline - monotonic()),
             )
             # socket close만으로 lock wait가 즉시 중단된다고 가정하지 않는다. 원 LOGIN의
             # 정확 pid/starttime인 client backend에만 한 번 신호를 보내고 반드시 아래에서 확인한다.
@@ -369,7 +370,7 @@ async def _confirm_backend_termination(backend: _CoordinatorBackend, *, deadline
                     AND a.backend_type='client backend' AND a.pid<>pg_catalog.pg_backend_pid()""",
                 backend.pid,
                 backend.backend_start,
-                timeout=min(_OBSERVER_STATEMENT_SECONDS, max(0.0, deadline - monotonic())),
+                timeout=max(0.0, deadline - monotonic()),
             )
             signal_sent = signalled is not None and bool(signalled["signal_sent"])
             phase = "zero_readback"
@@ -385,7 +386,7 @@ async def _confirm_backend_termination(backend: _CoordinatorBackend, *, deadline
                     ) AS advisory_present""",
                     backend.pid,
                     backend.backend_start,
-                    timeout=min(_OBSERVER_STATEMENT_SECONDS, max(0.0, deadline - monotonic())),
+                    timeout=max(0.0, deadline - monotonic()),
                 )
                 if not row["backend_present"] and not row["advisory_present"]:
                     return True

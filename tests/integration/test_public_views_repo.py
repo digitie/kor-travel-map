@@ -14,7 +14,12 @@ from sqlalchemy.dialects.postgresql import asyncpg
 from kortravelmap.infra import feature_repo, public_views_repo
 from kortravelmap.providers.khoa import beaches_to_bundles
 from tests.integration._tourapi_festival import festival_bundles, festival_item
-from tests.integration.perf_gate import seed_hot_query_features, walk_plan
+from tests.integration.perf_gate import (
+    indexes_led_by,
+    is_key_lookup,
+    seed_hot_query_features,
+    walk_plan,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -341,8 +346,11 @@ async def test_public_beach_reads_start_from_beaches(
         if node.get("Relation Name") in {"features", "feature_places"}
     ]
     assert {node["Relation Name"] for node in scans} == {"features", "feature_places"}
+    keys = await indexes_led_by(
+        migrated_session, "feature_id", "feature.features", "feature.feature_places"
+    )
     for node in scans:
-        assert "feature_id = " in node.get("Index Cond", ""), node
+        assert is_key_lookup(node, "feature_id", keys), node
 
 
 async def test_public_festivals_monthly_uses_date_overlap(migrated_session: Any) -> None:

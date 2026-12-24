@@ -178,6 +178,8 @@ async def seed_engine(pg_container: Any) -> AsyncIterator[AsyncEngine]:
             cursor.execute("SET search_path = public, x_extension")
         finally:
             cursor.close()
+        # 운영 연결처럼 transaction 없이 넘긴다.
+        dbapi_conn.commit()
 
     try:
         yield engine
