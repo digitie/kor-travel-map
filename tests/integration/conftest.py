@@ -36,6 +36,7 @@ from tests.integration._application_300_bootstrap import (
     _TEST_RUNTIME_PASSWORD,
     upgrade_head_with_application_300_bootstrap,
 )
+from tests.integration._db_cleanup import truncate_committed_test_rows
 from tests.integration._disposable_pg import make_nondurable
 from tests.integration._postgis_image import resolve_postgis_image
 
@@ -251,7 +252,9 @@ async def pg_session(pg_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
 
 
 @pytest.fixture(scope="session")
-async def migrated_engine(pg_container: Any) -> AsyncIterator[AsyncEngine]:
+async def migrated_engine(
+    request: pytest.FixtureRequest, pg_container: Any
+) -> AsyncIterator[AsyncEngine]:
     """`alembic upgrade head` 적용된 async engine (DB 적재 round-trip 테스트용).
 
     `pg_engine`(직접 schema/extension 생성)과 달리 실 DDL(Alembic 0001/0002)로
@@ -336,10 +339,41 @@ async def migrated_engine(pg_container: Any) -> AsyncIterator[AsyncEngine]:
             )
         )
 
+    request.config._migrated_engine = engine
     try:
         yield engine
     finally:
+        request.config._migrated_engine = None
         await engine.dispose()
+
+
+_LEFTOVER_ROWS_SQL = (
+    "SELECT EXISTS (SELECT 1 FROM feature.features)"
+    " OR EXISTS (SELECT 1 FROM ops.dedup_review_queue)"
+)
+_LEFTOVER_CLEANUP_SQL = (
+    "TRUNCATE feature.features, provider_sync.source_entities, "
+    "provider_sync.source_entity_heads, provider_sync.source_records, "
+    "provider_sync.source_links, ops.dedup_review_queue RESTART IDENTITY CASCADE"
+)
+
+
+@pytest.fixture(scope="module", autouse=True)
+async def _no_leftover_features(request: pytest.FixtureRequest) -> AsyncIterator[None]:
+    """파일이 commit한 Feature를 다음 파일이 보지 않게 비운다.
+
+    공유 DB에 남은 행은 어느 worker가 어느 파일을 맡느냐에 따라 다른 파일의 개수 단언을 깬다.
+    """
+    yield
+    engine: AsyncEngine | None = getattr(request.config, "_migrated_engine", None)
+    if engine is None:
+        return
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    async with AsyncSession(engine) as session, session.begin():
+        if (await session.execute(text(_LEFTOVER_ROWS_SQL))).scalar_one():
+            await truncate_committed_test_rows(session, _LEFTOVER_CLEANUP_SQL)
 
 
 @pytest.fixture

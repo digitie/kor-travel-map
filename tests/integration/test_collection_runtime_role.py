@@ -7,18 +7,23 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from dataclasses import replace
+from dataclasses import MISSING, fields, replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from kortravelcommon.collection_load import LoadSample, save_samples
+from kortravelcommon.schedule_settings import read_settings
 from kortravelmap.dagster import assets
 from kortravelmap.dagster.mois_chunked_load import resolve_mois_load_plan
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.client import AsyncKorTravelMapClient
-from kortravelmap.infra.db import make_async_engine
+from kortravelmap.infra.db import make_async_engine, make_sync_engine
+from kortravelmap.infra.models import collection_load_table_pair, dagster_schedule_settings
+from kortravelmap.infra.provider_refresh_policy_repo import read_operation_refresh_states
 from kortravelmap.providers.krheritage import DATASET_KEY_HERITAGE, PROVIDER_NAME
 from kortravelmap.settings import KorTravelMapSettings
 from tests.integration._db_cleanup import truncate_committed_test_rows
@@ -116,11 +121,12 @@ async def test_festival_and_heritage_event_loads(
         role_client,
         visitkorea_festivals=[festival, dropped],
     )
-    await _run_asset(
+    result = await _run_asset(
         assets.run_feature_event_visitkorea_festivals,
         role_client,
         visitkorea_festivals=[replace(festival, overview="바뀐 소개", tel="02-000-0000")],
     )
+    assert result.load.features_updated == 1
     event = _HeritageEvent(
         sn="ROLE-EVENT-1",
         title="역할시험 행사",
@@ -128,13 +134,15 @@ async def test_festival_and_heritage_event_loads(
         address="경상북도 경주시 교동",
     )
     for tel in (None, "054-000-0000"):
-        await _run_asset(
+        result = await _run_asset(
             assets.run_feature_event_krheritage_events,
             role_client,
-            krheritage_events=[replace(event, tel_name=tel)],
+            krheritage_events=[replace(event, tel_name=tel, raw={"telName": tel})],
         )
+    assert result.load.features_updated == 1
     stored = await _stored(migrated_engine)
     assert stored["역할시험 축제"][0] == "active"
+    assert stored["역할시험 끝난 축제"][0] == "retired"
     assert "역할시험 행사" in stored
 
 
@@ -205,3 +213,20 @@ async def test_license_load_updates_and_closes_a_place(
     stored = await _stored(migrated_engine)
     assert stored["역할시험 식당"][0] == "active"
     assert stored["역할시험 닫는 식당"][0] != "active"
+
+
+def test_schedule_reads_and_run_load_records(dagster_runtime_engine: AsyncEngine) -> None:
+    """일정과 부하 기록이 쓰는 동기 접속도 같은 계정이다."""
+    now = datetime.now(UTC)
+    given: dict[str, Any] = {"run_id": "role-run", "job_name": "role-job", "started_at": now}
+    given["finished"] = False
+    sample = LoadSample(
+        **{f.name: given.get(f.name, 0) for f in fields(LoadSample) if f.default is MISSING}
+    )
+    engine = make_sync_engine(dagster_runtime_engine.url.render_as_string(hide_password=False))
+    with engine.connect() as connection:
+        read_settings(connection, dagster_schedule_settings)
+        assert read_operation_refresh_states(connection)
+        for _ in range(2):  # 새로 넣기와 고치기
+            save_samples(connection, collection_load_table_pair, [sample])
+        connection.rollback()
