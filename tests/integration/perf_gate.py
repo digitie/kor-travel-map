@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 import uuid as uuid_module
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
@@ -51,6 +51,7 @@ __all__ = [
     "count_sql_statements",
     "explain_plan",
     "index_names",
+    "indexes_led_by",
     "is_key_lookup",
     "measure_index_write_cost",
     "query_result_columns",
@@ -438,16 +439,41 @@ def seq_scan_relations(plan: Mapping[str, Any]) -> set[str]:
     }
 
 
-def is_key_lookup(scan: Mapping[str, Any], column: str) -> bool:
+async def indexes_led_by(session: AsyncSession, column: str, *relations: str) -> frozenset[str]:
+    """``relations``의 색인 가운데 첫 열이 ``column``인 것의 이름."""
+
+    rows = await session.scalars(
+        text(
+            """
+            SELECT index_class.relname
+            FROM pg_catalog.pg_index AS i
+            JOIN pg_catalog.pg_class AS index_class ON index_class.oid = i.indexrelid
+            JOIN pg_catalog.pg_attribute AS a
+              ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+            WHERE i.indrelid = ANY(CAST(CAST(:relations AS text[]) AS regclass[]))
+              AND a.attname = :column
+            """
+        ),
+        {"relations": list(relations), "column": column},
+    )
+    return frozenset(rows)
+
+
+def is_key_lookup(scan: Mapping[str, Any], column: str, leading_indexes: Set[str]) -> bool:
     """표를 읽는 node가 색인에서 ``column`` 값으로 행을 찾는지 본다.
 
     PostgreSQL은 같은 색인 조건을 일반 색인 읽기와 bitmap 두 방식으로 실행한다. bitmap이면
     ``Index Cond``가 표 node가 아니라 그 아래 ``Bitmap Index Scan``에 있다. 표 node의
     ``Recheck Cond``·``Filter``는 읽은 뒤의 조건이라 근거로 쓰지 않는다.
+
+    ``column``이 뒤쪽 열인 색인도 ``Index Cond``에 나오지만 색인을 넓게 훑는다. 그래서 색인이
+    ``leading_indexes``(:func:`indexes_led_by`)에 있을 때만 키 조회로 친다.
     """
 
     node_type = scan.get("Node Type")
     if node_type in {"Index Scan", "Index Only Scan", "Bitmap Index Scan"}:
+        if scan.get("Index Name") not in leading_indexes:
+            return False
         condition = str(scan.get("Index Cond", ""))
         return re.search(rf"(?<!\w){re.escape(column)} = ", condition) is not None
     # 표 node 아래에는 조건 속 하위 질의(SubPlan)도 있다. 행을 찾는 갈래만 본다.
@@ -458,9 +484,11 @@ def is_key_lookup(scan: Mapping[str, Any], column: str) -> bool:
     ]
     if node_type in {"Bitmap Heap Scan", "BitmapOr"}:
         # OR는 한 갈래라도 다른 조건이면 그 갈래가 행을 넓게 읽는다.
-        return bool(children) and all(is_key_lookup(child, column) for child in children)
+        return bool(children) and all(
+            is_key_lookup(child, column, leading_indexes) for child in children
+        )
     if node_type == "BitmapAnd":
-        return any(is_key_lookup(child, column) for child in children)
+        return any(is_key_lookup(child, column, leading_indexes) for child in children)
     return False
 
 

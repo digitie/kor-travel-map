@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
 
 from kortravelmap.infra import feature_repo
 from tests.integration.perf_gate import (
@@ -28,6 +29,7 @@ from tests.integration.perf_gate import (
     assert_uses_index,
     count_sql_statements,
     explain_plan,
+    indexes_led_by,
     is_key_lookup,
     query_result_columns,
     seed_hot_query_features,
@@ -202,4 +204,32 @@ async def test_key_lookup_judgement_matches_real_plans(
     )
     (scan,) = [node for node in walk_plan(plan) if node.get("Relation Name") == "features"]
     assert scan["Node Type"] == node_type, plan
-    assert is_key_lookup(scan, "feature_id") is expected, plan
+    keys = await indexes_led_by(migrated_session, "feature_id", "feature.features")
+    assert "pk_features" in keys
+    assert is_key_lookup(scan, "feature_id", keys) is expected, plan
+
+
+@pytest.mark.parametrize("disabled", ["bitmapscan", "indexscan"])
+async def test_trailing_index_column_is_not_a_key_lookup(
+    migrated_session: AsyncSession, disabled: str
+) -> None:
+    """``feature_id``가 뒤쪽 열인 색인도 ``Index Cond``에 나오지만 키 조회가 아니다."""
+
+    for statement in (
+        "CREATE TEMP TABLE key_probe (kind text, feature_id uuid, name text) ON COMMIT DROP",
+        "CREATE INDEX key_probe_trailing ON key_probe (kind, feature_id)",
+        "INSERT INTO key_probe SELECT (g % 5)::text, gen_random_uuid(), 'x' "
+        "FROM generate_series(1, 2000) AS g",
+        "ANALYZE key_probe",
+        "SET LOCAL enable_seqscan = off",
+        f"SET LOCAL enable_{disabled} = off",
+    ):
+        await migrated_session.execute(text(statement))
+    lookup = "SELECT * FROM key_probe WHERE " + _BY_KEY
+    plan = await explain_plan(migrated_session, lookup, {"feature_id": str(uuid4())})
+    keys = await indexes_led_by(migrated_session, "feature_id", "key_probe")
+    assert keys == frozenset()
+    (index_scan,) = [node for node in walk_plan(plan) if node.get("Index Name")]
+    assert index_scan["Index Name"] == "key_probe_trailing"
+    assert "feature_id = " in index_scan["Index Cond"], plan
+    assert not is_key_lookup(plan, "feature_id", keys), plan

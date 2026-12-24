@@ -14,6 +14,14 @@ _KEY = "(feature_id = beach.feature_id)"
 _OTHER = "((kind)::text = 'place'::text)"
 
 
+_KEYS = frozenset({"idx"})
+
+
+def _index_scan(condition: str | None, *, name: str = "idx", only: bool = False) -> dict[str, Any]:
+    node = {"Node Type": "Index Only Scan" if only else "Index Scan", "Index Name": name}
+    return node if condition is None else {**node, "Index Cond": condition}
+
+
 def _bitmap_index(condition: str | None) -> dict[str, Any]:
     node = {"Node Type": "Bitmap Index Scan", "Index Name": "idx"}
     return node if condition is None else {**node, "Index Cond": condition}
@@ -31,9 +39,9 @@ def _bitmap_heap(*children: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     "scan",
     [
-        {"Node Type": "Index Scan", "Index Cond": _KEY},
-        {"Node Type": "Index Only Scan", "Index Cond": _KEY},
-        {"Node Type": "Index Scan", "Index Cond": f"({_OTHER} AND {_KEY})"},
+        _index_scan(_KEY),
+        _index_scan(_KEY, only=True),
+        _index_scan(f"({_OTHER} AND {_KEY})"),
         _bitmap_heap(_bitmap_index(_KEY)),
         _bitmap_heap(
             _bitmap_index(_KEY),
@@ -46,7 +54,7 @@ def _bitmap_heap(*children: dict[str, Any]) -> dict[str, Any]:
     ],
 )
 def test_key_lookup_is_recognised_in_both_access_methods(scan: dict[str, Any]) -> None:
-    assert is_key_lookup(scan, "feature_id")
+    assert is_key_lookup(scan, "feature_id", _KEYS)
 
 
 @pytest.mark.parametrize(
@@ -54,9 +62,12 @@ def test_key_lookup_is_recognised_in_both_access_methods(scan: dict[str, Any]) -
     [
         {"Node Type": "Seq Scan", "Filter": _KEY},
         # 색인을 처음부터 끝까지 걷고 읽은 뒤에 거른다.
-        {"Node Type": "Index Scan", "Filter": _KEY},
-        {"Node Type": "Index Scan", "Index Cond": _OTHER, "Filter": _KEY},
-        {"Node Type": "Index Scan", "Index Cond": "(parent_feature_id = beach.feature_id)"},
+        {**_index_scan(None), "Filter": _KEY},
+        {**_index_scan(_OTHER), "Filter": _KEY},
+        _index_scan("(parent_feature_id = beach.feature_id)"),
+        # 키가 뒤쪽 열인 색인이다.
+        _index_scan(_KEY, name="idx_trailing"),
+        _bitmap_heap({**_bitmap_index(_KEY), "Index Name": "idx_trailing"}),
         # Recheck Cond에 키가 있어도 색인 조건이 다르면 키로 찾은 것이 아니다.
         _bitmap_heap(_bitmap_index(_OTHER)),
         _bitmap_heap(_bitmap_index(None)),
@@ -64,7 +75,7 @@ def test_key_lookup_is_recognised_in_both_access_methods(scan: dict[str, Any]) -
         # 하위 질의가 키로 찾아도 이 표를 키로 찾은 것은 아니다.
         _bitmap_heap(
             _bitmap_index(_OTHER),
-            {"Node Type": "Index Scan", "Parent Relationship": "SubPlan", "Index Cond": _KEY},
+            {**_index_scan(_KEY), "Parent Relationship": "SubPlan"},
         ),
         _bitmap_heap(
             {"Node Type": "BitmapOr", "Plans": [_bitmap_index(_KEY), _bitmap_index(_OTHER)]}
@@ -72,4 +83,4 @@ def test_key_lookup_is_recognised_in_both_access_methods(scan: dict[str, Any]) -
     ],
 )
 def test_other_access_paths_are_not_key_lookups(scan: dict[str, Any]) -> None:
-    assert not is_key_lookup(scan, "feature_id")
+    assert not is_key_lookup(scan, "feature_id", _KEYS)
