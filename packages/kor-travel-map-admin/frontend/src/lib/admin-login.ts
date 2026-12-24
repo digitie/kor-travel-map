@@ -7,8 +7,8 @@ import type { AdminAuthOptions } from "@kor-travel/ui/admin-auth";
 import { createAuthAuditRecorder, createHttpAuthAuditSink } from "@kor-travel/ui/admin-auth-audit";
 import { trustedProxyHopsSetting } from "@kor-travel/ui/admin-request";
 
-import { ADMIN_ROLES_HEADER, sessionRolesHeader } from "./admin-roles";
-import { adminSession, adminUsername, originOptions } from "./auth";
+import { adminAccounts, adminSession, originOptions } from "./auth";
+import { ADMIN_ROLES_HEADER } from "./proxy";
 
 const recordAuthEvent = createAuthAuditRecorder({
   send: createHttpAuthAuditSink({
@@ -20,8 +20,8 @@ const recordAuthEvent = createAuthAuditRecorder({
     headers: () => {
       const headers: Record<string, string> = {
         "x-kor-travel-map-actor": "ui-auth",
-        // 역할 헤더가 없는 요청은 API가 거절한다.
-        [ADMIN_ROLES_HEADER]: sessionRolesHeader(),
+        // 틀린 로그인도 기록해야 하므로 계정의 역할을 쓰지 않는다. 기록 API가 받는 가장 낮은 역할이다.
+        [ADMIN_ROLES_HEADER]: "viewer",
       };
       const proxySecret = process.env.KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET?.trim();
       if (proxySecret) headers["x-kor-travel-map-admin-proxy-secret"] = proxySecret;
@@ -36,7 +36,7 @@ const recordAuthEvent = createAuthAuditRecorder({
 
 export const adminAuth: AdminAuthOptions = {
   session: adminSession,
-  username: adminUsername,
+  username: (attempted) => adminAccounts().login.username(attempted),
   origin: originOptions,
   // 새 이름이 비었을 때만 옛 이름(참·거짓)을 읽는다.
   trustedProxyHops: () =>

@@ -24,6 +24,7 @@ import {
   usePurgeManagedFileMutation,
   useRescanManagedFilesMutation,
 } from "@/api/adminFiles";
+import { useIsAdmin } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -261,6 +262,7 @@ function FileDetailPanel({
 }) {
   const detail = useManagedFile(fileId);
   const purge = usePurgeManagedFileMutation();
+  const isAdmin = useIsAdmin();
   const confirm = useConfirm();
 
   if (fileId === null) {
@@ -310,6 +312,7 @@ function FileDetailPanel({
 
   const { file, links, events } = detail.data.data;
   const purgeable =
+    isAdmin &&
     file.status === "orphan" &&
     file.storage_backend === "s3" &&
     file.orphan_reason !== null &&

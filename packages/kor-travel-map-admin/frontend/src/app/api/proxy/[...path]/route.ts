@@ -1,7 +1,7 @@
 import { BffTargetError, createBffHandler } from "@kor-travel/ui/admin-bff";
 import { NextRequest } from "next/server";
 
-import { verifyAdminRequest } from "@/lib/auth";
+import { requestAdmin } from "@/lib/auth";
 import { ManualFeatureCreateCredentialError } from "@/lib/manual-feature-create";
 import {
   buildMapProxyTarget,
@@ -56,11 +56,14 @@ const proxy = createBffHandler({
   publicPathPrefix: MAP_PROXY_PUBLIC_PATH_PREFIX,
   allowRedirects: true,
   authorize: async (request) => {
-    const session = await verifyAdminRequest(request);
-    if (session.status === "invalid") {
+    const admin = await requestAdmin(request);
+    if (admin.status === "invalid") {
       return Response.json({ error: "AUTH_REQUIRED" }, { status: 401 });
     }
-    if (session.status !== "valid") {
+    if (admin.status === "password_change") {
+      return problemJson(403, "PASSWORD_CHANGE_REQUIRED", "임시 비밀번호를 먼저 바꿔야 합니다.");
+    }
+    if (admin.status !== "valid") {
       return problemJson(
         503,
         "ADMIN_SESSION_UNAVAILABLE",
@@ -87,7 +90,7 @@ const proxy = createBffHandler({
       throw error;
     }
     return {
-      headers: { ...mapProxyPrincipalHeaders(session.subject), ...manualHeaders },
+      headers: { ...mapProxyPrincipalHeaders(admin.subject, admin.roles), ...manualHeaders },
     };
   },
 });
@@ -125,6 +128,10 @@ async function handleWrite(
   const { path } = await context.params;
   const checked = checkTarget(path, request);
   if (checked instanceof Response) return checked;
+  // 로그인 기록은 로그인·로그아웃 route가 서버에서만 남긴다. 브라우저는 읽기만 한다.
+  if (checked === "/v1/admin/auth-events") {
+    return problemJson(403, "FORBIDDEN", "로그인 기록은 화면에서 남길 수 없습니다.");
+  }
   targetPaths.set(request, checked);
   return proxy(request, path);
 }

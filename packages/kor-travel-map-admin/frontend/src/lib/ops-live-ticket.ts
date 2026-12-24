@@ -5,7 +5,7 @@
 
 /** API `kortravelmap.api.routers.ops_live.MAP_LIVE_AUDIENCE`와 같은 값이어야 한다. */
 export const MAP_OPS_LIVE_AUDIENCE = "map-ops-live";
-/** 관리자 세션 = 운영자(Map 역할 정책). API의 관리자 scope 집합과 같다(설계 §10.1). */
+/** 관리자와 운영자가 같은 읽기 범위를 쓴다. API의 관리 화면 scope 집합과 같다(설계 §10.1). */
 export const MAP_ADMIN_OPS_SCOPES = ["ops:logs", "ops:metrics", "ops:read"] as const;
 export const OPS_LIVE_SECRET_MIN_BYTES = 32;
 /** 주체당 분당 발급 상한(설계 §5.8). */
@@ -55,7 +55,7 @@ export class TicketRateLimiter {
 }
 
 /**
- * ticket `sub` — 관리자 계정은 하나라 사용자 이름만 쓰면 API의 주체당 연결 상한(5)과 발급 상한(분당 10)이 모든
+ * ticket `sub` — 한 계정을 여러 기기에서 쓰므로 사용자 이름만 쓰면 API의 주체당 연결 상한(5)과 발급 상한(분당 10)이 모든
  * 탭·브라우저에 걸린 전역 상한이 된다. 그래서 로그인 세션마다 다른 불투명 접미사(세션 쿠키의 SHA-256 앞 16자)를
  * 붙인다. 쿠키 원문은 싣지 않는다.
  */

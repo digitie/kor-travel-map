@@ -38,6 +38,7 @@ import {
   type FeatureQualityState,
   type SortOrder,
 } from "@/api/features";
+import { AdminOnly } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { CursorPager } from "@/components/pagination-bar";
@@ -657,26 +658,28 @@ function useAdminFeaturesClientController({
                 <EyeIcon data-icon="inline-start" />
                 preview
               </Button>
-              <Button
-                className="text-destructive hover:text-destructive"
-                disabled={stateMutation.isPending || retired}
-                disabledReason={
-                  retired
-                    ? "이미 종료된 feature입니다"
-                    : "다른 상태 변경이 진행 중입니다"
-                }
-                loading={retiringFeatureId === feature.feature_id}
-                size="sm"
-                type="button"
-                variant="ghost"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void retireFeature(feature);
-                }}
-              >
-                <XCircleIcon data-icon="inline-start" />
-                retire
-              </Button>
+              <AdminOnly>
+                <Button
+                  className="text-destructive hover:text-destructive"
+                  disabled={stateMutation.isPending || retired}
+                  disabledReason={
+                    retired
+                      ? "이미 종료된 feature입니다"
+                      : "다른 상태 변경이 진행 중입니다"
+                  }
+                  loading={retiringFeatureId === feature.feature_id}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void retireFeature(feature);
+                  }}
+                >
+                  <XCircleIcon data-icon="inline-start" />
+                  retire
+                </Button>
+              </AdminOnly>
             </div>
           );
         },

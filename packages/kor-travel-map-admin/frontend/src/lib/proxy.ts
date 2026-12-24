@@ -11,13 +11,14 @@ import {
   type BffTargetOptions,
 } from "@kor-travel/ui/admin-bff";
 
-import { ADMIN_ROLES_HEADER, sessionRolesHeader } from "@/lib/admin-roles";
 import {
   ADMIN_FEATURE_CREATE_PATH,
   ADMIN_FEATURE_CREATE_TOKEN_HEADER,
   manualFeatureCreateToken,
 } from "@/lib/manual-feature-create";
 
+/** API가 proxy 비밀과 함께만 믿는 역할 헤더. */
+export const ADMIN_ROLES_HEADER = "X-Kor-Travel-Map-Roles";
 const ADMIN_PROXY_SECRET_ENV = "KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET";
 const ADMIN_FEATURE_REQUEST_RESOLUTION_PATH =
   /^\/v1\/admin\/feature-requests\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(?:approve|reject)$/i;
@@ -69,13 +70,14 @@ export function buildMapProxyTarget(
 /** 내부 API가 BFF principal로 인정하는 행위자·proxy 비밀 헤더. 비밀이 비면 보내지 않는다. */
 export function mapProxyPrincipalHeaders(
   actor: string,
+  roles: string,
   env: Record<string, string | undefined> = process.env,
 ): Record<string, string | undefined> {
   return {
     "X-Kor-Travel-Map-Actor": actor,
-    // 세션 역할 — API가 조회 viewer·운영 operator·설정/키/파괴적 작업 admin으로 가른다. 브라우저가 보낸
+    // 계정의 역할. API가 조회 viewer, 운영 operator, 삭제·설정·키 admin으로 가른다. 브라우저가 보낸
     // 같은 헤더는 공용 BFF 헤더 허용 목록에서 이미 버려진다.
-    [ADMIN_ROLES_HEADER]: sessionRolesHeader(env),
+    [ADMIN_ROLES_HEADER]: roles,
     "X-Kor-Travel-Map-Admin-Proxy-Secret": env[ADMIN_PROXY_SECRET_ENV]?.trim() || undefined,
   };
 }

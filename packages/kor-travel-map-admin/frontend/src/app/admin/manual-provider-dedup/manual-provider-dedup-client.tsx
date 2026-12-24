@@ -27,6 +27,7 @@ import {
   type ManualProviderDedupDecision,
   type ManualProviderDedupStatus,
 } from "@/api/manualProviderDedup";
+import { useIsAdmin } from "@/components/admin-only";
 
 const DECISION_LABELS: Record<ManualProviderDedupDecision, string> = {
   kept: "유지 — 중복이 아니다",
@@ -198,6 +199,7 @@ function CaseDecisionPanel({
 
   // **기본값은 항상 `kept`다.** 파괴적 판정을 기본으로 두면 실수 한 번이 되돌릴
   // 수 없는 변경이 된다(M05-5).
+  const isAdmin = useIsAdmin();
   const [decision, setDecision] = useState<ManualProviderDedupDecision>("kept");
   const [reason, setReason] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -217,6 +219,10 @@ function CaseDecisionPanel({
     return <p role="alert">후보를 불러오지 못했다.</p>;
   }
 
+  // 되돌릴 수 없는 판정은 관리자만 한다. API도 같은 등급으로 막는다.
+  const decisions = (
+    Object.keys(DECISION_LABELS) as ManualProviderDedupDecision[]
+  ).filter((value) => isAdmin || !isDestructiveDecision(value));
   const destructive = isDestructiveDecision(decision);
   const trimmedReason = reason.trim();
   const reasonMissing = trimmedReason.length === 0;
@@ -241,7 +247,7 @@ function CaseDecisionPanel({
     return (
       <fieldset disabled={alreadyResolved}>
         <legend>결정</legend>
-        {(Object.keys(DECISION_LABELS) as ManualProviderDedupDecision[]).map(
+        {decisions.map(
           (value) => (
             <label key={value}>
               <input

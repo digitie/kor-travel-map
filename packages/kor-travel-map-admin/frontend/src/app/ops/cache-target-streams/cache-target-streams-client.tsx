@@ -16,6 +16,7 @@ import {
   useRequestCacheTargetReconciliationMutation,
 } from "@/api/cacheTargetStreams";
 import { ApiClientError } from "@/api/client";
+import { AdminOnly } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -582,108 +583,110 @@ function DeadLetterRecoverySection({
           onRowClick={(row) => onSelectEvent(row.eventId)}
         />
       </SectionCard>
-      <SectionCard
-        contentClassName="space-y-0 divide-y divide-border"
-        description="replay와 reconciliation은 operator API에서 접수됩니다."
-        headingLevel={3}
-        title="복구 작업"
-      >
-        <section
-          aria-labelledby="cache-recovery-replay"
-          className="space-y-3 pb-4"
+      <AdminOnly>
+        <SectionCard
+          contentClassName="space-y-0 divide-y divide-border"
+          description="replay와 reconciliation은 관리자만 요청합니다."
+          headingLevel={3}
+          title="복구 작업"
         >
-          <h4
-            className="text-xs font-semibold text-text-primary"
-            id="cache-recovery-replay"
+          <section
+            aria-labelledby="cache-recovery-replay"
+            className="space-y-3 pb-4"
           >
-            Dead replay
-          </h4>
-          {selectedDeadLetter ? (
-            <DetailList
-              items={[
-                {
-                  label: "event_id",
-                  value: selectedDeadLetter.eventId,
-                  mono: true,
-                  copyable: true,
-                },
-                {
-                  label: "If-Match",
-                  value: selectedDeadLetter.entityTag,
-                  mono: true,
-                },
-                {
-                  label: "fingerprint",
-                  value: shortId(selectedDeadLetter.payloadFingerprint, 24),
-                  mono: true,
-                },
-              ]}
-              layout="inline"
+            <h4
+              className="text-xs font-semibold text-text-primary"
+              id="cache-recovery-replay"
+            >
+              Dead replay
+            </h4>
+            {selectedDeadLetter ? (
+              <DetailList
+                items={[
+                  {
+                    label: "event_id",
+                    value: selectedDeadLetter.eventId,
+                    mono: true,
+                    copyable: true,
+                  },
+                  {
+                    label: "If-Match",
+                    value: selectedDeadLetter.entityTag,
+                    mono: true,
+                  },
+                  {
+                    label: "fingerprint",
+                    value: shortId(selectedDeadLetter.payloadFingerprint, 24),
+                    mono: true,
+                  },
+                ]}
+                layout="inline"
+              />
+            ) : (
+              <p className="text-xs text-text-secondary">
+                dead letter 목록에서 행을 선택하면 event identity가 표시됩니다.
+              </p>
+            )}
+            {/* 힌트는 아직 사유가 비어 있을 때만 — 채우고 나면 같은 문장이 노이즈가 된다. */}
+            <FormField
+              hint={
+                replayReason.trim().length === 0 ? REPLAY_REASON_HINT : undefined
+              }
+              label="사유"
+              value={replayReason}
+              onChange={(event) => setReplayReason(event.target.value)}
             />
-          ) : (
+            <Button
+              disabled={replayDisabledReason !== undefined}
+              disabledReason={replayDisabledReason}
+              loading={replayPending}
+              type="button"
+              onClick={onReplayRequest}
+            >
+              replay 요청
+            </Button>
+          </section>
+          <section
+            aria-labelledby="cache-recovery-reconcile"
+            className="space-y-3 pt-4"
+          >
+            <h4
+              className="text-xs font-semibold text-text-primary"
+              id="cache-recovery-reconcile"
+            >
+              Reconciliation
+            </h4>
             <p className="text-xs text-text-secondary">
-              dead letter 목록에서 행을 선택하면 event identity가 표시됩니다.
+              {selectedStream
+                ? `대상 stream: ${selectedStream.externalSystem}`
+                : "stream 목록에서 행을 선택하세요."}
             </p>
-          )}
-          {/* 힌트는 아직 사유가 비어 있을 때만 — 채우고 나면 같은 문장이 노이즈가 된다. */}
-          <FormField
-            hint={
-              replayReason.trim().length === 0 ? REPLAY_REASON_HINT : undefined
-            }
-            label="사유"
-            value={replayReason}
-            onChange={(event) => setReplayReason(event.target.value)}
-          />
-          <Button
-            disabled={replayDisabledReason !== undefined}
-            disabledReason={replayDisabledReason}
-            loading={replayPending}
-            type="button"
-            onClick={onReplayRequest}
-          >
-            replay 요청
-          </Button>
-        </section>
-        <section
-          aria-labelledby="cache-recovery-reconcile"
-          className="space-y-3 pt-4"
-        >
-          <h4
-            className="text-xs font-semibold text-text-primary"
-            id="cache-recovery-reconcile"
-          >
-            Reconciliation
-          </h4>
-          <p className="text-xs text-text-secondary">
-            {selectedStream
-              ? `대상 stream: ${selectedStream.externalSystem}`
-              : "stream 목록에서 행을 선택하세요."}
-          </p>
-          <FormField
-            hint={
-              reconcileReason.trim().length === 0
-                ? RECONCILE_REASON_HINT
-                : undefined
-            }
-            label="사유"
-            value={reconcileReason}
-            onChange={(event) => setReconcileReason(event.target.value)}
-          />
-          <Button
-            disabled={reconcileDisabledReason !== undefined}
-            disabledReason={reconcileDisabledReason}
-            loading={reconcilePending}
-            type="button"
-            variant="outline"
-            onClick={onReconciliationRequest}
-          >
-            reconciliation 요청
-          </Button>
-        </section>
-        <div className="pt-4">
-          <RecoveryReceipt result={receipt} />
-        </div>
-      </SectionCard>
+            <FormField
+              hint={
+                reconcileReason.trim().length === 0
+                  ? RECONCILE_REASON_HINT
+                  : undefined
+              }
+              label="사유"
+              value={reconcileReason}
+              onChange={(event) => setReconcileReason(event.target.value)}
+            />
+            <Button
+              disabled={reconcileDisabledReason !== undefined}
+              disabledReason={reconcileDisabledReason}
+              loading={reconcilePending}
+              type="button"
+              variant="outline"
+              onClick={onReconciliationRequest}
+            >
+              reconciliation 요청
+            </Button>
+          </section>
+          <div className="pt-4">
+            <RecoveryReceipt result={receipt} />
+          </div>
+        </SectionCard>
+      </AdminOnly>
     </div>
   );
 }

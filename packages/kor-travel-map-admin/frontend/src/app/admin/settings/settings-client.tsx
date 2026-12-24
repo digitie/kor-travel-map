@@ -28,6 +28,8 @@ import { ProviderCredentialSection } from "./provider-credential-section";
 /** Map은 키를 헤더로만 받는다. */
 const SERVER_ONLY = ["server"] as const;
 
+type SettingsView = "audit" | "credentials" | undefined;
+
 function useSettingsAccess() {
   const { identity, roles } = useMapAdminRoles();
   const actor = identity.isSuccess ? identity.data?.data?.actor : null;
@@ -50,8 +52,8 @@ function useSettingsAccess() {
 function settingsDescription(audit: boolean, isAdmin: boolean) {
   if (audit) return "관리 화면 로그인·로그아웃 기록";
   return isAdmin
-    ? "외부 서비스 키, 관리자 비밀번호, 외부에 발급한 키를 관리합니다."
-    : "외부 서비스 키와 외부에 발급한 키의 상태를 확인합니다.";
+    ? "계정과 비밀번호, 외부 서비스 키, 외부에 발급한 키를 관리합니다."
+    : "내 비밀번호를 바꾸고 외부 서비스 키와 외부에 발급한 키의 상태를 확인합니다.";
 }
 
 /**
@@ -59,7 +61,7 @@ function settingsDescription(audit: boolean, isAdmin: boolean) {
  * 쓰기 권한은 `GET /v1/admin/me`의 역할(관리자)로 판단하고, API도 같은 등급으로
  * 다시 막는다(키 발급·폐기와 로그인 기록 열람은 관리자 전용).
  */
-export function AdminSettingsClient({ title, view }: { title: string; view?: "audit" | "credentials" }) {
+export function AdminSettingsClient({ title, view }: { title: string; view?: SettingsView }) {
   const { identity, guard, sessionKey, isAdmin, unavailable } = useSettingsAccess();
   const apiKeys = usePublicApiKeys(view === "audit" ? null : sessionKey);
   const settings = useAdminSettings(view === "audit" ? null : sessionKey);
@@ -106,11 +108,7 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
         ),
         credentials: view !== "audit" && (
           <>
-            {isAdmin ? (
-              <div onSubmitCapture={guard.guardPasswordSubmit}>
-                <AdminPasswordSection sessionKey={sessionKey} />
-              </div>
-            ) : null}
+            <OwnPassword guard={guard} isAdmin={isAdmin} sessionKey={sessionKey} view={view} />
             <PublicApiKeySection
               key={sessionKey}
               apiKeys={apiKeys}
@@ -131,6 +129,25 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
         ) : null}
       </SettingsWorkspace>
     </AdminShell>
+  );
+}
+
+function OwnPassword({ guard, isAdmin, sessionKey, view }: {
+  guard: ReturnType<typeof useSettingsAccess>["guard"];
+  isAdmin: boolean;
+  sessionKey: string | null;
+  view: SettingsView;
+}) {
+  // "비밀번호·키"에서 관리자의 비밀번호는 위의 계정 구역(`AccountsPanel`)에 있다.
+  if (view === "credentials" && isAdmin) return null;
+  return (
+    <div onSubmitCapture={guard.guardPasswordSubmit}>
+      <AdminPasswordSection
+        sessionKey={sessionKey}
+        title="내 비밀번호"
+        description="바꾸면 다른 기기에서는 로그아웃됩니다."
+      />
+    </div>
   );
 }
 
