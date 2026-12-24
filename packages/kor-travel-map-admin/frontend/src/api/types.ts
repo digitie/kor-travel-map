@@ -12717,6 +12717,7 @@ export interface components {
             next_run_at: string | null;
             /** Next Run May Skip */
             next_run_may_skip: boolean;
+            often?: components["schemas"]["OpsCollectionOften"] | null;
             /** Problem */
             problem: string | null;
             /** Provides */
@@ -12730,6 +12731,7 @@ export interface components {
             schedule: string;
             /** Seasonal */
             seasonal: boolean;
+            targets?: components["schemas"]["OpsCollectionTargets"] | null;
         };
         /**
          * OpsCollectionAbout
@@ -12865,6 +12867,18 @@ export interface components {
             write_bytes: number;
         };
         /**
+         * OpsCollectionOften
+         * @description 지난 실행 기록으로 본, 많이 겹치는 날의 빈도. 살펴보는 7일 안에 도는 날만 센다.
+         */
+        OpsCollectionOften: {
+            /** Needed */
+            needed: number;
+            /** Runs */
+            runs: number;
+            /** Text */
+            text: string | null;
+        };
+        /**
          * OpsCollectionPreview
          * @description `GET {ops}/collections/{schedule}/preview`의 `data`. 아무것도 바꾸지 않는다.
          */
@@ -12904,6 +12918,22 @@ export interface components {
             started_at: string | null;
             /** Status */
             status: string;
+        };
+        /**
+         * OpsCollectionTargets
+         * @description 감지기가 대상마다 정한 간격으로 도는 수집의 요약. 정본은 앱이고 여기서는 읽기만 한다.
+         */
+        OpsCollectionTargets: {
+            /** Count */
+            count: number | null;
+            /** Due */
+            due: number | null;
+            /** Max Interval Seconds */
+            max_interval_seconds: number | null;
+            /** Min Interval Seconds */
+            min_interval_seconds: number | null;
+            /** Next Check At */
+            next_check_at: string | null;
         };
         /**
          * OpsCollectionTimeline
@@ -14561,6 +14591,7 @@ export interface components {
             crowded: string[];
             /** Next Run At */
             next_run_at: string | null;
+            often?: components["schemas"]["OpsCollectionOften"] | null;
             /** Runs Per Day */
             runs_per_day: number;
             view: components["schemas"]["OpsCronView"];
