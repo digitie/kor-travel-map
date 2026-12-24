@@ -27,7 +27,7 @@ from kortravelcommon.dagster_diagnostics import run_phase
 from kortravelcommon.ops import models as ops
 from kortravelcommon.ops.redaction import redact_text
 
-from kortravelmap.api.auth import shown_actor
+from kortravelmap.api.auth import hide_requesters, shown_actor
 from kortravelmap.api.ops_actions import ActionPrincipal
 from kortravelmap.api.ops_actions import allowed_action as _allowed
 
@@ -253,6 +253,7 @@ def work_item_detail(
     data: Any, principal: ActionPrincipal
 ) -> ops.OpsWorkItemDetail:
     """``PipelineExecutionDetailData`` → ``OpsWorkItemDetail``(상세 kind의 요약 + 연결 + 이벤트)."""
+    data = hide_requesters(data, principal)  # payload에 요청 원문이 들어간다.
     execution, root = data.execution, data.root
     item = work_item_from_root(root, principal)
     if (execution.kind, str(execution.id)) != (root.kind, str(root.id)):

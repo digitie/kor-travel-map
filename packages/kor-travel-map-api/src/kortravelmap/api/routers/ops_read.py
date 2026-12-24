@@ -143,6 +143,7 @@ async def read_work_items(query: OpsReadQuery) -> OpsReadResult:
     try:
         page = await ops_pipeline.list_executions(
             session=principal.session,
+            context=principal.context,
             kind=kind,  # type: ignore[arg-type]
             status_filter=status,  # type: ignore[arg-type]
             provider_dataset_id=provider_dataset_id,

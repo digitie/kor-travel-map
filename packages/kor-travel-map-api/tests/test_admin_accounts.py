@@ -84,7 +84,6 @@ OPERATOR_WRITES = {
     "POST /v1/ops/pipeline/requests",
     "POST /v1/ops/pipeline/requests/preview",
     "POST /v1/ops/pipeline/requests/{request_id}/run-now",
-    "POST /v1/ops/pipeline/schedules/{schedule_name}/claims/{command_id}/resolve",
     "POST /v1/ops/pipeline/schedules/{schedule_name}/commands",
 }
 

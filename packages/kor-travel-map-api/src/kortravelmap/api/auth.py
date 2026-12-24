@@ -27,7 +27,7 @@ import re
 from collections.abc import Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Protocol
+from typing import TYPE_CHECKING, Annotated, Final, Protocol
 
 from fastapi import Depends, Header, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
@@ -43,6 +43,7 @@ from kortravelcommon.service_tokens import (
 from kortravelcommon.web.callers import note_caller
 from kortravelcommon.web.external_keys import check_public_api_key, public_api_key_rejection
 from kortravelcommon.web.metrics_auth import MIN_METRICS_TOKEN_LENGTH, matches_metrics_bearer
+from pydantic import BaseModel
 
 from kortravelmap.api.admin_roles import (
     ADMIN,
@@ -284,6 +285,33 @@ def shown_actor(caller: _Caller, actor: str | None) -> str | None:
     return actor if record_owner(caller) in (None, actor) else None
 
 
+#: 이름이 꼭 문자열이어야 하는 응답에서 다른 계정을 부르는 말.
+OTHER_ACCOUNT: Final = "다른 계정"
+_REQUESTER_FIELDS: Final = frozenset({"operator", "requested_by"})
+
+
+def hide_requesters[Data](data: Data, caller: _Caller) -> Data:
+    """작업 응답에 든 요청 계정의 이름을 관리자가 아니면 가린다. 자기 이름은 남긴다.
+
+    목록의 요약과 상세가 같은 값을 갖도록 모든 자리를 한 번에 바꾼다(PinVi가 둘을 견준다).
+    """
+    if record_owner(caller) is None:
+        return data
+    stack: list[object] = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, list):
+            stack.extend(item)
+        elif isinstance(item, BaseModel | dict):
+            values = item if isinstance(item, dict) else item.__dict__
+            for name in _REQUESTER_FIELDS & values.keys():
+                if isinstance(values[name], str) and values[name] != caller.actor:
+                    values[name] = OTHER_ACCOUNT
+            if isinstance(item, BaseModel):  # dict는 작업 payload라 맨 위 항목만 본다.
+                stack.extend(values.values())
+    return data
+
+
 def _note_actor(request: Request, actor: str) -> None:
     """요청 로그(common ``RequestLogMiddleware``)의 ``actor`` 열 — 불투명 사용자 id(이메일 아님)."""
     state = getattr(request, "state", None)
@@ -381,7 +409,8 @@ def _admin_proxy_secret_matches(
 def _reject_failed_admin_proxy(request: Request) -> None:
     """관리자 proxy 헤더를 보냈는데 인증하지 못한 요청은 다른 인증으로 넘기지 않고 거절한다.
 
-    다른 서버는 이 헤더 없이 자기 키만 보낸다.
+    관리자 헤더와 자기 키를 함께 보내는 서버도 여기서 막힌다. PinVi는 관리자 proxy 비밀을 설정하면
+    둘 다 보내므로, 비밀이나 접속 주소가 맞지 않으면 서비스 키로 통과하지 않는다.
     """
 
     headers = (ADMIN_PROXY_SECRET_HEADER, ADMIN_ACTOR_HEADER, ADMIN_ROLES_HEADER)

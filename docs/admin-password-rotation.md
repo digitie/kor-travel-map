@@ -52,5 +52,13 @@ KOR_TRAVEL_MAP_UI_PASSWORD_DB=/var/lib/kor-travel/map-ui/auth/password.sqlite
 배포한 뒤에는 관리자로 `GET /api/auth/accounts`를 불러 `state`가 `ready`인지 본다. `unconfigured`나 `read_only`면 저장소의 경로나
 권한이 빠진 것이다. 이전 버전으로 되돌리면 첫 계정만 로그인할 수 있다.
 
+계정 여럿을 처음 배포할 때는 다음을 지킨다.
+
+1. 배포 전에 값을 출력하지 않고 두 가지를 확인한다. 지금 웹의 `KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES`가 비었거나 `admin`인지 본다.
+   더 낮으면 첫 계정의 권한이 올라가므로 멈춘다. PinVi 컨테이너의 `PINVI_KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET`이 비었는지 본다.
+   값이 있으면 Map의 비밀, 허용 주소와 맞아야 한다. 맞지 않으면 PinVi의 요청이 403으로 거절된다.
+2. API를 먼저, 웹을 나중에 올린다. 되돌릴 때는 웹을 먼저, API를 나중에 되돌린다.
+3. 운영자 계정은 둘 다 올린 뒤 만든다. 이전 API는 운영자의 삭제를 막지 않는다.
+
 DB에는 해시와 감사 기록이 있다. 중지 상태에서 안전하게 백업하고 장애 시 같은 경로와 권한으로 복원한다.
 이전 백업은 당시 비밀번호를 다시 활성화할 수 있다. 초기화 재실행이나 경로 해제로 복구하지 않는다.

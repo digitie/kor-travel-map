@@ -86,6 +86,9 @@ ADMIN_ROLE_OVERRIDES: Final[Mapping[tuple[str, str], str]] = {
     ("POST", "/v1/admin/restore/{backup_id}/swap"): ADMIN,
     ("POST", "/v1/admin/cache-target-event-dead-letters/{event_id}/replays"): ADMIN,
     ("POST", "/v1/admin/cache-target-reconciliations"): ADMIN,
+    # 옛 확정 경로는 누가 보낸 명령인지 가리지 않는다. 운영자는 자기 동작을 새 경로로 확정한다
+    # (``POST /v1/ops/actions/{action_id}/resolve``).
+    ("POST", "/v1/ops/pipeline/schedules/{schedule_name}/claims/{command_id}/resolve"): ADMIN,
     # 로그인 기록은 사용자명·IP·user agent를 담는다.
     ("GET", "/v1/admin/auth-events"): ADMIN,
     # 로그인·로그아웃 기록은 계정을 확인하기 전에도 남긴다. BFF가 늘 가장 낮은 역할로 보낸다.

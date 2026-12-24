@@ -718,6 +718,9 @@ Pinvi 소비자 PR은 이 owner 계약이 병합된 뒤 admin OpenAPI를 exact v
     `KOR_TRAVEL_MAP_API_OPS_TIMELINE_PEERS`(JSON — `app`·`targets`·`ops_base_url`·`token_header`·`token`·`extra_headers`)뿐이다(SSRF 금지).
   - **PinVi 연동**: `list_system_logs`는 `/v1/ops/logs?source=system`과 정확 단계·logger 필터 또는
     404·405 때 쓰는 `/v1/ops/system-logs` 모두 `ops:logs`가 필요하다. `ops:read`로 대신하지 않는다.
+    서비스 키는 관리자가 아니므로 타임라인에 `action` 행이 없고 로그와 `calls/inbound`의 `actor`는 다른 계정이면 null이다.
+    작업 목록, 상세, 취소, 데이터셋 응답의 `operator`와 `requested_by`는 다른 계정이면 "다른 계정"이다.
+    PinVi가 목록과 상세의 값을 견주므로 두 곳에 같은 문구를 넣는다.
     `list_ops_api_call_logs`는 `/v1/ops/calls/inbound`와 별칭 `/v1/ops/api-call-logs`에 `ops:read`를 쓴다.
     `system-logs` 별칭의 `source`는 logger 이름
     (`kortravelmap.` 접두 생략)이고 `request_id`는 이제 서버 필터다.
