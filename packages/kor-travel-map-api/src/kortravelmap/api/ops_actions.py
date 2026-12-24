@@ -1715,7 +1715,7 @@ class OpsActionService:
                             title=_TITLES["rejected"])
         owner = actor or principal.actor
         try:
-            if record_owner(principal) not in (None, owner):
+            if not principal.access.can_audit(owner):
                 raise ValueError("다른 계정의 동작")
             key = parse_idempotency_key(action_id)
         except ValueError:
