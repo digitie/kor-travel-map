@@ -153,7 +153,7 @@ Back/Forward·programmatic history. 데이터셋은 그리드·검색·상태·�
 - `schedule.reset` 동작과 cron을 바꾸던 옛 `PATCH` 경로를 없앴다. 꺼 둔 일정이 코드 기본값으로 켜지는 길을 두지 않는다.
 - 옛 화면만 보던 live e2e `ops-c7-schedule-write`를 지웠다.
 
-## 공용 UI 1.11.0과 Python 1.13.0 (2026-12-24)
+## 공용 UI 1.11.1과 Python 1.13.1 (2026-12-24)
 
 - 대상별 동작 이력의 계정 조건은 공용 `ActionStore.list_for_target`이 건다. Map의 자체 조회는 지웠다.
 - 실시간 채널의 `action` 주제는 계속 선언하지 않는다. 구독하는 화면이 없고, 운영자에게 다른 계정의 동작을 보내지 않는다.
