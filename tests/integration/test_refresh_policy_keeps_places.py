@@ -75,7 +75,8 @@ async def test_places_stay_visible_when_the_policy_is_off(migrated_session: Asyn
             "INSERT INTO ops.provider_refresh_policies "
             "(provider_dataset_id, source_kind, targeted_policy, enabled) "
             "SELECT provider_dataset_id, source_kind, 'allow_targeted', false "
-            "FROM provider_sync.provider_datasets WHERE dataset_key = 'knps_cultural_resources' "
+            "FROM provider_sync.provider_datasets "
+            "WHERE provider = 'python-knps-api' AND dataset_key = 'knps_cultural_resources' "
             "ON CONFLICT (provider_dataset_id) DO UPDATE SET enabled = false"
         )
     )
