@@ -58,11 +58,11 @@ pytestmark = [
     pytest.mark.filterwarnings(
         "ignore:Property `ScheduleDefinition.environment_vars` is deprecated:DeprecationWarning"
     ),
-    # Python 3.14부터 Dagster 안쪽의 `asyncio.iscoroutinefunction` 호출이 경고를 낸다(1.13.35).
-    # 그 모듈에서 나는 것만 무시한다. 우리 코드가 부르면 그대로 실패한다.
+    # Python 3.14부터 Dagster와 dagster_graphql이 부르는 `asyncio.iscoroutinefunction`이 경고다.
+    # `dagster`로 시작하는 모듈에서 나는 것만 무시한다. 우리 코드가 부르면 그대로 실패한다.
     pytest.mark.filterwarnings(
         "ignore:'asyncio.iscoroutinefunction' is deprecated"
-        ":DeprecationWarning:dagster._utils.aiodataloader"
+        ":DeprecationWarning:dagster"
     ),
 ]
 
