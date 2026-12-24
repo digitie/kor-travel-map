@@ -31,6 +31,7 @@ async def test_failure_carries_database_waits_and_process_stalls(
     assert "PgSleep" in note
     assert "event loop late" in note
     assert "host " in note
+    assert "container " in note
 
 
 async def test_success_adds_nothing(migrated_engine: AsyncEngine) -> None:

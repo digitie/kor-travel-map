@@ -317,6 +317,9 @@ async def migrated_engine(
             cursor.execute("SET search_path = public, x_extension")
         finally:
             cursor.close()
+        # 운영 연결처럼 transaction 없이 넘긴다. 열어 둔 채면 되돌릴 때 설정이 사라지고,
+        # pg_stat_activity도 transaction 안에서는 처음 읽은 값만 돌려준다.
+        dbapi_conn.commit()
 
     # asyncpg connection pool은 connect 이벤트의 ``SET search_path``가 모든
     # 체크아웃 연결에 일관 적용된다는 보장이 약하다 (pool 재사용/타이밍). GeoAlchemy2가

@@ -5,6 +5,7 @@
 - PostgreSQL: client backend의 상태와 대기 사건, 그 조회에 걸린 시간
 - 시험 프로세스: event loop가 늦게 돈 시간과 Python 쓰레기 수집이 멈춘 시간
 - 컴퓨터: 부하 평균과 CPU 대기 비율(Linux)
+- PostgreSQL 컨테이너: CPU를 못 받아 기다린 비율. 컴퓨터 전체와 따로 밀릴 수 있다
 """
 
 from __future__ import annotations
@@ -33,6 +34,21 @@ _ACTIVITY_SQL: Final = """
     WHERE pid <> pg_backend_pid() AND (backend_type = 'client backend' OR wait_event_type = 'Lock')
     ORDER BY pid
 """
+
+
+_CONTAINER_CPU_SQL: Final = """
+    SELECT pg_read_file('/sys/fs/cgroup/cpu.pressure', true),
+           pg_read_file('/sys/fs/cgroup/cpu.stat', true)
+"""
+
+
+async def _container_cpu(connection: asyncpg.Connection) -> str:
+    try:
+        row = await connection.fetchrow(_CONTAINER_CPU_SQL, timeout=5)
+    except asyncpg.PostgresError as exc:
+        return f"unavailable ({type(exc).__name__})"
+    values = " ".join(str(value) for value in row if value).split("\n")
+    return " | ".join(line for line in values if "some" in line or "throttled" in line)
 
 
 def _host_load() -> str:
@@ -85,6 +101,7 @@ class _Recorder:
         try:
             previous: list[tuple[Any, ...]] | None = None
             self.note(f"host {_host_load()}")
+            self.note(f"container {await _container_cpu(connection)}")
             while not self._stop.is_set():
                 before = monotonic()
                 rows = [tuple(row) for row in await connection.fetch(_ACTIVITY_SQL, timeout=5)]
@@ -95,6 +112,7 @@ class _Recorder:
                 self._ready.set()
                 await asyncio.sleep(_POLL_SECONDS)
             self.note(f"host {_host_load()}")
+            self.note(f"container {await _container_cpu(connection)}")
         finally:
             await connection.close()
 
