@@ -416,7 +416,7 @@ test.describe("admin/enrichment-reviews actions", () => {
       "visitkorea",
     );
 
-    await dialog.getByRole("button", { name: "accept" }).click();
+    await dialog.getByRole("button", { name: "승인" }).click();
 
     await expect.poll(() => requests.patch).toBe(1);
     expect(requests.patchBodies[0]).toMatchObject({
@@ -446,7 +446,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     const row = page.getByRole("row", { name: /Accept Target POI/ });
     await expect(row).toBeVisible();
 
-    await row.getByRole("button", { name: "accept" }).click();
+    await row.getByRole("button", { name: "승인" }).click();
 
     await expect.poll(() => requests.patch).toBe(1);
     // decision_reason은 버튼 라벨('accept')이 아니라 EnrichmentDecision 값('accepted').
@@ -461,9 +461,9 @@ test.describe("admin/enrichment-reviews actions", () => {
 
     // refetch 후 accepted 행이 유지되고 actions cell이 '완료'로 바뀐다.
     await expect(row.getByText("완료")).toBeVisible();
-    await expect(row.getByRole("button", { name: "accept" })).toHaveCount(0);
-    await expect(row.getByRole("button", { name: "reject" })).toHaveCount(0);
-    await expect(row.getByRole("button", { name: "ignore" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "승인" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "거절" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "무시" })).toHaveCount(0);
   });
 
   test("reject and ignore send correct decision payloads", async ({ page }) => {
@@ -492,7 +492,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     await expect(rejectRow).toBeVisible();
     await expect(ignoreRow).toBeVisible();
 
-    await rejectRow.getByRole("button", { name: "reject" }).click();
+    await rejectRow.getByRole("button", { name: "거절" }).click();
     await expect.poll(() => requests.patch).toBe(1);
     expect(requests.patchBodies[0]).toMatchObject({
       decision: "rejected",
@@ -503,7 +503,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     // 모든 결정 버튼이 decision.isPending 동안 disabled라 transient-disable race를 피한다.
     await expect(rejectRow.getByText("완료")).toBeVisible();
 
-    await ignoreRow.getByRole("button", { name: "ignore" }).click();
+    await ignoreRow.getByRole("button", { name: "무시" }).click();
     await expect.poll(() => requests.patch).toBe(2);
     expect(requests.patchBodies[1]).toMatchObject({
       decision: "ignored",

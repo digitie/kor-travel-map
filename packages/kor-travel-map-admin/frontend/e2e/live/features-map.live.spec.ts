@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 
+import { featureKindLabel } from "../../src/lib/feature-kind-label";
 import { DEFAULT_FEATURE_MAP_KINDS } from "../../src/state/map";
 import * as F from "./_fixtures";
 
@@ -121,7 +122,7 @@ async function selectPopulatedMapKind(
 ): Promise<void> {
   const chip = page
     .getByTestId("kind-filter")
-    .getByRole("button", { name: kind, exact: true });
+    .getByRole("button", { name: featureKindLabel(kind), exact: true });
   await expect(chip).toBeVisible({ timeout: 15000 });
   if ((await chip.getAttribute("aria-pressed")) !== "true") {
     await chip.click();
@@ -295,7 +296,7 @@ test.describe("/features live — kind filter chips", () => {
       await expectFeaturesPageReady(page);
       const filter = page.getByTestId("kind-filter");
       await expect(
-        filter.getByRole("button", { name: kind, exact: true }),
+        filter.getByRole("button", { name: featureKindLabel(kind), exact: true }),
       ).toBeVisible({ timeout: 15000 });
     });
   }
@@ -305,7 +306,7 @@ test.describe("/features live — kind filter chips", () => {
       await page.goto(ROUTE);
       await expectFeaturesPageReady(page);
       const filter = page.getByTestId("kind-filter");
-      const chip = filter.getByRole("button", { name: kind, exact: true });
+      const chip = filter.getByRole("button", { name: featureKindLabel(kind), exact: true });
       const initiallyActive = DEFAULT_KINDS.has(kind);
       await expect(chip).toHaveAttribute(
         "aria-pressed",
@@ -333,7 +334,7 @@ test.describe("/features live — kind filter chips", () => {
       await page.goto(ROUTE);
       await expectFeaturesPageReady(page);
       const filter = page.getByTestId("kind-filter");
-      const chip = filter.getByRole("button", { name: kind, exact: true });
+      const chip = filter.getByRole("button", { name: featureKindLabel(kind), exact: true });
       const defaultPressed = String(DEFAULT_KINDS.has(kind));
       await chip.click();
       await expect(chip).toHaveAttribute(
@@ -530,7 +531,7 @@ test.describe("/features live — kind chip + view combinations", () => {
       await page.goto(ROUTE);
       await expectFeaturesPageReady(page);
       const filter = page.getByTestId("kind-filter");
-      const chip = filter.getByRole("button", { name: kind, exact: true });
+      const chip = filter.getByRole("button", { name: featureKindLabel(kind), exact: true });
       await chip.click();
       await expect(chip).toHaveAttribute("aria-pressed", "true", {
         timeout: 15000,
@@ -552,7 +553,7 @@ test.describe("/features live — kind chip + view combinations", () => {
       await page.goto(ROUTE);
       await expectFeaturesPageReady(page);
       const filter = page.getByTestId("kind-filter");
-      const chip = filter.getByRole("button", { name: kind, exact: true });
+      const chip = filter.getByRole("button", { name: featureKindLabel(kind), exact: true });
       await chip.click();
       await expect(chip).toHaveAttribute("aria-pressed", "true", {
         timeout: 15000,

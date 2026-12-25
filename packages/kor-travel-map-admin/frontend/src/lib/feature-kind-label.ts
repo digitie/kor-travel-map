@@ -1,4 +1,4 @@
-import type { FeatureKind } from "@/api/features";
+import type { FeatureKind } from "../api/features";
 
 /** Feature 종류 enum → 한글 라벨. 화면은 enum 값을 그대로 보이지 않는다(design.md §Copy). */
 const LABELS: Readonly<Record<FeatureKind, string>> = {

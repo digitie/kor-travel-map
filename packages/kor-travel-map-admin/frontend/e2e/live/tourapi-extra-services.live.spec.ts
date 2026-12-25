@@ -120,7 +120,7 @@ test.describe("TourAPI 부가 서비스 — 적재된 Feature 상세", () => {
       await page.goto(`/features/${route.feature_id}`);
       await expect(page.getByTestId("feature-detail-view")).toBeVisible(TIMEOUT);
       await expect(
-        page.getByRole("heading", { level: 3, name: "Route", exact: true }),
+        page.getByRole("heading", { level: 3, name: "경로", exact: true }),
       ).toBeVisible(
         TIMEOUT,
       );

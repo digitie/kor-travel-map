@@ -592,7 +592,7 @@ test.describe("dedup + enrichment reviews — real reject decision (gated)", () 
       "PATCH",
       detailPath(ENRICHMENT, reviewId),
     );
-    await row.getByRole("button", { name: "reject" }).click();
+    await row.getByRole("button", { name: "거절" }).click();
     const decideResponse = await decideWait;
     expect(decideResponse.status()).toBe(200);
     const decideBody =
@@ -1209,7 +1209,7 @@ test.describe("dedup + enrichment reviews — real accept decision (gated)", () 
       "PATCH",
       detailPath(ENRICHMENT, reviewId),
     );
-    await dialog.getByRole("button", { name: "accept", exact: true }).click();
+    await dialog.getByRole("button", { name: "승인", exact: true }).click();
     const decideResponse = await decideWait;
     expect(decideResponse.status()).toBe(200);
     const decideBody =

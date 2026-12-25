@@ -164,12 +164,12 @@ test.describe("/features", () => {
       }),
     ).toBeVisible();
     for (const k of [
-      "place",
-      "event",
-      "notice",
-      "price",
-      "route",
-      "area",
+      "장소",
+      "행사",
+      "공지",
+      "가격",
+      "경로",
+      "구역",
     ]) {
       await expect(
         filter.getByRole("button", { name: k, exact: true }),
@@ -180,10 +180,10 @@ test.describe("/features", () => {
       filter.getByRole("button", { name: "weather", exact: true }),
     ).toHaveCount(0);
     const noticeBtn = filter.getByRole("button", {
-      name: "notice",
+      name: "공지",
       exact: true,
     });
-    const placeBtn = filter.getByRole("button", { name: "place", exact: true });
+    const placeBtn = filter.getByRole("button", { name: "장소", exact: true });
     const reset = filter.getByRole("button", { name: "초기화" });
     await expect(noticeBtn).toHaveAttribute("aria-pressed", "true");
     await expect(placeBtn).toHaveAttribute("aria-pressed", "false");

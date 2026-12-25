@@ -696,9 +696,9 @@ test.describe("admin/ops pages", () => {
     await expect(page.getByLabel("feature sort")).toBeVisible();
     await expect(page.getByLabel("feature page size")).toBeVisible();
     for (const column of [
-      "feature",
+      "Feature 이름",
       "종류/상태",
-      "provider",
+      "제공자",
       "이슈",
       "좌표/주소",
       "수정",
@@ -728,9 +728,9 @@ test.describe("admin/ops pages", () => {
       "이슈",
       "심각도",
       "상태",
-      "provider",
+      "제공자",
       "메시지",
-      "feature",
+      "Feature 이름",
       "감지",
       "작업",
     ]) {
@@ -778,9 +778,9 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "정합성 점검" }),
     ).toBeVisible();
-    await expect(page.getByText("Open issues")).toBeVisible();
-    await expect(page.getByText("Reports")).toBeVisible();
-    await expect(page.getByText("Integrity issues")).toBeVisible();
+    await expect(page.getByText("열린 이슈")).toBeVisible();
+    await expect(page.getByText("점검 보고서")).toBeVisible();
+    await expect(page.getByText("정합성 이슈")).toBeVisible();
     await expect(page.getByLabel("issue status")).toBeVisible();
   });
 
@@ -976,7 +976,7 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "POI 캐시 대상" }),
     ).toBeVisible();
-    await expect(page.getByText("Target upsert")).toBeVisible();
+    await expect(page.getByText("대상 추가·수정")).toBeVisible();
     for (const label of [
       "외부 시스템",
       "대상 키",
@@ -988,7 +988,7 @@ test.describe("admin/ops pages", () => {
       await expect(page.getByLabel(label)).toBeVisible();
     }
     await expect(page.getByLabel("대상 범위")).toBeVisible();
-    await expect(page.getByText("Nearby features")).toBeVisible();
+    await expect(page.getByText("주변 Feature")).toBeVisible();
   });
 
   test("/v1/admin/poi-cache-targets mutation flow", async ({ page }) => {
@@ -1066,7 +1066,7 @@ test.describe("admin/ops pages", () => {
       "업로드",
       "상태",
       "형식",
-      "provider dataset",
+      "제공자 데이터셋",
       "파일",
       "크기",
       "수정",

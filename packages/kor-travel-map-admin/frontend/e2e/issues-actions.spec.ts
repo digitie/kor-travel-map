@@ -162,7 +162,7 @@ test.describe("admin/issues actions + pagination + errors", () => {
 
     // ROW actions — 'resolve'/'ignore'는 row 액션 컬럼과 detail 패널 둘 다에
     // 있으므로(strict-mode 충돌) 반드시 row locator로 스코프한다.
-    await row.getByRole("button", { name: "resolve" }).click();
+    await row.getByRole("button", { name: "해결" }).click();
     await expect.poll(() => patchBodies.length).toBe(1);
     expect(patchBodies[0].issueId).toBe(ISSUE_ID);
     expect(patchBodies[0].body).toMatchObject({
@@ -175,7 +175,7 @@ test.describe("admin/issues actions + pagination + errors", () => {
       "prevent_provider_reactivation",
     );
 
-    await row.getByRole("button", { name: "ignore" }).click();
+    await row.getByRole("button", { name: "무시" }).click();
     await expect.poll(() => patchBodies.length).toBe(2);
     expect(patchBodies[1].body).toMatchObject({
       action: "ignore",
@@ -242,7 +242,7 @@ test.describe("admin/issues actions + pagination + errors", () => {
     });
 
     await page.goto("/admin/issues");
-    await expect(page.getByText("Issue table")).toBeVisible();
+    await expect(page.getByText("이슈 목록")).toBeVisible();
 
     const firstBtn = page.getByRole("button", { name: "첫 페이지" });
     const nextBtn = page.getByRole("button", { name: "다음" });

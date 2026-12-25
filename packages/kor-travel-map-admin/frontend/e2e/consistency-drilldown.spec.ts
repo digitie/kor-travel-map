@@ -227,7 +227,7 @@ test.describe("admin/ops consistency drilldown (route-mocked depth)", () => {
     await expect(latestSeverityStat.getByText("심각")).toBeVisible();
 
     // reports 카드 — count Badge '2' + 두 report 행 모두 가시.
-    const reportsCard = metricsCard(page, "Reports");
+    const reportsCard = metricsCard(page, "점검 보고서");
     await expect(reportsCard.getByText("2", { exact: true })).toBeVisible();
     // shortId(REPORT_A_ID) = 앞 12자 + '...' (둘 다 12자 초과).
     await expect(
@@ -250,7 +250,7 @@ test.describe("admin/ops consistency drilldown (route-mocked depth)", () => {
     );
 
     // issues 카드 — unique message + 심각도 '심각' + provider cell.
-    const issuesCard = metricsCard(page, "Integrity issues");
+    const issuesCard = metricsCard(page, "정합성 이슈");
     await expect(
       issuesCard.getByText("mois permit duplicate source key detected"),
     ).toBeVisible();
@@ -267,7 +267,7 @@ test.describe("admin/ops consistency drilldown (route-mocked depth)", () => {
         page.getByRole("columnheader", { name, exact: true }),
       ).toBeVisible();
     }
-    for (const name of ["이슈", "메시지", "감지", "provider dataset"]) {
+    for (const name of ["이슈", "메시지", "감지", "제공자 데이터셋"]) {
       await expect(
         page.getByRole("columnheader", { name, exact: true }),
       ).toBeVisible();
@@ -348,7 +348,7 @@ test.describe("admin/ops consistency drilldown (route-mocked depth)", () => {
 
     await page.goto("/ops/consistency");
 
-    const issuesCard = metricsCard(page, "Integrity issues");
+    const issuesCard = metricsCard(page, "정합성 이슈");
     const statusSelect = page.getByLabel("issue status");
 
     // 초기 mount: default 'open' → open 분기.
@@ -408,8 +408,8 @@ test.describe("admin/ops consistency drilldown (route-mocked depth)", () => {
       page.getByRole("heading", { level: 1, name: "정합성 점검" }),
     ).toBeVisible();
 
-    const reportsCard = metricsCard(page, "Reports");
-    const issuesCard = metricsCard(page, "Integrity issues");
+    const reportsCard = metricsCard(page, "점검 보고서");
+    const issuesCard = metricsCard(page, "정합성 이슈");
 
     // reports count Badge '0'.
     await expect(reportsCard.getByText("0", { exact: true })).toBeVisible();
@@ -467,7 +467,7 @@ test.describe("admin/ops consistency drilldown (route-mocked depth)", () => {
 
     // issues 영역은 crash하지 않는다(issues.data undefined → issueItems=[]); reports는
     // 여전히 자기 data를 렌더 → OR-guard 정상 동작 확인.
-    const reportsCard = metricsCard(page, "Reports");
+    const reportsCard = metricsCard(page, "점검 보고서");
     await expect(
       reportsCard.getByText(REPORT_A_ID.slice(0, 12) + "..."),
     ).toBeVisible();
@@ -506,7 +506,7 @@ test.describe("admin/ops consistency drilldown (route-mocked depth)", () => {
 
     await page.goto("/ops/consistency");
 
-    const reportsCard = metricsCard(page, "Reports");
+    const reportsCard = metricsCard(page, "점검 보고서");
     // list A 렌더 확인(mount).
     await expect(
       reportsCard.getByText(REPORT_A_ID.slice(0, 12) + "..."),

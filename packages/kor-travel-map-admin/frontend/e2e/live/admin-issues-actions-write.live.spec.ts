@@ -193,7 +193,7 @@ async function gotoAdminIssues(page: Page): Promise<void> {
   await expect(
     page.getByRole("heading", { level: 1, name: "이슈" }),
   ).toBeVisible(T);
-  await expect(page.getByText("Issue table")).toBeVisible(T);
+  await expect(page.getByText("이슈 목록")).toBeVisible(T);
 }
 
 async function expectIssuesTableOrEmpty(page: Page): Promise<void> {
@@ -413,7 +413,7 @@ test.describe("/admin/issues live read + reversible status write", () => {
 
       // 행 quick-action 'resolve' 클릭 → PATCH가 발사되고 status=resolved를 돌려준다.
       const patchWait = waitForApiResponse(page, "PATCH", issuePath(targetIssue.issue_id));
-      await firstRow.getByRole("button", { name: "resolve" }).click();
+      await firstRow.getByRole("button", { name: "해결" }).click();
       const patch = await readActionResponse(await patchWait);
       expect(patch.data.issue.issue_id).toBe(targetIssue.issue_id);
       expect(patch.data.issue.status).toBe("resolved");

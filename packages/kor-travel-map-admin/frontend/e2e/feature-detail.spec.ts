@@ -144,17 +144,17 @@ test.describe("/features/[featureId]", () => {
       page.getByRole("heading", { name: "여의도공원" }),
     ).toBeVisible();
     // 헤더 dl 라벨.
-    await expect(page.getByText("coord", { exact: true })).toBeVisible();
+    await expect(page.getByText("좌표", { exact: true })).toBeVisible();
     // 메인 섹션 타이틀(detail view scope — 헤더 nav의 동명 링크 'Issues'와 구분).
     const detailView = page.getByTestId("feature-detail-view");
     // T-VN-36: whole-row 변경 이력 패널("History")이 사라지고 notice 전용
-    // "Notice History"만 남았다.
+    // "공지 이력"만 남았다.
     for (const section of [
-      "Sources",
-      "Issues",
-      "Overrides",
-      "Files",
-      "Map",
+      "출처",
+      "이슈",
+      "보정값",
+      "파일",
+      "지도",
     ]) {
       await expect(
         detailView.getByText(section, { exact: true }),
@@ -180,7 +180,7 @@ test.describe("/features/[featureId]", () => {
     });
     await page.goto(`/features/${FEATURE_ID}`);
 
-    await expect(page.getByText("Nearby", { exact: true })).toBeVisible();
+    await expect(page.getByText("주변", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: /인근 카페/ })).toBeVisible();
   });
 

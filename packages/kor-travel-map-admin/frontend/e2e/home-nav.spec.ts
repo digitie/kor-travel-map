@@ -651,12 +651,12 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await expect(
       page.getByRole("heading", { name: "최근 파이프라인 실행" }),
     ).toBeVisible();
-    for (const column of ["실행", "kind", "status", "progress", "updated"]) {
+    for (const column of ["실행", "종류", "상태", "진행률", "수정"]) {
       await expect(
         page.getByRole("columnheader", { name: column }),
       ).toBeVisible();
     }
-    const jobRow = page.getByRole("row", { name: /import_job/ });
+    const jobRow = page.getByRole("row", { name: /적재 작업/ });
     await expect(jobRow).toBeVisible();
     await expect(jobRow.getByText("실행중", { exact: true })).toBeVisible();
     // shortId(job_id) — font-mono 텍스트.

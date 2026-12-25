@@ -354,7 +354,7 @@ test.describe("/admin/poi-cache-targets (edge/depth)", () => {
       .getByRole("alert")
       .filter({ hasText: "주변 feature 조회 실패" });
     await expect(alert).toBeVisible();
-    await expect(page.getByText("Nearby features")).toBeVisible();
+    await expect(page.getByText("주변 Feature")).toBeVisible();
 
     // by-target 요청이 external_system=external-app & target_key=mock-target-1을 실었는지.
     await expect.poll(() => nearbyExternal).toBe("external-app");
@@ -451,7 +451,7 @@ test.describe("/admin/poi-cache-targets (edge/depth)", () => {
     const row = page.getByRole("row", { name: /Stale delete target/ });
     await expect(row).toBeVisible();
     await row.click();
-    const nearbyPanelHeader = page.getByText("Nearby features").locator("..");
+    const nearbyPanelHeader = page.getByText("주변 Feature").locator("..");
     await expect(
       nearbyPanelHeader.getByText("external-app/mock-target-1", { exact: true }),
     ).toBeVisible();

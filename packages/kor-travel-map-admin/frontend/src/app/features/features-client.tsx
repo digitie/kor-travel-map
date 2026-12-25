@@ -669,7 +669,7 @@ function FeatureMapToolbar({
             const Icon = FEATURE_KIND_ICONS[kind];
             return {
               value: kind,
-              label: kind,
+              label: featureKindLabel(kind),
               icon: <Icon aria-hidden="true" />,
             };
           })}
@@ -683,7 +683,7 @@ function FeatureMapToolbar({
             resetFeatureKinds();
           }}
           resetDisabled={isDefaultKindFilter}
-          resetTitle={`기본 종류(${DEFAULT_FEATURE_MAP_KINDS.join("·")})만 선택된 상태입니다`}
+          resetTitle={`기본 종류(${DEFAULT_FEATURE_MAP_KINDS.map(featureKindLabel).join("·")})만 선택된 상태입니다`}
         />
         <FilterField htmlFor="travel-filter" label="여행">
           <NativeSelect

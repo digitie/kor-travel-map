@@ -390,11 +390,11 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
 
     // 섹션 타이틀 — detail-view scope 안에서만(헤더 nav 동명 링크와 분리).
     for (const section of [
-      "Sources",
+      "출처",
       "큐레이션",
-      "Issues",
-      "Overrides",
-      "Files",
+      "이슈",
+      "보정값",
+      "파일",
     ]) {
       await expect(sectionScope(section)).toBeVisible();
     }
@@ -405,13 +405,13 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
     // 배지 검증과 동일한 house 패턴).
     // [헤더 텍스트, 소유 섹션 타이틀] — 섹션별 unique 헤더로 표가 렌더됐음을 확인.
     const sectionColumns: [string, string][] = [
-      ["provider", "Sources"],
-      ["entity", "Sources"],
-      ["seen", "Sources"],
+      ["제공자", "출처"],
+      ["원천 항목", "출처"],
+      ["확인", "출처"],
       ["상세", "큐레이션"],
-      ["field", "Overrides"],
-      ["provider", "Files"],
-      ["object", "Files"],
+      ["필드", "보정값"],
+      ["제공자", "파일"],
+      ["객체", "파일"],
     ];
     for (const [column, section] of sectionColumns) {
       await expect(
@@ -421,10 +421,10 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
         }),
       ).toBeVisible();
     }
-    // Issues type 컬럼 헤더(violation_type가 아니라 헤더 텍스트 "type").
+    // Issues type 컬럼 헤더(violation_type가 아니라 헤더 텍스트 "유형").
     await expect(
-      sectionScope("Issues").getByRole("columnheader", {
-        name: "type",
+      sectionScope("이슈").getByRole("columnheader", {
+        name: "유형",
         exact: true,
       }),
     ).toBeVisible();
@@ -452,7 +452,7 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
       curationSection.getByText("manual_review", { exact: true }),
     ).toBeVisible();
 
-    const sourcesSection = sectionScope("Sources");
+    const sourcesSection = sectionScope("출처");
     await sourcesSection.locator("summary").first().click();
     await expect(
       sourcesSection.getByText(new RegExp("hash-source-001")),
@@ -488,9 +488,9 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
     await mockFeatureDetail(page, { nearby: neighbors });
     await page.goto(`/features/${FEATURE_ID}`);
 
-    await expect(page.getByText("Nearby", { exact: true })).toBeVisible();
+    await expect(page.getByText("주변", { exact: true })).toBeVisible();
     await expect(
-      page.getByRole("columnheader", { name: "distance" }),
+      page.getByRole("columnheader", { name: "거리" }),
     ).toBeVisible();
 
     // self는 link로 렌더되지 않는다.
@@ -516,7 +516,7 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
     await expect(
       page
         .getByTestId("feature-detail-view")
-        .getByText("Nearby", { exact: true })
+        .getByText("주변", { exact: true })
         .locator("xpath=ancestor::section[1]")
         .getByText("2", { exact: true }),
     ).toBeVisible();
@@ -526,7 +526,7 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
     await mockFeatureDetail(page, { nearbyStatus: 500 });
     await page.goto(`/features/${FEATURE_ID}`);
 
-    await expect(page.getByText("Nearby", { exact: true })).toBeVisible();
+    await expect(page.getByText("주변", { exact: true })).toBeVisible();
     await expect(page.getByText("nearby 호출 실패")).toBeVisible();
     await expect(page.getByTestId("feature-detail-view")).toBeVisible();
   });
@@ -542,7 +542,7 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
     // Nearby 패널 자리표시.
     await expect(page.getByText("좌표가 없습니다.")).toBeVisible();
     // 헤더 coord dd가 "-"(coordLabel null → "-").
-    await expect(page.getByText("coord", { exact: true })).toBeVisible();
+    await expect(page.getByText("좌표", { exact: true })).toBeVisible();
 
     // 상세 GET은 발생했으나(페이지 렌더 + 상태 basis 짝 맞추기 = 2회, 아래 deeplink
     // 테스트 주석 참조), nearby는 enabled=false라 0회.
@@ -566,7 +566,7 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
     const detailView = page.getByTestId("feature-detail-view");
 
     // 4개 disclosure summary 텍스트.
-    for (const summary of ["detail", "raw_refs", "urls", "address"]) {
+    for (const summary of ["상세", "raw_refs", "urls", "주소"]) {
       await expect(
         detailView.getByText(summary, { exact: true }),
       ).toBeVisible();
