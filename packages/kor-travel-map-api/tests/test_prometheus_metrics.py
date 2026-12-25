@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,6 +15,7 @@ from kortravelcommon.testing.prometheus import (
 )
 
 from kortravelmap.api.app import create_app
+from kortravelmap.api.db import get_session
 from kortravelmap.api.prometheus import _route_path
 from kortravelmap.api.settings import ApiSettings
 
@@ -104,6 +106,30 @@ def test_prometheus_metrics_endpoint_records_http_request() -> None:
     assert "kor_travel_map_http_request_duration_seconds_bucket" in body
     assert "kor_travel_map_http_response_size_bytes_bucket" in body
     assert 'path="/metrics"' not in body
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("extension", "status_code"), [(1, 200), (None, 503)])
+def test_readiness_probe_is_counted_as_system(extension: int | None, status_code: int) -> None:
+    """준비 확인의 503은 상태 확인이다. 5xx 경보가 세는 요청에 들어가지 않는다."""
+
+    class _Session:
+        async def scalar(self, _statement: object) -> int | None:
+            return extension
+
+    async def _session() -> AsyncIterator[_Session]:
+        yield _Session()
+
+    app = create_app(ApiSettings(features_routes_enabled=False))
+    app.dependency_overrides[get_session] = _session
+    client = TestClient(app)
+
+    assert client.get("/readyz").status_code == status_code
+
+    body = client.get("/metrics").text
+    sample = _find_http_request(body, path="/readyz", status_code=str(status_code))
+    assert sample is not None, _metric_lines(body, "kor_travel_map_http_requests_total")
+    assert sample[0]["surface"] == "system"
 
 
 @pytest.mark.unit

@@ -348,7 +348,7 @@ def _route_surface(raw_path: str) -> str:
     if not parts:
         return "system"
     root = parts[0]
-    if root in {"health", "version"}:
+    if root in {"health", "readyz", "version"}:
         return "system"
     if root == "admin":
         return "admin"
