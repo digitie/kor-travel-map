@@ -42,6 +42,10 @@ def test_public_unauthenticated_route_gets_cors_for_allowed_origin(
 
     assert response.status_code == 200
     assert response.headers[_ACAO] == ALLOWED_ORIGIN
+    # 브라우저가 읽을 수 있는 헤더. 요청 ID는 이 응답에 실제로 실린다.
+    exposed = response.headers["access-control-expose-headers"].split(", ")
+    assert exposed == ["ETag", "Retry-After", "X-Request-ID"]
+    assert response.headers["X-Request-ID"]
 
 
 @pytest.mark.unit
