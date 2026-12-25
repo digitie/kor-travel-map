@@ -33,7 +33,7 @@ __all__ = [
 
 SCHEDULE_WRITE_ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
     500: {"model": ProblemDetail, "description": "외부 반영 여부 불명 — 운영자 확인 필요"},
-    409: {"model": ProblemDetail, "description": "Idempotency-Key 충돌/결과 확인 필요"},
+    409: {"model": ProblemDetail, "description": "Idempotency-Key 충돌/결과 미확정"},
     422: {"model": ProblemDetail, "description": "요청 body/header 또는 cron 검증 실패"},
     502: {"model": ProblemDetail, "description": "Dagster 명령 의미 오류"},
     503: {"model": ProblemDetail, "description": "저장소 또는 Dagster transport 장애"},

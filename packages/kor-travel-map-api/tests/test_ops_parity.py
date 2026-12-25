@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID
@@ -89,6 +90,32 @@ async def _unknown(store: FakeActionStore, action: str, kind: str, target: str) 
     assert begun.kind == "new"
     store._unknown(("local-dev", key))
     return key
+
+
+@pytest.mark.parametrize(
+    ("expired", "shown"), [(False, ("in_progress", None)), (True, ("done", "unknown"))]
+)
+def test_history_shows_an_action_past_its_lease_as_unknown(
+    harness: tuple[TestClient, FakeActionStore], expired: bool, shown: tuple[str, str | None]
+) -> None:
+    """결과를 적지 못하고 끊긴 동작이 이력에 계속 "처리 중"으로 남지 않는다."""
+    client, store = harness
+    target = "5f0c1a2b-0000-4000-8000-000000000001"
+
+    async def begin() -> None:
+        await store.begin(
+            actor="local-dev", action_id=str(uuid.uuid4()),
+            body={"action": "run.cancel", "target": {"kind": "run", "id": target}}, tier=2,
+        )
+
+    anyio.run(begin)
+    [(key, record)] = store.rows.items()
+    store.rows[key] = replace(record, lease_expired=expired)
+    history = client.get("/v1/ops/actions", params={"target_kind": "run", "target_id": target})
+    [row] = history.json()["data"]["items"]
+    assert (row["state"], row["result"]) == shown
+    # Map의 actor는 해시가 아니라 계정 이름이라 이름을 따로 저장하지 않는다.
+    assert (row["actor"], row["actor_name"]) == ("local-dev", None)
 
 
 def test_history_and_operator_resolution(harness: tuple[TestClient, FakeActionStore]) -> None:

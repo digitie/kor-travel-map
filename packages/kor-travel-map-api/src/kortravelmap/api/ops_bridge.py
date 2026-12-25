@@ -437,9 +437,14 @@ class BridgeRuntime:
     leader_engine: AsyncEngine
     telegram_client: httpx.AsyncClient
     collections: MapCollections
+    #: 수집 화면의 값을 미리 읽는 task. 기다리지 않고, 실패해도 화면을 열 때 다시 읽는다.
+    warm: asyncio.Task[None]
 
     async def close(self, *, timeout_seconds: float = 10.0) -> None:
         self.stop.set()
+        self.warm.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self.warm
         try:
             await asyncio.wait_for(asyncio.shield(self.task), timeout=timeout_seconds)
         except (TimeoutError, asyncio.CancelledError):
@@ -525,9 +530,10 @@ async def start_ops_bridge(
     )
     stop = asyncio.Event()
     task = asyncio.create_task(bridge.run(stop), name="kor-travel-map-ops-bridge")
+    warm = asyncio.create_task(collections.console.warm(), name="kor-travel-map-ops-warm")
     logger.info(
         "운영 콘솔 Dagster 브리지 시작 location=%s alerts=%s",
         graphql.location,
         "on" if alerter.enabled else "disabled",
     )
-    return BridgeRuntime(bridge, task, stop, leader, telegram_client, collections)
+    return BridgeRuntime(bridge, task, stop, leader, telegram_client, collections, warm)

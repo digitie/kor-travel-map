@@ -81,6 +81,20 @@ def test_response_exceeding_query_limit_is_rejected() -> None:
     )[2]
 
 
+@pytest.mark.parametrize(("status", "clean"), [("SUSPENDED", True), ("SUCCESS", False)])
+def test_run_suspended_while_listing_is_still_unfinished(status: str, clean: bool) -> None:
+    runs, counts, errors = merge_recent_active_runs(
+        {
+            "runsOrError": {"__typename": "Runs", "results": []},
+            "activeRunsOrError": {"__typename": "Runs", "results": [row("wait", status, 1)]},
+        },
+        recent_limit=30, dagster_urls=_URLS,
+    )
+    assert not errors if clean else errors
+    assert [run.run_id for run in runs] == ["wait"]
+    assert counts == {status: 1}
+
+
 def test_terminal_transition_wins_over_active_sample() -> None:
     runs, counts, errors = merge_recent_active_runs(
         {

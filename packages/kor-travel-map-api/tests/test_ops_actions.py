@@ -823,6 +823,48 @@ async def test_foreign_runs_do_not_seed_observations_or_actions(field: str) -> N
         assert graphql.observation("r") is None
 
 
+@pytest.mark.parametrize("answers", [True, False])
+async def test_bridge_start_reads_collections_ahead_without_waiting(
+    monkeypatch: pytest.MonkeyPatch, answers: bool
+) -> None:
+    """미리 읽기가 끝나지 않아도 시작과 종료가 막히지 않는다."""
+    import asyncio
+
+    from kortravelmap.api import ops_bridge, ops_collections
+    from kortravelmap.api.settings import ApiSettings
+
+    started, finished = asyncio.Event(), asyncio.Event()
+
+    async def warm() -> None:
+        started.set()
+        if not answers:
+            await asyncio.Event().wait()
+        finished.set()
+
+    class _Bridge:
+        def __init__(self, **_kwargs: object) -> None: ...
+
+        async def run(self, stop: asyncio.Event) -> None:
+            await stop.wait()
+
+    collections = MagicMock()
+    collections.console.warm = warm
+    leader = MagicMock(dispose=AsyncMock())
+    monkeypatch.setattr(ops_collections, "build_map_collections", lambda **_kwargs: collections)
+    monkeypatch.setattr(ops_bridge, "MapOpsBridge", _Bridge)
+    monkeypatch.setattr(ops_bridge, "leader_engine_for", lambda _dsn: leader)
+    async with httpx.AsyncClient() as http:
+        runtime = await ops_bridge.start_ops_bridge(
+            settings=ApiSettings(), engine=MagicMock(), graphql=MagicMock(), client=http, dsn="x"
+        )
+        assert not started.is_set()
+        await asyncio.wait_for(started.wait(), 5)
+        await asyncio.wait_for(runtime.close(), 5)
+    assert runtime.warm.done()
+    assert finished.is_set() is answers
+    leader.dispose.assert_awaited_once()
+
+
 async def test_bridge_rechecks_stored_runs_in_the_configured_repository() -> None:
     from sqlalchemy.pool import NullPool
 
