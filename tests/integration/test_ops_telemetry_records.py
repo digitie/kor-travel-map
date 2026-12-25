@@ -225,9 +225,10 @@ async def test_audit_log_shows_an_action_past_its_lease_as_unknown(
         await session.execute(
             text(
                 "INSERT INTO ops.ops_action (actor, action_id, action, target_kind, target_id, "
-                "tier, request_fingerprint, state, attempt, request_id, lease_until) "
+                "tier, request_fingerprint, state, attempt, attempt_token, "
+                "request_id, lease_until) "
                 "VALUES ('admin', gen_random_uuid(), 'failure.ack', 'failure', :target, "
-                f"0, 'fp', 'in_progress', 1, :request_id, now() {lease})"
+                f"0, 'fp', 'in_progress', 1, gen_random_uuid(), :request_id, now() {lease})"
             ),
             {"target": target, "request_id": request_id},
         )

@@ -260,7 +260,7 @@ WHERE (CAST(:levels AS text[]) IS NULL OR {_REQUEST_LEVEL_SQL} = ANY(CAST(:level
   AND (CAST(:loggers AS text[]) IS NULL OR 'http' = ANY(CAST(:loggers AS text[])))
 """
 
-#: 처리할 시간이 지난 동작. 공용 동작 이력(``action_record_model``)처럼 결과를 모르는 동작으로 보인다.
+#: 처리할 시간이 지난 동작. 동작 이력(``action_record_model``)처럼 결과를 모르는 것으로 보인다.
 _ACTION_LOST_SQL: Final[str] = "(state = 'in_progress' AND lease_until < now())"
 _ACTION_STATE_SQL: Final[str] = f"CASE WHEN {_ACTION_LOST_SQL} THEN 'done' ELSE state END"
 _ACTION_RESULT_SQL: Final[str] = f"CASE WHEN {_ACTION_LOST_SQL} THEN 'unknown' ELSE result END"
