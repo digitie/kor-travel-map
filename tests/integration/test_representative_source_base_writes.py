@@ -697,6 +697,8 @@ async def test_f11_reads_the_base_table_by_feature_only(scalar_engines) -> None:
     """base는 가장 큰 표 가운데 하나다. 전체 훑기나 색인 전체 읽기 없이 Feature마다 PK로 읽는다."""
     _admin, runtime = scalar_engines
     sql = next(case.sql for case in CONSISTENCY_CASES if case.code == "F11")
+    # 작은 시험 표에서는 이 울타리가 없어도 같은 계획이 나온다. 큰 표에서만 갈리므로 글자로 지킨다.
+    assert "OFFSET 0" in sql
     async with AsyncSession(runtime) as session:
         await session.execute(text("SET LOCAL enable_seqscan = off"))
         await session.execute(text("SET LOCAL enable_bitmapscan = off"))
