@@ -56,6 +56,7 @@ from kortravelmap.infra.admin_feature_repo import (
     transition_admin_feature_state,
 )
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -1578,8 +1579,8 @@ async def list_features(
     has_coord: Annotated[bool | None, Query()] = None,
     has_issue: Annotated[bool | None, Query()] = None,
     issue_type: Annotated[list[str] | None, Query()] = None,
-    updated_from: Annotated[datetime | None, Query()] = None,
-    updated_to: Annotated[datetime | None, Query()] = None,
+    updated_from: Annotated[AwareDatetime | None, Query()] = None,
+    updated_to: Annotated[AwareDatetime | None, Query()] = None,
     include_ended: Annotated[
         bool,
         Query(

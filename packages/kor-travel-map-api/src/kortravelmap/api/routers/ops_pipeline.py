@@ -52,7 +52,7 @@ from kortravelmap.infra.pipeline_repo import (
     list_pipeline_executions,
 )
 from kortravelmap.settings import KorTravelMapSettings
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from kortravelmap.api import (
@@ -1247,8 +1247,8 @@ async def list_executions(
     ] = None,
     load_batch_id: Annotated[UUID | None, Query()] = None,
     parent_job_id: Annotated[UUID | None, Query()] = None,
-    created_from: Annotated[datetime | None, Query()] = None,
-    created_to: Annotated[datetime | None, Query()] = None,
+    created_from: Annotated[AwareDatetime | None, Query()] = None,
+    created_to: Annotated[AwareDatetime | None, Query()] = None,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query()] = None,
 ) -> PipelineExecutionsListResponse:

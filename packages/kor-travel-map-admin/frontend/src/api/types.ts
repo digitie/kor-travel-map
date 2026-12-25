@@ -16652,9 +16652,8 @@ export interface components {
          * ProblemDetailError
          * @description RFC7807 problem 본문 ``errors`` 항목 (필드 단위 오류).
          *
-         *     §1.5 산문 계약은 ``{field, message}``를 정의하지만, 검증 실패(422)는 pydantic
-         *     원본 오류(``loc``/``msg``/``type`` 등)를 그대로 싣는다. 두 형태를 모두 허용하도록
-         *     추가 키를 열어 둔다(``extra='allow'``).
+         *     ``field``와 ``message``가 규약의 이름이다. 요청 검증 실패(422)는 이전 소비자를 위해
+         *     ``loc``/``msg``/``type``도 함께 싣는다(``extra='allow'``).
          */
         ProblemDetailError: {
             /**
@@ -31735,8 +31734,11 @@ export interface operations {
     lease_feature_reference_reconciliation_event_route_v1_service_feature_reference_reconciliations_get: {
         parameters: {
             query?: never;
-            header: {
-                "X-Reconciliation-Worker-Id": string;
+            header?: {
+                /** @description lease를 얻는 worker의 ID. */
+                "X-Kor-Travel-Map-Reconciliation-Worker-Id"?: string | null;
+                /** @description `X-Kor-Travel-Map-Reconciliation-Worker-Id`의 이전 이름. 둘 다 보내면 값이 같아야 한다. */
+                "X-Reconciliation-Worker-Id"?: string | null;
             };
             path?: never;
             cookie?: never;

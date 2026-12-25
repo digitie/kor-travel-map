@@ -732,6 +732,21 @@ def _manual_feature_create_validation_errors(
     return sanitized
 
 
+def _request_validation_errors(
+    exc: RequestValidationError, request: Request
+) -> list[dict[str, object]]:
+    """검증 오류마다 규약의 ``field``(``body.lat``)·``message``와 기존 세 필드를 함께 싣는다."""
+
+    return [
+        {
+            "field": ".".join(str(part) for part in error["loc"]) or "body",
+            "message": error["msg"],
+            **error,
+        }
+        for error in safe_validation_errors(exc.errors(), request=request)
+    ]
+
+
 def _under_public_read_budget(request: Request) -> bool:
     return isinstance(getattr(request.state, PUBLIC_READ_BUDGET_STATE, None), int)
 
@@ -1118,7 +1133,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             status_code=422,
             code="VALIDATION_ERROR",
             message="요청 값이 올바르지 않습니다.",
-            details={"errors": safe_validation_errors(exc.errors(), request=request)},
+            details={"errors": _request_validation_errors(exc, request)},
             request_id=request_id,
         )
 

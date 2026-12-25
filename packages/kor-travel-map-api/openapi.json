@@ -35252,7 +35252,7 @@
       },
       "ProblemDetailError": {
         "additionalProperties": true,
-        "description": "RFC7807 problem 본문 ``errors`` 항목 (필드 단위 오류).\n\n§1.5 산문 계약은 ``{field, message}``를 정의하지만, 검증 실패(422)는 pydantic\n원본 오류(``loc``/``msg``/``type`` 등)를 그대로 싣는다. 두 형태를 모두 허용하도록\n추가 키를 열어 둔다(``extra='allow'``).",
+        "description": "RFC7807 problem 본문 ``errors`` 항목 (필드 단위 오류).\n\n``field``와 ``message``가 규약의 이름이다. 요청 검증 실패(422)는 이전 소비자를 위해\n``loc``/``msg``/``type``도 함께 싣는다(``extra='allow'``).",
         "properties": {
           "field": {
             "anyOf": [
@@ -65840,13 +65840,41 @@
         "operationId": "lease_feature_reference_reconciliation_event_route_v1_service_feature_reference_reconciliations_get",
         "parameters": [
           {
+            "description": "lease를 얻는 worker의 ID.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Reconciliation-Worker-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "lease를 얻는 worker의 ID.",
+              "title": "X-Kor-Travel-Map-Reconciliation-Worker-Id"
+            }
+          },
+          {
+            "description": "`X-Kor-Travel-Map-Reconciliation-Worker-Id`의 이전 이름. 둘 다 보내면 값이 같아야 한다.",
             "in": "header",
             "name": "X-Reconciliation-Worker-Id",
-            "required": true,
+            "required": false,
             "schema": {
-              "format": "uuid",
-              "title": "X-Reconciliation-Worker-Id",
-              "type": "string"
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`X-Kor-Travel-Map-Reconciliation-Worker-Id`의 이전 이름. 둘 다 보내면 값이 같아야 한다.",
+              "title": "X-Reconciliation-Worker-Id"
             }
           }
         ],
