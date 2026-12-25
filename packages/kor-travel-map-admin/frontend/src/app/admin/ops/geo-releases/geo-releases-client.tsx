@@ -271,7 +271,7 @@ function useItemColumns(
       },
       {
         accessorKey: "operation_key",
-        header: "operation",
+        header: "작업",
         meta: { wrap: true } satisfies DataTableColumnMeta,
         cell: ({ row }) => {
           const note = launchNote(row.original);
@@ -328,7 +328,7 @@ function useItemColumns(
       },
       {
         id: "run",
-        header: "run",
+        header: "실행",
         cell: ({ row }) => {
           const runId = row.original.dagster_run_id;
           const href = runId ? hrefFor("dagsterRun", runId) : null;
@@ -519,6 +519,7 @@ function usePlanColumns(): ColumnDef<GeoReleasePlanRecord, unknown>[] {
       {
         accessorKey: "plan_id",
         header: "계획",
+        enableSorting: false,
         cell: ({ row }) => (
           <span className="font-mono text-xs">
             #{row.original.plan_id} · seq {row.original.plan_seq}
@@ -528,11 +529,13 @@ function usePlanColumns(): ColumnDef<GeoReleasePlanRecord, unknown>[] {
       {
         accessorKey: "state",
         header: "상태",
+        enableSorting: false,
         cell: ({ row }) => planStatus(row.original.state),
       },
       {
         accessorKey: "observed_at",
         header: "관측",
+        enableSorting: false,
         cell: ({ row }) => formatDateTime(row.original.observed_at),
       },
     ],
@@ -645,7 +648,6 @@ export function GeoReleasesClient() {
                 getRowId={(row) => String(row.plan_id)}
                 isLoading={list.isLoading}
                 isRowActive={(row) => selected?.plan_id === row.plan_id}
-                manualSorting={false}
                 rowTestId={(row) => `geo-release-plan-${row.plan_id}`}
                 onRowClick={(row) => setSelectedId(row.plan_id)}
               />

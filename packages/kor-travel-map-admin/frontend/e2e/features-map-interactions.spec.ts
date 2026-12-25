@@ -498,6 +498,22 @@ test.describe("/features map interactions", () => {
     await expect(page.getByTestId("map-canvas-container")).toBeAttached();
   });
 
+  test("서버 상한에서 잘린 목록은 테이블에서 정렬하지 않는다", async ({ page }) => {
+    await mockFeatureRoutes(page);
+    await page.route("**/v1/admin/features/in-bounds**", async (route) => {
+      const response = makeAdminFeaturesInBoundsResponse([makeAdminFeatureMapItem()]);
+      await fulfillJson(route, { ...response, data: { ...response.data, truncated: true } });
+    });
+
+    await page.goto("/features");
+    await setMapZoom(page, 14, [126.978, 37.5665]);
+    await expect(page.getByTestId("features-partial-indicator")).toBeVisible();
+    await page.getByRole("tab", { name: "테이블" }).click();
+    const table = page.getByRole("table", { name: "feature", exact: true });
+    await expect(table.getByRole("cell", { name: MOCK_NAME })).toBeVisible();
+    await expect(table.getByRole("columnheader").getByRole("button")).toHaveCount(0);
+  });
+
   test("고zoom 기본 notice 조회는 geometry SQL을 요청하지 않는다", async ({
     page,
   }) => {
@@ -511,7 +527,7 @@ test.describe("/features map interactions", () => {
     // 빈 kind set은 API에서 "전체 kind"이므로 route/area geometry도 다시 포함한다.
     const kindFilter = page.getByTestId("kind-filter");
     await kindFilter
-      .getByRole("button", { name: "notice", exact: true })
+      .getByRole("button", { name: "공지", exact: true })
       .click();
     await expect.poll(() => requests.listIncludeGeometry.at(-1)).toBe("true");
   });
@@ -737,9 +753,9 @@ test.describe("/features map interactions", () => {
     await expect(page.getByTestId("map-canvas-container")).toBeVisible();
     const kindFilter = page.getByTestId("kind-filter");
     await kindFilter
-      .getByRole("button", { name: "route", exact: true })
+      .getByRole("button", { name: "경로", exact: true })
       .click();
-    await kindFilter.getByRole("button", { name: "area", exact: true }).click();
+    await kindFilter.getByRole("button", { name: "구역", exact: true }).click();
 
     await setMapZoom(page, 14);
     await expect.poll(() => requests.listIncludeGeometry).toContain("true");
@@ -876,7 +892,7 @@ test.describe("/features map interactions", () => {
     const requests = await mockFeatureRoutes(page);
     await page.goto("/features");
     await page.getByTestId("kind-filter").getByRole("button", {
-      name: "place",
+      name: "장소",
       exact: true,
     }).click();
     const cluster = page.waitForResponse((response) => {
@@ -970,7 +986,7 @@ test.describe("/features map interactions", () => {
     await expect(
       panel
         .locator('[data-slot="badge"]')
-        .filter({ hasText: /^place$/ })
+        .filter({ hasText: /^장소$/ })
         .first(),
     ).toBeVisible();
     await expect(
@@ -1101,7 +1117,7 @@ test.describe("/features map interactions", () => {
     await expect(page.getByTestId("map-canvas-container")).toBeVisible();
     await page
       .getByTestId("kind-filter")
-      .getByRole("button", { name: "price", exact: true })
+      .getByRole("button", { name: "가격", exact: true })
       .click();
     await setMapZoom(page, 14, [126.978, 37.5665]);
     await expect.poll(() => requests.list).toBeGreaterThanOrEqual(1);
@@ -1134,8 +1150,8 @@ test.describe("/features map interactions", () => {
           { exact: true },
         ),
     ).toBeVisible();
-    await expect(panel.getByText("History")).toBeVisible();
-    const graph = panel.getByRole("img", { name: "price history graph" });
+    await expect(panel.getByText("이력", { exact: true })).toBeVisible();
+    const graph = panel.getByRole("img", { name: "가격 이력 그래프" });
     await expect(graph).toBeVisible();
     await expect(graph.locator("circle")).toHaveCount(3);
     await expect(graph.locator("polyline")).toHaveCount(0);
@@ -1319,10 +1335,10 @@ test.describe("/features map interactions", () => {
       filter.getByRole("button", { name: "weather", exact: true }),
     ).toHaveCount(0);
     const noticeBtn = filter.getByRole("button", {
-      name: "notice",
+      name: "공지",
       exact: true,
     });
-    const placeBtn = filter.getByRole("button", { name: "place", exact: true });
+    const placeBtn = filter.getByRole("button", { name: "장소", exact: true });
     const reset = filter.getByRole("button", { name: "초기화" });
     await expect(noticeBtn).toHaveAttribute("aria-pressed", "true");
     await expect(placeBtn).toHaveAttribute("aria-pressed", "false");

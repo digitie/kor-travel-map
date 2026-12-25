@@ -20,7 +20,7 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "kor-travel-common[dagster,ops,pg,secrets] @ git+https://github.com/digitie/kor-travel-common@7f6f163744504348d6eaf96652534814764de77f#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common[dagster,ops,pg,secrets] @ git+https://github.com/digitie/kor-travel-common@5c0c9b51655e06290fd283132fae2468b701a2de#subdirectory=packages/py/kor-travel-common",
   "kor-travel-map==0.2.0-dev",
   "dagster>=1.13.35,<2",
   "dagster-webserver>=1.13.35,<2",

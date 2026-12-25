@@ -1,7 +1,8 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { RefreshCwIcon } from "lucide-react";
+import { failureMessage } from "@/api/error-message";
 import {
   changePlace,
   listPlaces,
@@ -84,6 +85,7 @@ function useResearch() {
       listPlaces(query.q, query.status, query.offset, signal),
     refetchOnWindowFocus: false,
   });
+  const inFlight = useRef(false);
   const change = useMutation({
     mutationFn: changePlace,
     onSuccess: async (_, action) => {
@@ -109,7 +111,14 @@ function useResearch() {
       )
         return;
     }
-    change.mutate(cmd);
+    // 다시 그리기 전에 Enter나 클릭이 한 번 더 와도 한 번만 보낸다.
+    if (inFlight.current) return;
+    inFlight.current = true;
+    change.mutate(cmd, {
+      onSettled: () => {
+        inFlight.current = false;
+      },
+    });
   }
   async function discard() {
     if (change.isPending) return false;
@@ -148,6 +157,53 @@ function useResearch() {
     submit,
     setSelected,
   };
+}
+
+function ChangeNotice({
+  editing,
+  pending,
+  status,
+  error,
+  onDiscard,
+}: {
+  editing: boolean;
+  pending: boolean;
+  status: "idle" | "pending" | "error" | "success";
+  error: unknown;
+  onDiscard: () => void;
+}) {
+  return (
+    <>
+      {status === "error" && (
+        <p role="alert" className="mb-3 text-sm text-destructive">
+          {failureMessage(
+            "처리하지 못했습니다. 입력 형식과 권한을 확인하고 최신 내용을 다시 불러오세요.",
+            error,
+          )}
+        </p>
+      )}
+      {status === "success" && (
+        <p role="status" className="mb-3 text-sm">
+          변경 사항을 반영했습니다.
+        </p>
+      )}
+      {editing && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <p role="status">
+            저장하거나 수정을 취소한 뒤 다시 조사하거나 삭제할 수 있습니다.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={onDiscard}
+          >
+            수정 취소
+          </Button>
+        </div>
+      )}
+    </>
+  );
 }
 
 export function ResearchClient() {
@@ -228,36 +284,19 @@ export function ResearchClient() {
       </form>
       {list.isPending && <p role="status">조사 목록을 불러오는 중입니다.</p>}
       {list.isError && (
-        <p role="alert">조사 목록을 읽을 수 없습니다. 새로고침해 주세요.</p>
-      )}
-      {change.isError && (
-        <p role="alert" className="mb-3 text-sm text-destructive">
-          처리하지 못했습니다. 입력 형식과 권한을 확인하고 최신 내용을 다시
-          불러오세요.
+        <p role="alert">
+          {failureMessage("조사 목록을 읽을 수 없습니다. 새로고침해 주세요.", list.error)}
         </p>
       )}
-      {change.isSuccess && (
-        <p role="status" className="mb-3 text-sm">
-          변경 사항을 반영했습니다.
-        </p>
-      )}
-      {editing && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-          <p role="status">
-            저장하거나 수정을 취소한 뒤 다시 조사하거나 삭제할 수 있습니다.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={change.isPending}
-            onClick={() => void discard()}
-          >
-            수정 취소
-          </Button>
-        </div>
-      )}
+      <ChangeNotice
+        editing={editing !== null}
+        pending={change.isPending}
+        status={change.status}
+        error={change.error}
+        onDiscard={() => void discard()}
+      />
       {page && page.total === 0 && !editing && (
-        <p className="py-12 text-center text-sm text-muted-foreground">
+        <p className="py-6 text-sm text-muted-foreground">
           조건에 맞는 조사 요청이 없습니다.
         </p>
       )}
@@ -318,7 +357,7 @@ export function ResearchClient() {
                 }
               }}
               place={current}
-              busy={change.isPending}
+              pending={change.isPending ? change.variables : null}
               submit={(cmd) => void submit(cmd)}
             />
           )}

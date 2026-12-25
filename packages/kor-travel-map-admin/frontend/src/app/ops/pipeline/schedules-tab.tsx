@@ -12,6 +12,7 @@
 import { ActionHistory, type OpsScheduleItem } from "@kor-travel/ui/ops";
 import { useCallback, useState } from "react";
 
+import { failureMessage } from "@/api/error-message";
 import { useActionHistory } from "@/api/map-ops-parity";
 import { MapScheduleBoard } from "@/components/map-dagster-controls";
 import { useMapAccess, useMapControls } from "@/components/map-ops-controls";
@@ -45,7 +46,7 @@ function History({ target }: { target: { kind: string; id: string } }) {
         items={query.data?.data.items ?? null}
         meta={query.data?.meta}
         loading={query.isLoading}
-        error={query.isError ? "동작 이력을 불러오지 못했습니다." : null}
+        error={query.isError ? failureMessage("동작 이력을 불러오지 못했습니다.", query.error) : null}
         onRetry={() => void query.refetch()}
         resolve={controls.actions.resolve}
         onResolved={onResolved}

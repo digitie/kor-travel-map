@@ -168,11 +168,12 @@ class WiringException:
 # ---------------------------------------------------------------------------
 
 ROUTE_POLICIES: dict[str, RoutePolicy] = {
-    # -- public-unauthenticated — liveness/version (ADR-066 결정 1)만. D-1의
-    #    "public-unauthenticated=(liveness/version)"을 넓히지 않는다.
+    # -- public-unauthenticated — 상태 확인(liveness/readiness/version)만
+    #    둔다(ADR-066 결정 1). ``/readyz``는 200/503만 내고 실패한 까닭은 싣지 않는다.
     #    ``/openapi.json``은 저장소에 export/commit되는 기계 판독 공개 계약
     #    (ADR-031)이라 비밀이 아니고 모든 profile에서 유지한다.
     "/health": RoutePolicy.PUBLIC_UNAUTHENTICATED,
+    "/readyz": RoutePolicy.PUBLIC_UNAUTHENTICATED,
     "/version": RoutePolicy.PUBLIC_UNAUTHENTICATED,
     "/openapi.json": RoutePolicy.PUBLIC_UNAUTHENTICATED,
     # -- debug — 인증 없는 interactive docs UI. production에서 내린다

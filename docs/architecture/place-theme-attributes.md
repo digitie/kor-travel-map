@@ -114,7 +114,7 @@ CREATE TABLE provider_sync.theme_attach_decisions (
   state        text NOT NULL CHECK (state IN
                  ('owner','matched','sticky','redirected','created','ambiguous','unresolved')),
   target_feature_id uuid,                  -- link가 걸린 Feature(보류 상태면 NULL)
-  rule_version text NOT NULL,              -- 'theme-attach-v1'
+  rule_version text NOT NULL,              -- 'theme-attach-v2'
   evidence     jsonb NOT NULL,             -- 후보 상위 3개의 거리·이름점수·tier
   decided_at   timestamptz NOT NULL,
   PRIMARY KEY (provider_dataset_id, natural_key)
@@ -157,7 +157,7 @@ CREATE TABLE provider_sync.theme_attach_watermarks (
   DB가 막지 않는다. 붙임 엔진이 다른 Feature로 다시 붙일 때 그 entity의 옛 link를 같은
   transaction에서 지운다.
 
-## 5. 붙임 규칙 `theme-attach-v1`
+## 5. 붙임 규칙 `theme-attach-v2`
 
 정본 구현은 하나다: SQL은 거리로 후보만 가져오고, 정규화·점수·채택·동점 판정은 순수 Python
 모듈 `kortravelmap.core.theme_attach`가 한다. `core/scoring.py`의 Jaro-Winkler
@@ -176,6 +176,11 @@ CREATE TABLE provider_sync.theme_attach_watermarks (
   valid·suppressed place는 0건이다. 운영자가 숨긴 장소 옆에 MCST 장소가 새로 생기면 dedup 리뷰가
   다룬다.
 - 분류 호환(§3)이 맞지 않는 tier 1 후보는 버린다. tier 2는 분류를 보지 않는다(같은 원천 계열).
+- **다른 장소인 분류**(v2): 후보가 주차장(`0601`)인데 목록 행의 이름에 `주차장`이 없으면 tier와
+  관계없이 버린다. 시설과 이름이 같은 부설 주차장이 있기 때문이다. 가족·영유아 목록과 무장애 목록은 음식점·카페
+  (`02`)를 tier 1에서 버린다. 같은 건물의 영업 허가가 문화시설과 같은 이름을 쓰는 일이 있다.
+  숙박업·목욕장 허가(`03`에서 휴양림 `0303`과 캠핑장 `0306` 제외, `0402`)도 목록 행의 분류나 이름이
+  숙박·목욕이 아니면 tier 1에서 버린다. 이름에 `(○○방향)`이 붙은 휴게소는 방향이 없는 행에 붙이지 않는다.
 
 ### 5.2 점수
 
@@ -347,8 +352,8 @@ action으로 내린다.
 
 필터는 EXISTS 세 표 조인이고 `source_links`·`source_entities`·`dataset_place_attributes` PK가
 받친다. 공개 검색은 `q`나 bbox가 필수라(`feature_repo.py:6890`) 무bbox 경로는 없다.
-`attribute_codes`는 페이지 행마다 같은 조인의 집계다. 필터가 있으면 술어는 **속성 쪽에서 출발하는 semi-join**이다(요청 코드의
-dataset → entity → link로 Feature 집합을 한 번 만든다) — 행마다 상관 anti-join을 돌면 전국 bbox에서 대부분의
+`attribute_codes`는 페이지 행마다 같은 조인의 집계다. 필터가 있으면 **속성 쪽에서 출발한다**(요청 코드의 dataset →
+entity → link로 id를 모아 정렬한 배열을 문장마다 한 번 만들고, 행마다 이분 탐색한다 — 2026-12-25). 행마다 상관 anti-join을 돌면 전국 bbox에서 대부분의
 행을 훑는다(적대 리뷰 High). 운영 크기 EXPLAIN·p95 측정은 R4 전 perf gate에 필터 변형을 더해 잰다(열린 일).
 
 ## 8. 기존 MCST Feature 전환
@@ -429,7 +434,8 @@ dataset → entity → link로 Feature 집합을 한 번 만든다) — 행마�
 - 신선도: 퇴역 대상이 active이고 `row_revision`이 계획과 같아야 하며(`stale_revision`), 병합 대상은
   active·published여야 한다(`stale_target`). 아니면 아무것도 쓰지 않고 건너뛴다.
 - 장부 `ops.mcst_theme_transition_batches`·`_items`(런타임 SELECT·INSERT만): item마다 퇴역 transition,
-  병합 이력, **되돌림 근거 `before_state`**(상태·link 역할·curation item).
+  병합 이력, **되돌림 근거 `before_state`**(상태·link 역할·curation item·관광사진). 닫은 검토 쌍의 이전 값은
+  `evidence.closed_reviews`에 있다.
 - M05 사건: 사건 표에 `origin_kind`와 출처별 생성 열 FK를 더해 두 번째 출처를 받는다. writer
   `feature.record_mcst_theme_transition_event(uuid)`(M05 procedure owner 소유)는 manual 경로와 같은 잠금
   (`feature-curation-m05`)·sequence·payload·hash를 쓰고 `case_id`·`resolution_id`에 batch·item id를 싣는다.

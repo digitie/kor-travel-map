@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from kortravelmap.core.ids import make_payload_hash, make_source_record_key
 from kortravelmap.infra import feature_repo
+from kortravelmap.infra.consistency import CONSISTENCY_CASES
 from kortravelmap.infra.merge_repo import apply_feature_merge
 from tests.integration._owned_pg import (
     scalar_container as scalar_container,
@@ -448,6 +449,41 @@ async def _queue_row(session: AsyncSession, feature_id: str) -> dict[str, Any] |
     return None if row is None else dict(row)
 
 
+async def test_f11_and_backlog_see_a_base_left_by_the_old_representative(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+    """대표가 바뀐 뒤 재투영 전까지만 F11과 대기열에 잡힌다."""
+    admin, runtime = scalar_engines
+    a, b = await _two_source_feature(admin)
+    await _patch_in_tx(runtime, b, _B_VALUES, _B_COORD)
+    sql = next(case.sql for case in CONSISTENCY_CASES if case.code == "F11")
+
+    async def _found(session: AsyncSession) -> bool:
+        rows = await session.execute(text(sql))
+        return a["feature"] in {str(row.id) for row in rows}
+
+    async with AsyncSession(runtime) as session:
+        assert not await _found(session)
+        before = await feature_repo.read_base_reprojection_backlog(session)
+    async with AsyncSession(admin) as session, session.begin():
+        await _gate(session)
+        await session.execute(
+            text(
+                "UPDATE provider_sync.source_entities "
+                "SET withdrawn_at = now(), withdrawal_reason = 'provider_snapshot_absent' "
+                "WHERE source_entity_key = :entity"
+            ),
+            a,
+        )
+    async with AsyncSession(runtime) as session:
+        assert await _found(session)
+        waiting = await feature_repo.read_base_reprojection_backlog(session)
+        assert (waiting.queued, waiting.held) == (before.queued + 1, before.held)
+    async with AsyncSession(admin) as session, session.begin():
+        await _gate(session)
+        await feature_repo.drain_base_reprojection(session)
+    async with AsyncSession(runtime) as session:
+        assert not await _found(session)
+
+
 async def test_drain_isolates_a_poisoned_item_and_keeps_the_writer(scalar_engines) -> None:  # type: ignore[no-untyped-def]
     """없는 parent를 가리키는 관측(FK 위반) — 그 항목만 대기열에 남고 writer는 계속된다."""
     admin, runtime = scalar_engines
@@ -655,3 +691,26 @@ async def _state_notice_representative(engine: AsyncEngine, feature_id: str) -> 
             ),
             {"feature": feature_id},
         )
+
+
+async def test_f11_reads_the_base_table_by_feature_only(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+    """base는 가장 큰 표 가운데 하나다. 전체 훑기나 색인 전체 읽기 없이 Feature마다 PK로 읽는다."""
+    _admin, runtime = scalar_engines
+    sql = next(case.sql for case in CONSISTENCY_CASES if case.code == "F11")
+    # 작은 시험 표에서는 이 울타리가 없어도 같은 계획이 나온다. 큰 표에서만 갈리므로 글자로 지킨다.
+    assert "OFFSET 0" in sql
+    async with AsyncSession(runtime) as session:
+        await session.execute(text("SET LOCAL enable_seqscan = off"))
+        await session.execute(text("SET LOCAL enable_bitmapscan = off"))
+        plan = (await session.execute(text("EXPLAIN (FORMAT JSON) " + sql))).scalar_one()
+
+    def _nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
+        return [node, *(child for part in node.get("Plans", []) for child in _nodes(part))]
+
+    base = [
+        node
+        for node in _nodes(plan[0]["Plan"])
+        if node.get("Relation Name") == "feature_base_field_values"
+    ]
+    assert len(base) == 1
+    assert "feature_id = multi_primary.feature_id" in base[0]["Index Cond"]

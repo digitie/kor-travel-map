@@ -254,7 +254,7 @@ function ExecutionOptionsPanel({
       <FormField
         hint="비워 두면 시각 기반 ID로 자동 생성됩니다."
         id="backup-id-input"
-        label="backup id"
+        label="백업 ID"
         value={options.backupId}
         onChange={(event) => onChange({ backupId: event.target.value })}
       />

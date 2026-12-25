@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 
+import { failureMessage } from "@/api/error-message";
 import { ApiClientError } from "@/api/client";
 import {
   type ThemeCandidate,
@@ -307,7 +308,7 @@ function CandidateList({
       },
       {
         id: "feature",
-        header: "Feature",
+        header: "Feature 이름",
         enableSorting: false,
         cell: ({ row }) => (
           <>
@@ -395,11 +396,11 @@ function CandidateDetail({ candidate }: { candidate: ThemeCandidate }) {
       label: "Feature",
       value: <EntityLink id={candidate.feature_id} kind="feature" newTab />,
     },
-    { label: "source entity", value: candidate.source_entity_key, mono: true },
-    { label: "rule", value: candidate.rule_id, mono: true },
-    { label: "source record", value: candidate.source_record_key, mono: true },
-    { label: "rank", value: candidate.rank_score, numeric: true },
-    { label: "disposition", value: statusLabel(candidate.disposition) },
+    { label: "원천 항목", value: candidate.source_entity_key, mono: true },
+    { label: "규칙", value: candidate.rule_id, mono: true },
+    { label: "원천 기록", value: candidate.source_record_key, mono: true },
+    { label: "순위 점수", value: candidate.rank_score, numeric: true },
+    { label: "처분", value: statusLabel(candidate.disposition) },
   ];
   return (
     <SectionCard
@@ -430,7 +431,7 @@ function CandidateDetail({ candidate }: { candidate: ThemeCandidate }) {
       <div className="flex flex-col gap-3 border-t border-border pt-4">
         <div className="flex flex-col gap-1">
           <h3 className="text-2xs font-medium text-text-secondary">
-            match evidence
+            일치 근거
           </h3>
           <JsonViewer
             aria-label="match evidence"
@@ -441,7 +442,7 @@ function CandidateDetail({ candidate }: { candidate: ThemeCandidate }) {
         </div>
         <div className="flex flex-col gap-1">
           <h3 className="text-2xs font-medium text-text-secondary">
-            effective Feature detail
+            적용된 Feature 상세
           </h3>
           <JsonViewer
             aria-label="effective feature detail"
@@ -567,7 +568,7 @@ function CandidateCommands({
         <SectionCard
           description="선택한 collection revision과 후보 CAS를 한 요청에 고정합니다."
           headingLevel={3}
-          title="canonical item으로 승격"
+          title="큐레이션 항목으로 승격"
         >
           <form className="flex flex-col gap-1" onSubmit={submitPromote}>
             <FormSelect
@@ -682,9 +683,11 @@ function boolLabel(value: boolean | null | undefined): string {
 
 function TransitionTimeline({
   transitions,
+  error,
   isLoading,
 }: {
   transitions: ThemeCandidateTransition[];
+  error: unknown;
   isLoading: boolean;
 }) {
   return (
@@ -698,6 +701,10 @@ function TransitionTimeline({
           <Skeleton className="h-4 w-2/3" />
           <Skeleton className="h-4 w-1/2" />
         </div>
+      ) : error && transitions.length === 0 ? (
+        <p className="text-xs text-destructive">
+          {failureMessage("감사 전이를 불러오지 못했습니다.", error)}
+        </p>
       ) : transitions.length === 0 ? (
         <p className="text-xs text-text-tertiary">기록된 전이가 없습니다.</p>
       ) : (
@@ -828,7 +835,7 @@ export function CurationCandidatesClient() {
         candidateEtag: candidate.candidate_etag,
         candidateId: candidate.candidate_id,
       });
-      setMessage("후보를 canonical collection item으로 승격했습니다.");
+      setMessage("후보를 큐레이션 항목으로 승격했습니다.");
     } catch {
       // mutationError가 RFC7807 detail을 표시한다.
     }
@@ -870,6 +877,7 @@ export function CurationCandidatesClient() {
           submitReject={submitReject}
         />
         <TransitionTimeline
+          error={transitionsQuery.error}
           isLoading={transitionsQuery.isLoading}
           transitions={transitionsQuery.data?.data.items ?? []}
         />
@@ -893,7 +901,7 @@ export function CurationCandidatesClient() {
   }
   return (
     <AdminShell
-      description="provider·rule이 만든 후보를 current evidence로 재검증해 거절하거나 canonical item으로 승격합니다."
+      description="provider·rule이 만든 후보를 지금 근거로 다시 확인해 거절하거나 큐레이션 항목으로 승격합니다."
       title="큐레이션 후보 검토"
       actions={
         <Link

@@ -19,7 +19,6 @@ import {
   useDeferredValue,
   useMemo,
   useReducer,
-  useState,
   type ReactNode,
 } from "react";
 
@@ -66,6 +65,7 @@ import { NativeSelectOption } from "@/components/ui/native-select-option";
 import { VWorldMapView, VWorldMarker } from "@/components/vworld-map-view";
 import { NULL_GLYPH, formatDateTime, shortId } from "@/lib/format";
 import { statusLabel, type StatusTone } from "@/lib/status-label";
+import { featureKindLabel } from "@/lib/feature-kind-label";
 
 const statuses: Array<DedupStatus | "all"> = [
   "pending",
@@ -83,15 +83,6 @@ const DEDUP_KINDS = [
   "route",
   "area",
 ] as const;
-// enum → 한글 라벨(design.md §Copy — 옵션도 raw enum 금지).
-const FEATURE_KIND_LABELS: Record<(typeof DEDUP_KINDS)[number], string> = {
-  place: "장소",
-  event: "행사",
-  notice: "공지",
-  price: "가격",
-  route: "경로",
-  area: "구역",
-};
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
 const VWORLD_KEY = process.env.NEXT_PUBLIC_VWORLD_API_KEY;
 const SCORE_FILTERS = [
@@ -175,43 +166,6 @@ function fitMapToPoints(map: MapLibreMap, points: readonly MapPoint[]) {
     ],
     { duration: 0, maxZoom: 16, padding: 64 },
   );
-}
-
-/**
- * 비교 마커 색은 design.md `--compare-a/--compare-b` 토큰을 읽는다(M21). VWorldMarker는 `#hex`
- * 또는 팔레트 코드만 받으므로 canvas fillStyle 직렬화(브라우저 표준: 불투명 색 → `#rrggbb`)로
- * OKLCH → sRGB hex를 얻는다. 해석 실패 시 null → 마커 기본색.
- */
-function resolveCssColorHex(variable: string): string | null {
-  if (typeof document === "undefined") return null;
-  const raw = getComputedStyle(document.documentElement)
-    .getPropertyValue(variable)
-    .trim();
-  if (!raw) return null;
-  if (/^#[0-9a-f]{6}$/i.test(raw)) return raw;
-  const context = document.createElement("canvas").getContext("2d");
-  if (!context) return null;
-  const sentinel = "#000001";
-  context.fillStyle = sentinel;
-  context.fillStyle = raw;
-  const resolved = context.fillStyle;
-  return typeof resolved === "string" &&
-    /^#[0-9a-f]{6}$/i.test(resolved) &&
-    resolved !== sentinel
-    ? resolved
-    : null;
-}
-
-/**
- * 비교 dialog는 사용자 상호작용 뒤 클라이언트에서만 마운트되므로(SSR 마크업 없음) lazy state
- * 초기화로 한 번만 토큰을 읽는다 — effect 안 setState(cascading render)를 피한다.
- */
-function useCompareMarkerColors(): { a: string | null; b: string | null } {
-  const [colors] = useState<{ a: string | null; b: string | null }>(() => ({
-    a: resolveCssColorHex("--compare-a"),
-    b: resolveCssColorHex("--compare-b"),
-  }));
-  return colors;
 }
 
 function scoreBounds(value: ScoreFilter): { min?: number; max?: number } {
@@ -325,8 +279,7 @@ function CompareColumn({
     {
       label: "종류",
       value:
-        FEATURE_KIND_LABELS[feature.kind as (typeof DEDUP_KINDS)[number]] ??
-        feature.kind,
+        featureKindLabel(feature.kind),
     },
     { label: "카테고리", value: feature.category },
     {
@@ -341,9 +294,9 @@ function CompareColumn({
     },
     { label: "경도", value: feature.lon?.toFixed(6) ?? null, mono: true },
     { label: "위도", value: feature.lat?.toFixed(6) ?? null, mono: true },
-    { label: "primary provider", value: primarySource?.provider ?? null },
+    { label: "대표 제공자", value: primarySource?.provider ?? null },
     {
-      label: "primary entity",
+      label: "대표 원천 항목",
       value: primarySource?.source_entity_id ?? null,
       mono: true,
     },
@@ -370,7 +323,7 @@ function CompareColumn({
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <span className="text-2xs font-medium text-text-secondary">
-            detail
+            상세
           </span>
           <JsonViewer
             aria-label={`${eyebrow} detail`}
@@ -381,7 +334,7 @@ function CompareColumn({
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-2xs font-medium text-text-secondary">
-            address
+            주소
           </span>
           <JsonViewer
             aria-label={`${eyebrow} address`}
@@ -392,7 +345,7 @@ function CompareColumn({
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-2xs font-medium text-text-secondary">
-            sources
+            출처
           </span>
           <JsonViewer
             aria-label={`${eyebrow} sources`}
@@ -419,7 +372,6 @@ function DedupDetailDialog({
 }) {
   const featureA = detail?.feature_a;
   const featureB = detail?.feature_b;
-  const markerColors = useCompareMarkerColors();
   const hasMap = resolveHasMap();
   function renderDedupDetailDialogState() {
     return (map: Parameters<typeof fitMapToPoints>[0]) => {
@@ -497,13 +449,13 @@ function DedupDetailDialog({
               >
                 <VWorldMarker
                   lngLat={[featureA.lon ?? 0, featureA.lat ?? 0]}
-                  markerColor={markerColors.a}
+                  markerColor="var(--compare-a)"
                   selected
                   title={`Feature A: ${featureA.name}`}
                 />
                 <VWorldMarker
                   lngLat={[featureB.lon ?? 0, featureB.lat ?? 0]}
-                  markerColor={markerColors.b}
+                  markerColor="var(--compare-b)"
                   title={`Feature B: ${featureB.name}`}
                 />
               </VWorldMapView>
@@ -747,37 +699,37 @@ function DedupReviewFiltersPanel({
           <NativeSelectOption value="all">전체 종류</NativeSelectOption>
           {DEDUP_KINDS.map((item) => (
             <NativeSelectOption key={item} value={item}>
-              {FEATURE_KIND_LABELS[item]}
+              {featureKindLabel(item)}
             </NativeSelectOption>
           ))}
         </NativeSelect>
       </FilterField>
-      <ComboboxField label="provider">
+      <ComboboxField label="제공자">
         <MultiFilterCombobox
-          ariaLabel="dedup provider"
+          ariaLabel="제공자"
           className="w-full"
           options={providerOptions}
-          placeholder="provider"
+          placeholder="제공자 선택"
           values={filters.providers}
           onChange={(providers) => onChange({ providers })}
         />
       </ComboboxField>
-      <ComboboxField label="dataset">
+      <ComboboxField label="데이터셋">
         <MultiFilterCombobox
-          ariaLabel="dedup dataset"
+          ariaLabel="데이터셋"
           className="w-full"
           options={datasetOptions}
-          placeholder="dataset"
+          placeholder="데이터셋 선택"
           values={filters.datasetKeys}
           onChange={(datasetKeys) => onChange({ datasetKeys })}
         />
       </ComboboxField>
-      <ComboboxField label="category">
+      <ComboboxField label="카테고리">
         <MultiFilterCombobox
-          ariaLabel="dedup category"
+          ariaLabel="카테고리"
           className="w-full"
           options={categoryOptions}
-          placeholder="category"
+          placeholder="카테고리 선택"
           values={filters.categories}
           onChange={(categories) => onChange({ categories })}
         />
@@ -865,7 +817,7 @@ function DedupReviewPager({
       placement={placement}
       summary={
         <>
-          page {pageIndex.toLocaleString("ko-KR")}
+          {pageIndex.toLocaleString("ko-KR")}쪽
           {totalItems !== null ? (
             <> · 총 {totalItems.toLocaleString("ko-KR")}건</>
           ) : null}{" "}
@@ -1040,9 +992,19 @@ function useDedupReviewColumns({
                 onClick={(event) => event.stopPropagation()}
               >
                 <span className="text-2xs text-text-secondary">
-                  master 선택 (병합 시 나머지는 master로 흡수)
+                  남길 장소 선택 (나머지는 이 장소로 합칩니다)
                 </span>
                 <div className="flex flex-wrap gap-1">
+                  <Button
+                    disabled={decisionPending}
+                    disabledReason={reason}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                    onClick={() => onSelectMerge(null)}
+                  >
+                    취소
+                  </Button>
                   <Button
                     disabled={decisionPending}
                     disabledReason={reason}
@@ -1087,16 +1049,6 @@ function useDedupReviewColumns({
                     onClick={() => onMerge(item.review_id)}
                   >
                     자동 선정
-                  </Button>
-                  <Button
-                    disabled={decisionPending}
-                    disabledReason={reason}
-                    size="sm"
-                    type="button"
-                    variant="ghost"
-                    onClick={() => onSelectMerge(null)}
-                  >
-                    취소
                   </Button>
                 </div>
               </div>

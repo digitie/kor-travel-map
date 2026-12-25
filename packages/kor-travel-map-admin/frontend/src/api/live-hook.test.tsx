@@ -350,8 +350,8 @@ describe("useOpsLiveInvalidation (common useOpsLive)", () => {
       onReset: vi.fn(),
     }));
     try {
-      await waitFor(() => expect(deny).toHaveBeenCalledTimes(1));
-      expect(hook.result.current.state).toBe("unauthorized");
+      await waitFor(() => expect(hook.result.current.state).toBe("unauthorized"));
+      expect(deny).toHaveBeenCalledTimes(1);
       expect(request).toHaveBeenCalledTimes(mode === "poll" ? 2 : 1);
       expect(FakeSocket.instances).toHaveLength(0);
     } finally {

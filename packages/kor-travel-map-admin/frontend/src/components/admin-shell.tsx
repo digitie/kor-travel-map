@@ -31,6 +31,7 @@ import { QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, use, useMemo, useState, type ReactNode } from "react";
 
+import { failureMessage, responseErrorMessage } from "@/api/error-message";
 import { useMapAdminRoles } from "@/api/adminSettings";
 import { AdminLeaveProvider, useAdminLeaveRequest } from "@/components/admin-leave-guard";
 import { MapMenuSession, useMenuCapabilities } from "@/components/map-menu-session";
@@ -44,6 +45,7 @@ import { ADMIN_BRAND, ADMIN_RAIL_SERVICE } from "@/lib/admin-brand";
 import {
   mapAdminMenu,
   activeAdminNavItem,
+  adminSubpageDocumentTitle,
   type AppNavHref,
 } from "@/lib/admin-nav";
 import { cn } from "@/lib/utils";
@@ -187,6 +189,7 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
         />
       )}
       collapsedStorageKey={SIDEBAR_COLLAPSED_KEY}
+      documentTitle={adminSubpageDocumentTitle(pathname)}
       labels={SHELL_LABELS}
       mainId={MAIN_CONTENT_ID}
       menu={
@@ -334,12 +337,12 @@ function ButtonLogout({ collapsed = false }: { collapsed?: boolean }) {
         method: "POST",
         signal: AbortSignal.timeout(5000),
       });
-      if (!response.ok) throw new Error("logout failed");
+      if (!response.ok) throw new Error(responseErrorMessage(response, await response.text()));
       publishAdminLogout();
       window.location.assign("/login");
-    } catch {
+    } catch (failure) {
       cancelPendingAdminLogout();
-      setError("로그아웃하지 못했습니다. 다시 시도해 주세요.");
+      setError(failureMessage("로그아웃하지 못했습니다. 다시 시도해 주세요.", failure));
     }
   }
   return (

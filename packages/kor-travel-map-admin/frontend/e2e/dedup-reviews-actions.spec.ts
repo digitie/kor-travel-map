@@ -463,6 +463,15 @@ test.describe("admin/dedup-reviews actions", () => {
     await expect(dialog).toContainText("DEDUP_A_detail detail");
     await expect(dialog).toContainText("DEDUP_B_detail detail");
     await expect(page.getByTestId("dedup-detail-map")).toBeVisible();
+    // 두 후보의 마커는 색으로 구분된다.
+    const [colorA, colorB] = await Promise.all(
+      ["A: DEDUP_A_detail", "B: DEDUP_B_detail"].map((name) =>
+        dialog
+          .getByTitle(`Feature ${name}`)
+          .evaluate((element) => getComputedStyle(element).backgroundColor),
+      ),
+    );
+    expect(colorA).not.toBe(colorB);
   });
 
   test("중복 표시한 행은 합치지 않은 채 남고 이어서 병합할 수 있다", async ({
@@ -577,7 +586,7 @@ test.describe("admin/dedup-reviews actions", () => {
 
     // inline master 선택 패널(mergeKey === review_id 분기)이 뜨고 bare accept/reject는 사라진다.
     await expect(
-      row.getByText("master 선택 (병합 시 나머지는 master로 흡수)"),
+      row.getByText("남길 장소 선택 (나머지는 이 장소로 합칩니다)"),
     ).toBeVisible();
     await expect(row.getByRole("button", { name: "중복 표시" })).toHaveCount(0);
     // feature_b는 좌표 보유 → 'B: DEDUP_B_beta · 좌표✓'; /^B:/로 좌표✓ suffix에 견고하게 매칭.
@@ -597,7 +606,7 @@ test.describe("admin/dedup-reviews actions", () => {
     // onSettled → setMergeKey(null), refetch는 status='merged' → '완료', 패널 사라짐.
     await expect(row.getByText("완료")).toBeVisible();
     await expect(
-      page.getByText("master 선택 (병합 시 나머지는 master로 흡수)"),
+      page.getByText("남길 장소 선택 (나머지는 이 장소로 합칩니다)"),
     ).toHaveCount(0);
   });
 
@@ -635,14 +644,14 @@ test.describe("admin/dedup-reviews actions", () => {
 
     await row.getByRole("button", { name: "병합" }).click();
     await expect(
-      row.getByText("master 선택 (병합 시 나머지는 master로 흡수)"),
+      row.getByText("남길 장소 선택 (나머지는 이 장소로 합칩니다)"),
     ).toBeVisible();
 
     await row.getByRole("button", { name: "취소" }).click();
 
     // 패널이 닫히고 기본 actions 분기(bare 'accept')로 복귀.
     await expect(
-      page.getByText("master 선택 (병합 시 나머지는 master로 흡수)"),
+      page.getByText("남길 장소 선택 (나머지는 이 장소로 합칩니다)"),
     ).toHaveCount(0);
     await expect(row.getByRole("button", { name: "중복 표시" })).toBeVisible();
     expect(handle.requests.patch).toBe(0);
@@ -964,12 +973,12 @@ test.describe("admin/dedup-reviews actions", () => {
     await page.goto("/admin/features/dedup-reviews");
     await page.getByLabel("dedup search").fill("filter");
     await page.getByLabel("dedup kind").selectOption("place");
-    await page.getByLabel("dedup provider").fill("python-mois-api");
-    await page.getByLabel("dedup provider").press("Enter");
-    await page.getByLabel("dedup dataset").fill("mois_license");
-    await page.getByLabel("dedup dataset").press("Enter");
-    await page.getByLabel("dedup category").fill("02020101");
-    await page.getByLabel("dedup category").press("Enter");
+    await page.getByLabel("제공자", { exact: true }).fill("python-mois-api");
+    await page.getByLabel("제공자", { exact: true }).press("Enter");
+    await page.getByLabel("데이터셋", { exact: true }).fill("mois_license");
+    await page.getByLabel("데이터셋", { exact: true }).press("Enter");
+    await page.getByLabel("카테고리", { exact: true }).fill("02020101");
+    await page.getByLabel("카테고리", { exact: true }).press("Enter");
     await page.getByLabel("dedup score filter").selectOption("high");
     await page.getByLabel("dedup page size").selectOption("25");
 
@@ -1027,7 +1036,7 @@ test.describe("admin/dedup-reviews actions", () => {
 
     // keyset CursorPager: 첫 페이지/다음만, 요약은 `page N · 총 X건 · 이 페이지 Y개`.
     await expect(
-      page.getByText(/page 1\s*·\s*총 26건\s*·\s*이 페이지 25개/),
+      page.getByText(/1쪽\s*·\s*총 26건\s*·\s*이 페이지 25개/),
     ).toHaveCount(2);
     await expect(page.getByLabel("dedup 첫 페이지")).toHaveCount(2);
     await expect(page.getByLabel("dedup 다음 페이지")).toHaveCount(2);
@@ -1039,7 +1048,7 @@ test.describe("admin/dedup-reviews actions", () => {
       .poll(() => handle.requests.lastListUrl?.searchParams.get("cursor"))
       .toBe("25");
     await expect(
-      page.getByText(/page 2\s*·\s*총 26건\s*·\s*이 페이지 1개/),
+      page.getByText(/2쪽\s*·\s*총 26건\s*·\s*이 페이지 1개/),
     ).toHaveCount(2);
     await expect(
       page.getByRole("row", { name: /DEDUP_A_page_25/ }),
@@ -1053,7 +1062,7 @@ test.describe("admin/dedup-reviews actions", () => {
     // 서빙되므로 새 HTTP 요청이 없다(lastListUrl는 page-2 cursor=25로 stale). 따라서
     // lastListUrl HTTP 단언 대신 렌더 상태(page-1 데이터·요약)로 복귀를 검증한다.
     await expect(
-      page.getByText(/page 1\s*·\s*총 26건\s*·\s*이 페이지 25개/),
+      page.getByText(/1쪽\s*·\s*총 26건\s*·\s*이 페이지 25개/),
     ).toHaveCount(2);
     await expect(
       page.getByRole("row", { name: /DEDUP_A_page_0(?!\d)/ }),
@@ -1077,7 +1086,7 @@ test.describe("admin/dedup-reviews actions", () => {
     await expect(page.getByLabel("dedup 첫 페이지").first()).toBeDisabled();
     await expect(page.getByLabel("dedup 다음 페이지").first()).toBeDisabled();
     await expect(
-      page.getByText(/page 1\s*·\s*총 0건\s*·\s*이 페이지 0개/),
+      page.getByText(/1쪽\s*·\s*총 0건\s*·\s*이 페이지 0개/),
     ).toHaveCount(2);
     for (const column of ["리뷰", "점수", "후보 A", "후보 B", "작업"]) {
       await expect(
@@ -1172,9 +1181,9 @@ test.describe("admin/dedup-reviews actions", () => {
   });
 
   // @kor-travel/ui 0.2.6(common #83): VirtualTable 선택 칸이 md(768px) 미만에서 44×44가 되어
-  // 체크박스 터치 영역(max-md:after:-inset-[15px])과 칸이 일치한다. 데스크톱 폭은 24px 그대로.
+  // 체크박스 터치 영역(max-md:after:-inset-[15px])과 칸이 일치한다. 넓은 화면은 마우스면 24px, 터치면 44px이다.
   for (const width of [390, 1440]) {
-    test(`row select cell touch target @${width}px`, async ({ page }) => {
+    test(`row select cell touch target @${width}px`, async ({ page, hasTouch }) => {
       await page.setViewportSize({ width, height: 900 });
       await mockDedupReviews(page, {
         byStatus: { pending: [makeDedupReview()] },
@@ -1183,8 +1192,8 @@ test.describe("admin/dedup-reviews actions", () => {
       await page.goto("/admin/features/dedup-reviews");
       const box = page.getByRole("checkbox", { name: "행 선택" }).first();
       await expect(box).toBeVisible();
-      // elementFromPoint는 viewport 밖이면 null — 측정 전에 화면 안으로 들인다.
-      await box.scrollIntoViewIfNeeded();
+      // elementFromPoint는 viewport 밖이면 null — 칸의 가장자리까지 보이게 화면 가운데로 옮긴다.
+      await box.evaluate((el) => el.scrollIntoView({ block: "center" }));
 
       const m = await box.evaluate((el) => {
         const cell = el.closest("td,[role=cell],[role=gridcell]");
@@ -1212,7 +1221,7 @@ test.describe("admin/dedup-reviews actions", () => {
         };
       });
 
-      if (width < 768) {
+      if (width < 768 || hasTouch) {
         expect(Math.round(m.cellW)).toBe(44);
         expect(Math.round(m.cellH)).toBeGreaterThanOrEqual(44);
         // 중심에서 상하좌우 21px(44px 칸의 가장자리 안쪽)이 모두 체크박스에 닿는다.

@@ -1,4 +1,4 @@
-"""``kortravelmap.core.theme_attach`` — 붙임 규칙 theme-attach-v1(ADR-121 §5)."""
+"""``kortravelmap.core.theme_attach`` — 붙임 규칙 theme-attach-v2(ADR-121 §5)."""
 
 from __future__ import annotations
 
@@ -280,6 +280,9 @@ def test_plan_collapse_without_public_member_is_ambiguous() -> None:
         ("국립공원 야영장", "국립공원", 10.0, "subfacility"),
         ("숲의공원A", "숲의공원B", 5.0, "numbered_unit"),
         ("맨션 489-8", "맨션 489-10", 5.0, "numbered_unit"),
+        ("시민운동장 5구장", "시민운동장 6구장", 0.0, "numbered_unit"),
+        ("시민운동장 5구장", "시민운동장 5구장", 0.0, None),
+        ("제2전시장 별관", "제3전시장 별관", 20.0, "numbered_unit"),
         ("레전드야구존 2호점", "레전드야구존", 139.0, "one_sided_branch"),
         ("스타벅스(강남점)", "스타벅스(역삼점)", 5.0, "branch_mismatch"),
         ("QED 광진점", "QED", 0.0, None),
@@ -354,3 +357,112 @@ def test_plan_inherited_attach_rechecks_own_category() -> None:
     assert (plan["barrier"].action, plan["barrier"].target_feature_id) == ("attach", "M")
     assert plan["kids"].action == "ambiguous"
     assert plan["kids"].evidence["reason"] == "inherited_unaccepted"
+
+
+# ── 다른 장소인 분류(v2) ───────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("tier", [1, 2])
+def test_a_place_is_not_attached_to_its_own_parking_lot(tier: int) -> None:
+    parking = _c("p1", "가나다역사문화관", 0, tier=tier, category="06010000")
+    assert decide_attach(
+        "가나다역사문화관", [parking], master_category_prefixes=None
+    ).state == "none"
+    # 주차장을 빼면 남은 진짜 상대를 고른다 — 동점으로 다투지 않는다.
+    museum = _c("m1", "가나다역사문화관", 10, tier=tier)
+    decision = decide_attach(
+        "가나다역사문화관", [parking, museum], master_category_prefixes=None
+    )
+    assert (decision.state, decision.target_feature_id) == ("matched", "m1")
+
+
+def test_a_parking_row_still_attaches_to_a_parking_lot() -> None:
+    parking = _c("p1", "가나다 공영주차장", 5, category="06010000")
+    decision = decide_attach("가나다 공영주차장", [parking], master_category_prefixes=None)
+    assert decision.target_feature_id == "p1"
+
+
+def test_excluded_master_categories_apply_to_tier1_only() -> None:
+    food = _c("f1", "가나다문화공간", 0, category="02010100")
+    kwargs = {"master_category_prefixes": None, "excluded_master_category_prefixes": ("02",)}
+    assert decide_attach("가나다문화공간", [food], **kwargs).state == "none"
+    listed = _c("t2", "가나다문화공간", 0, tier=2, category="02010100")
+    assert decide_attach("가나다문화공간", [food, listed], **kwargs).target_feature_id == "t2"
+
+
+def test_inherited_attach_respects_the_followers_excluded_categories() -> None:
+    """상대가 음식점 master로 붙어도, 음식점을 제외한 목록의 행은 그 master를 물려받지 않는다."""
+
+    def feature(fid: str, excluded: tuple[str, ...], *others: AttachCandidate) -> PlanFeature:
+        return PlanFeature(
+            feature_id=fid,
+            dataset_key=f"ds_{fid}",
+            name="가나다문화공간",
+            created_at="2026-01-01",
+            place_list=True,
+            pet_business=False,
+            master_category_prefixes=None,
+            candidates=others,
+            excluded_master_category_prefixes=excluded,
+        )
+
+    food = _c("food", "가나다문화공간", 0, category="02010100")
+    leader = feature("a", (), food, _c("b", "가나다문화공간", 0, tier=2))
+    follower = feature("b", ("02",), food, _c("a", "가나다문화공간", 0, tier=2))
+    entries = {entry.feature_id: entry for entry in plan_existing_features([leader, follower])}
+    assert (entries["a"].action, entries["a"].target_feature_id) == ("attach", "food")
+    assert entries["b"].action == "ambiguous"
+    assert entries["b"].evidence["reason"] == "inherited_unaccepted"
+
+
+@pytest.mark.parametrize("category", ["03000000", "03020100", "03040100", "03050200", "04020100"])
+def test_a_place_is_not_attached_to_the_lodging_permit_inside_it(category: str) -> None:
+    permit = _c("p1", "가나다스포츠파크", 5, category=category)
+    assert decide_attach(
+        "가나다스포츠파크", [permit], master_category_prefixes=None
+    ).state == "none"
+    # 숙박 목록의 행이거나 이름이 숙박 시설이면 붙는다.
+    listed = decide_attach(
+        "가나다스포츠파크", [permit], master_category_prefixes=None, own_category="03050000"
+    )
+    assert listed.target_feature_id == "p1"
+    named = _c("p2", "가나다호텔", 5, category=category)
+    assert decide_attach(
+        "가나다호텔", [named], master_category_prefixes=None
+    ).target_feature_id == "p2"
+
+
+@pytest.mark.parametrize("category", ["03030000", "03060000"])
+def test_forest_lodges_and_campsites_are_the_place_itself(category: str) -> None:
+    site = _c("p1", "가나다숲", 5, category=category)
+    assert decide_attach("가나다숲", [site], master_category_prefixes=None).state == "matched"
+
+
+def test_a_one_direction_rest_area_needs_the_direction_in_the_row() -> None:
+    area = _c("r1", "가나다휴게소(목포방향)", 1, category="06040101")
+    assert decide_attach("가나다휴게소", [area], master_category_prefixes=None).state == "none"
+    assert decide_attach(
+        "가나다휴게소(목포방향)", [area], master_category_prefixes=None
+    ).target_feature_id == "r1"
+
+
+def test_inherited_attach_respects_the_lodging_rule() -> None:
+    def feature(fid: str, category: str, *others: AttachCandidate) -> PlanFeature:
+        return PlanFeature(
+            feature_id=fid,
+            dataset_key=f"ds_{fid}",
+            name="가나다스포츠파크",
+            created_at="2026-01-01",
+            place_list=True,
+            pet_business=False,
+            master_category_prefixes=None,
+            candidates=others,
+            category=category,
+        )
+
+    permit = _c("permit", "가나다스포츠파크", 5, category="03040100")
+    leader = feature("a", "03050000", permit, _c("b", "가나다스포츠파크", 0, tier=2))
+    follower = feature("b", "01080400", permit, _c("a", "가나다스포츠파크", 0, tier=2))
+    entries = {entry.feature_id: entry for entry in plan_existing_features([leader, follower])}
+    assert entries["a"].target_feature_id == "permit"
+    assert entries["b"].action == "ambiguous"

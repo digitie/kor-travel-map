@@ -13,9 +13,29 @@ export interface paths {
         };
         /**
          * public liveness probe
-         * @description liveness — 의존 없이 항상 ``status='ok'`` 200. deep readiness는 후속.
+         * @description liveness — 의존 없이 항상 ``status='ok'`` 200. 준비 확인은 ``/readyz``.
          */
         get: operations["get_public_health_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/readyz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * public readiness probe
+         * @description DB에 연결되고 PostGIS가 있으면 200, 아니면 503. 실패한 까닭은 싣지 않는다.
+         */
+        get: operations["get_public_readiness_readyz_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1838,9 +1858,8 @@ export interface components {
          * ProblemDetailError
          * @description RFC7807 problem 본문 ``errors`` 항목 (필드 단위 오류).
          *
-         *     §1.5 산문 계약은 ``{field, message}``를 정의하지만, 검증 실패(422)는 pydantic
-         *     원본 오류(``loc``/``msg``/``type`` 등)를 그대로 싣는다. 두 형태를 모두 허용하도록
-         *     추가 키를 열어 둔다(``extra='allow'``).
+         *     ``field``와 ``message``가 규약의 이름이다. 요청 검증 실패(422)는 이전 소비자를 위해
+         *     ``loc``/``msg``/``type``도 함께 싣는다(``extra='allow'``).
          */
         ProblemDetailError: {
             /**
@@ -2221,6 +2240,14 @@ export interface components {
             meta: components["schemas"]["Meta"];
         };
         /**
+         * PublicReadinessResponse
+         * @description ``GET /readyz`` 응답. 200과 503의 모양이 같다.
+         */
+        PublicReadinessResponse: {
+            data: components["schemas"]["ReadinessData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /**
          * PublicVersionResponse
          * @description ``GET /version`` 응답.
          */
@@ -2332,6 +2359,16 @@ export interface components {
              * @description 이 역에 묶인 transport 행 가운데 **좌표가 있는 행** 전부(`identity_key` 순, 중복 없음 — 좌표 없는 행은 역 묶음에 들지 않아 여기 없다). 시간표는 노선마다 따로이므로 소비자는 행마다 transport를 부르고 `operator_name`·`line_name`으로 구분해 표시한다.
              */
             lines: components["schemas"]["RailStationLineRef"][];
+        };
+        /** ReadinessData */
+        ReadinessData: {
+            /** Service */
+            service: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded";
         };
         /**
          * RestAreaTransportRef
@@ -2689,6 +2726,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicHealthResponse"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    get_public_readiness_readyz_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicReadinessResponse"];
+                };
+            };
+            /** @description 준비되지 않음 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
             /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */

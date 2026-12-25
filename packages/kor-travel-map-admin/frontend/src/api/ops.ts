@@ -83,6 +83,8 @@ function fetchConsistencyReports(
   return getJson<OpsConsistencyReportsListResponse>(
     pathWithQuery("/v1/ops/consistency/reports", {
       severity_max: params.severity_max,
+      sort: params.sort,
+      order: params.order,
       page_size: params.page_size,
       cursor: params.cursor,
     }),
@@ -99,6 +101,8 @@ function fetchIntegrityIssues(
       status: params.status,
       severity: params.severity,
       violation_type: params.violation_type,
+      sort: params.sort,
+      order: params.order,
       provider_dataset_id: params.provider_dataset_id,
       feature_id: params.feature_id,
       page_size: params.page_size,

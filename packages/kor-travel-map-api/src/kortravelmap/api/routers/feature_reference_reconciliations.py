@@ -8,8 +8,9 @@ from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 from kortravelmap.infra import feature_reference_reconciliation_repo as reconciliation_repo
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import JSONResponse
@@ -336,6 +337,32 @@ def _subscription_provision_conflict_body(request: Request) -> dict[str, Any]:
     }
 
 
+_WORKER_ID_HEADER = "X-Kor-Travel-Map-Reconciliation-Worker-Id"
+
+
+def _reconciliation_worker_id(
+    worker_id: Annotated[
+        UUID | None,
+        Header(alias=_WORKER_ID_HEADER, description="lease를 얻는 worker의 ID."),
+    ] = None,
+    previous_worker_id: Annotated[
+        UUID | None,
+        Header(
+            alias="X-Reconciliation-Worker-Id",
+            description=f"`{_WORKER_ID_HEADER}`의 이전 이름. 둘 다 보내면 값이 같아야 한다.",
+        ),
+    ] = None,
+) -> UUID:
+    """두 이름 가운데 하나를 받는다. 둘 다 없거나 값이 다르면 빠진 헤더와 같은 422다."""
+
+    value = worker_id or previous_worker_id
+    if value is None or (previous_worker_id is not None and previous_worker_id != value):
+        raise RequestValidationError(
+            [{"type": "missing", "loc": ("header", _WORKER_ID_HEADER), "msg": "Field required"}]
+        )
+    return value
+
+
 @service_router.get(
     "",
     response_model=FeatureReferenceReconciliationLeaseResponse,
@@ -349,11 +376,12 @@ def _subscription_provision_conflict_body(request: Request) -> dict[str, Any]:
 )
 async def lease_feature_reference_reconciliation_event_route(
     request: Request,
-    worker_id: Annotated[UUID, Header(alias="X-Reconciliation-Worker-Id")],
+    # 접근 확인이 헤더 확인보다 먼저다. 의존성은 적은 순서대로 돈다.
     context: Annotated[
         FeatureReferenceReconciliationServiceContext,
         Depends(require_feature_reference_reconciliation_read_service_principal),
     ],
+    worker_id: Annotated[UUID, Depends(_reconciliation_worker_id)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> FeatureReferenceReconciliationLeaseResponse | Response:
     """consumer별 earliest unacknowledged event에 fenced lease를 부여한다."""
@@ -713,7 +741,7 @@ async def list_manual_provider_dedup_cases_route(
         Literal["pending", "terminal"] | None,
         Query(alias="status"),
     ] = "pending",
-    after_created_at: datetime | None = None,
+    after_created_at: AwareDatetime | None = None,
     after_case_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> ManualProviderDedupCasePageResponse:

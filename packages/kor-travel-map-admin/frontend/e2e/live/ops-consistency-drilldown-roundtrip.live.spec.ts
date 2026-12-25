@@ -190,7 +190,7 @@ test.describe("/ops/consistency 읽기 드릴다운 라운드트립 (live)", () 
   }) => {
     test.setTimeout(FLOW_TIMEOUT);
 
-    const issuesCard = metricsCard(page, "Integrity issues");
+    const issuesCard = metricsCard(page, "정합성 이슈");
     const statusSelect = page.getByLabel("issue status");
 
     await test.step("mount 시 default 'open' → status=open 쿼리가 나가고 backend는 open 행만 반환한다", async () => {
@@ -305,7 +305,7 @@ test.describe("/ops/consistency 읽기 드릴다운 라운드트립 (live)", () 
       }
 
       // UI 반영: open 행이 있으면 첫 issue의 shortId가 issues 카드에 보임.
-      const issuesCard = metricsCard(page, "Integrity issues");
+      const issuesCard = metricsCard(page, "정합성 이슈");
       const firstOpen = rows[0];
       if (firstOpen) {
         await expect(
@@ -323,7 +323,7 @@ test.describe("/ops/consistency 읽기 드릴다운 라운드트립 (live)", () 
     test.setTimeout(FLOW_TIMEOUT);
     await gotoConsistency(page);
 
-    const reportsCard = metricsCard(page, "Reports");
+    const reportsCard = metricsCard(page, "점검 보고서");
 
     // 컴포넌트와 동일 파라미터(page_size=20)로 /consistency/reports 직접 read.
     const reportsRead = await browserFetch<OpsConsistencyReportsListResponse>(

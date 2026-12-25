@@ -47,6 +47,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { VWorldMapView, VWorldMarker } from "@/components/vworld-map-view";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { featureKindLabel } from "@/lib/feature-kind-label";
 
 type SourceRow = AdminFeatureDetailData["sources"][number];
 type CurationRow = AdminFeatureDetailData["curations"][number];
@@ -153,16 +154,21 @@ function CellDisclosure({
 function Section({
   title,
   count,
+  capped,
   description,
   actions,
   children,
 }: {
   title: string;
   count?: number;
+  /** 서버가 잘라 주는 목록의 상한. 상한에 닿으면 전체 수가 아니라 "최근 100건"처럼 보인다. */
+  capped?: { at: number; from: "최근" | "처음" };
   description?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const full = capped !== undefined && count !== undefined && count >= capped.at;
+  const countText = full ? `${capped.from} ${formatCount(count)}건` : formatCount(count);
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -172,10 +178,10 @@ function Section({
           </h3>
           {typeof count === "number" ? (
             <span
-              aria-label={`${title} ${formatCount(count)}건`}
+              aria-label={`${title} ${full ? countText : `${countText}건`}`}
               className="text-xs text-text-secondary tabular-nums"
             >
-              {formatCount(count)}
+              {countText}
             </span>
           ) : null}
         </div>
@@ -198,7 +204,7 @@ function SourcesTable({ data }: { data: AdminFeatureDetailData }) {
     () => [
       {
         id: "provider",
-        header: "provider",
+        header: "제공자",
         cell: ({ row }) => (
           <CellStack
             primary={
@@ -210,7 +216,7 @@ function SourcesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "role",
-        header: "role",
+        header: "역할",
         enableSorting: false,
         cell: ({ row }) => {
           const source = row.original;
@@ -235,7 +241,7 @@ function SourcesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "entity",
-        header: "entity",
+        header: "원천 항목",
         cell: ({ row }) => (
           <CellStack
             primary={row.original.source_entity_type}
@@ -245,7 +251,7 @@ function SourcesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "raw",
-        header: "raw",
+        header: "원문",
         enableSorting: false,
         cell: ({ row }) => (
           <CellDisclosure
@@ -257,7 +263,7 @@ function SourcesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "imported",
-        header: "seen",
+        header: "확인",
         cell: ({ row }) => (
           <CellStack
             mono={false}
@@ -275,7 +281,7 @@ function SourcesTable({ data }: { data: AdminFeatureDetailData }) {
   );
 
   return (
-    <Section count={data.sources.length} title="Sources">
+    <Section count={data.sources.length} title="출처">
       <DataTable
         columns={columns}
         data={data.sources}
@@ -444,7 +450,7 @@ function NoticeHistoryPanel({ data }: { data: AdminFeatureDetailData }) {
     () => [
       {
         id: "seen",
-        header: "seen",
+        header: "확인",
         cell: ({ row }) => (
           <CellStack
             primary={
@@ -458,7 +464,7 @@ function NoticeHistoryPanel({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "notice",
-        header: "notice",
+        header: "공지",
         enableSorting: false,
         meta: { wrap: true } satisfies DataTableColumnMeta,
         cell: ({ row }) => {
@@ -477,7 +483,7 @@ function NoticeHistoryPanel({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "state",
-        header: "state",
+        header: "상태",
         cell: ({ row }) => {
           const state = noticeHistoryState(row.original);
           return (
@@ -494,7 +500,7 @@ function NoticeHistoryPanel({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "raw",
-        header: "raw",
+        header: "원문",
         enableSorting: false,
         cell: ({ row }) => (
           <CellDisclosure
@@ -511,7 +517,7 @@ function NoticeHistoryPanel({ data }: { data: AdminFeatureDetailData }) {
   if (data.feature.kind !== "notice") return null;
 
   return (
-    <Section count={rows.length} title="Notice History">
+    <Section count={rows.length} title="공지 이력">
       <DataTable
         columns={columns}
         data={rows}
@@ -531,17 +537,18 @@ function IssuesTable({ data }: { data: AdminFeatureDetailData }) {
     () => [
       {
         id: "status",
-        header: "status",
+        header: "상태",
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
         id: "severity",
-        header: "severity",
+        header: "심각도",
         cell: ({ row }) => <StatusBadge status={row.original.severity} />,
       },
       {
         accessorKey: "violation_type",
-        header: "type",
+        header: "유형",
+        enableSorting: false,
         cell: ({ row }) => (
           <EntityLink
             className="font-mono text-xs"
@@ -555,7 +562,7 @@ function IssuesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "message",
-        header: "message",
+        header: "메시지",
         enableSorting: false,
         meta: { wrap: true } satisfies DataTableColumnMeta,
         cell: ({ row }) => {
@@ -572,7 +579,7 @@ function IssuesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "detected",
-        header: "detected",
+        header: "감지",
         cell: ({ row }) => (
           <span className="text-text-secondary">
             {formatDateTime(row.original.detected_at)}
@@ -584,7 +591,7 @@ function IssuesTable({ data }: { data: AdminFeatureDetailData }) {
   );
 
   return (
-    <Section count={data.issues.length} title="Issues">
+    <Section capped={{ at: 100, from: "처음" }} count={data.issues.length} title="이슈">
       <DataTable
         columns={columns}
         data={data.issues}
@@ -593,7 +600,6 @@ function IssuesTable({ data }: { data: AdminFeatureDetailData }) {
           description: "정합성 점검에서 위반이 발견되면 여기에 표시됩니다.",
         }}
         getRowId={(row) => row.issue_id}
-        manualSorting={false}
       />
     </Section>
   );
@@ -604,12 +610,13 @@ function OverridesTable({ data }: { data: AdminFeatureDetailData }) {
     () => [
       {
         id: "status",
-        header: "status",
+        header: "상태",
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
         accessorKey: "field_path",
-        header: "field",
+        header: "필드",
+        enableSorting: false,
         cell: ({ row }) => (
           <span className="font-mono text-xs slashed-zero">
             {row.original.field_path}
@@ -618,7 +625,7 @@ function OverridesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "value",
-        header: "value",
+        header: "값",
         enableSorting: false,
         cell: ({ row }) => {
           const override = row.original;
@@ -635,7 +642,7 @@ function OverridesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "reason",
-        header: "reason",
+        header: "사유",
         enableSorting: false,
         meta: { wrap: true } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
@@ -646,7 +653,7 @@ function OverridesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "created",
-        header: "created",
+        header: "생성",
         cell: ({ row }) => (
           <span className="text-text-secondary">
             {formatDateTime(row.original.created_at)}
@@ -658,7 +665,7 @@ function OverridesTable({ data }: { data: AdminFeatureDetailData }) {
   );
 
   return (
-    <Section count={data.overrides.length} title="Overrides">
+    <Section capped={{ at: 100, from: "처음" }} count={data.overrides.length} title="보정값">
       <DataTable
         columns={columns}
         data={data.overrides}
@@ -667,7 +674,6 @@ function OverridesTable({ data }: { data: AdminFeatureDetailData }) {
           description: "운영자가 값을 덮어쓰면 여기에 이력이 남습니다.",
         }}
         getRowId={(row) => row.override_id}
-        manualSorting={false}
       />
     </Section>
   );
@@ -678,7 +684,7 @@ function FilesTable({ data }: { data: AdminFeatureDetailData }) {
     () => [
       {
         id: "role",
-        header: "role",
+        header: "역할",
         cell: ({ row }) => (
           <CellStack
             mono={false}
@@ -689,7 +695,7 @@ function FilesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "object",
-        header: "object",
+        header: "객체",
         enableSorting: false,
         meta: { wrap: true } satisfies DataTableColumnMeta,
         cell: ({ row }) => {
@@ -707,7 +713,7 @@ function FilesTable({ data }: { data: AdminFeatureDetailData }) {
                   target="_blank"
                   onClick={(event) => event.stopPropagation()}
                 >
-                  public_url
+                  공개 주소
                 </Link>
               ) : null}
             </div>
@@ -716,7 +722,7 @@ function FilesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         id: "provider",
-        header: "provider",
+        header: "제공자",
         cell: ({ row }) => (
           <CellStack
             primary={row.original.provider ?? NULL_GLYPH}
@@ -726,7 +732,8 @@ function FilesTable({ data }: { data: AdminFeatureDetailData }) {
       },
       {
         accessorKey: "byte_size",
-        header: "size",
+        header: "크기",
+        enableSorting: false,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
           <span
@@ -746,7 +753,7 @@ function FilesTable({ data }: { data: AdminFeatureDetailData }) {
   );
 
   return (
-    <Section count={data.files.length} title="Files">
+    <Section capped={{ at: 100, from: "처음" }} count={data.files.length} title="파일">
       <DataTable
         columns={columns}
         data={data.files}
@@ -755,7 +762,6 @@ function FilesTable({ data }: { data: AdminFeatureDetailData }) {
           description: "이미지·첨부가 적재되면 object key와 함께 표시됩니다.",
         }}
         getRowId={(row) => row.file_id}
-        manualSorting={false}
       />
     </Section>
   );
@@ -789,7 +795,7 @@ function NearbyPanel({
     () => [
       {
         id: "feature",
-        header: "feature",
+        header: "Feature 이름",
         cell: ({ row }) => {
           const item = row.original;
           return (
@@ -810,12 +816,13 @@ function NearbyPanel({
       },
       {
         id: "kind",
-        header: "kind",
-        cell: ({ row }) => <Badge variant="neutral">{row.original.kind}</Badge>,
+        header: "종류",
+        cell: ({ row }) => <Badge variant="neutral">{featureKindLabel(row.original.kind)}</Badge>,
       },
       {
         accessorKey: "distance_m",
-        header: "distance",
+        header: "거리",
+        enableSorting: false,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
           <span className="tabular-nums">
@@ -828,7 +835,7 @@ function NearbyPanel({
   );
 
   return (
-    <Section count={items.length} title="Nearby">
+    <Section count={items.length} title="주변">
       {!hasCoord ? (
         <EmptyState
           description="좌표가 있어야 반경 3 km 안의 feature를 찾을 수 있습니다."
@@ -837,7 +844,7 @@ function NearbyPanel({
         />
       ) : nearby.isError ? (
         <Alert variant="destructive">
-          <AlertTitle>nearby 호출 실패</AlertTitle>
+          <AlertTitle>주변 장소를 불러오지 못했습니다</AlertTitle>
           <AlertDescription>{nearby.error.message}</AlertDescription>
           <AlertActions>
             <Button
@@ -861,7 +868,6 @@ function NearbyPanel({
           }}
           getRowId={(row) => row.feature_id}
           isLoading={nearby.isLoading}
-          manualSorting={false}
           skeletonRowCount={4}
         />
       )}
@@ -878,7 +884,7 @@ function FeatureMapPanel({
     typeof feature.lon === "number" && typeof feature.lat === "number";
 
   return (
-    <Section title="Map">
+    <Section title="지도">
       {hasCoord ? (
         <div className="relative h-64 overflow-hidden rounded-panel border border-border bg-surface-subtle">
           <VWorldMapView
@@ -944,12 +950,12 @@ function RawDisclosure({
 
 function RawPanels({ data }: { data: AdminFeatureDetailData }) {
   return (
-    <Section title="Raw">
+    <Section title="원문">
       <div className="flex flex-col gap-2">
-        <RawDisclosure defaultOpen label="detail" value={data.feature.detail} />
+        <RawDisclosure defaultOpen label="상세" value={data.feature.detail} />
         <RawDisclosure label="raw_refs" value={data.feature.raw_refs} />
         <RawDisclosure label="urls" value={data.feature.urls} />
-        <RawDisclosure label="address" value={data.feature.address} />
+        <RawDisclosure label="주소" value={data.feature.address} />
       </div>
     </Section>
   );
@@ -1210,7 +1216,7 @@ function FeatureStatePanel({
 
   function renderFeatureStatePanelSection0() {
     return (
-      <Section count={transitionRows.length} title="상태 축과 감사 이력">
+      <Section capped={{ at: 50, from: "최근" }} count={transitionRows.length} title="상태 축과 감사 이력">
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap gap-1">
             <FeatureStateBadges
@@ -1437,7 +1443,7 @@ export function FeatureDetailView({ featureId }: { featureId: string }) {
             publicationState={feature.publication_state}
             qualityState={feature.quality_state}
           />
-          <Badge variant="neutral">{feature.kind}</Badge>
+          <Badge variant="neutral">{featureKindLabel(feature.kind)}</Badge>
           <Badge variant="outline">{feature.category}</Badge>
         </div>
         <div className="flex flex-col gap-1">
@@ -1446,7 +1452,7 @@ export function FeatureDetailView({ featureId }: { featureId: string }) {
           </h2>
           <div className="flex items-center gap-1 font-mono text-xs break-all text-text-secondary slashed-zero">
             <span>{feature.feature_id}</span>
-            <CopyButton label="feature ID" value={feature.feature_id} />
+            <CopyButton label="Feature ID" value={feature.feature_id} />
           </div>
         </div>
       </header>
@@ -1465,21 +1471,21 @@ export function FeatureDetailView({ featureId }: { featureId: string }) {
           <DetailList
             items={[
               {
-                label: "coord",
+                label: "좌표",
                 value: coordLabel(feature.lon, feature.lat),
                 mono: true,
               },
               {
-                label: "sigungu",
+                label: "시군구",
                 value: feature.sigungu_code ?? null,
                 mono: true,
               },
               {
-                label: "updated",
+                label: "수정",
                 value: formatDateTime(feature.updated_at),
                 numeric: true,
               },
-              { label: "provider", value: primarySource?.provider ?? null },
+              { label: "제공자", value: primarySource?.provider ?? null },
             ]}
             layout="inline"
           />

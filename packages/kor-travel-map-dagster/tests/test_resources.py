@@ -398,6 +398,42 @@ def test_datagokr_file_data_records_resource_uses_configured_dataset_key(
     assert calls == ["datagokr_ansan_world_restaurants"]
 
 
+def test_datagokr_file_data_key_is_required_only_by_its_own_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """서울 책방은 서울 열린데이터광장에서 받는다. 공공데이터포털 키가 없거나 못 읽어도 돈다."""
+
+    def _credential(_settings: KorTravelMapSettings, name: str) -> None:
+        raise ProviderKeyUnavailable(name, "missing")
+
+    calls: list[str] = []
+    sentinel = [object()]
+
+    def _fake_fetch(_settings: KorTravelMapSettings, *, dataset_key: str) -> list[object]:
+        calls.append(dataset_key)
+        return sentinel
+
+    monkeypatch.setattr(resources, "fetch_datagokr_file_data_records", _fake_fetch)
+    resource_fn = cast(
+        "Callable[[object], object]",
+        resources.PROVIDER_RECORD_RESOURCE_DEFINITIONS["datagokr_file_data_records"].resource_fn,
+    )
+
+    def _run(dataset_key: str) -> object:
+        return resource_fn(_guarded_init_resource_context(config={"dataset_key": dataset_key}))
+
+    monkeypatch.setattr(resources, "effective_credential", lambda *_: None)
+    assert _run("datagokr_seoul_bookstores") is sentinel
+    with pytest.raises(RuntimeError, match="DATA_GO_KR_SERVICE_KEY"):
+        _run("datagokr_ansan_world_restaurants")
+
+    monkeypatch.setattr(resources, "effective_credential", _credential)
+    assert _run("datagokr_seoul_bookstores") is sentinel
+    with pytest.raises(ProviderKeyUnavailable):
+        _run("datagokr_ansan_world_restaurants")
+    assert calls == ["datagokr_seoul_bookstores", "datagokr_seoul_bookstores"]
+
+
 def test_knps_resource_reads_only_cultural_resources(monkeypatch: pytest.MonkeyPatch) -> None:
     _FakeKnpsClient.instances = []
     knps_module = ModuleType("knps")

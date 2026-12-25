@@ -732,6 +732,21 @@ def _manual_feature_create_validation_errors(
     return sanitized
 
 
+def _request_validation_errors(
+    exc: RequestValidationError, request: Request
+) -> list[dict[str, object]]:
+    """검증 오류마다 규약의 ``field``(``body.lat``)·``message``와 기존 세 필드를 함께 싣는다."""
+
+    return [
+        {
+            "field": ".".join(str(part) for part in error["loc"]) or "body",
+            "message": error["msg"],
+            **error,
+        }
+        for error in safe_validation_errors(exc.errors(), request=request)
+    ]
+
+
 def _under_public_read_budget(request: Request) -> bool:
     return isinstance(getattr(request.state, PUBLIC_READ_BUDGET_STATE, None), int)
 
@@ -916,7 +931,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     Returns
     -------
     FastAPI
-        liveness ``/health``·``/version``(public) + ``/v1/features/...``·``/admin/...``·
+        ``/health``·``/readyz``·``/version``(public) + ``/v1/features/...``·``/admin/...``·
         ``/ops/...`` 라우터가 설정 flag에 따라 마운트된 app.
 
     Notes
@@ -1118,7 +1133,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             status_code=422,
             code="VALIDATION_ERROR",
             message="요청 값이 올바르지 않습니다.",
-            details={"errors": safe_validation_errors(exc.errors(), request=request)},
+            details={"errors": _request_validation_errors(exc, request)},
             request_id=request_id,
         )
 
@@ -1401,9 +1416,9 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
                 request_id=_request_id(request),
             )
 
-    # public liveness/version은 의존 없는 정적 응답 — 항상 mount (T-213h).
+    # public liveness/version은 의존 없는 정적 응답, readiness는 DB 점검 — 항상 mount (T-213h).
     # `/debug/health`·`/debug/version`은 이와 중복이라 제거(T-214h/ADR-048 clean cut) —
-    # 상태확인은 `/health`·`/version`(public) + `/ops/health-deep`(readiness)로 수렴.
+    # 상태확인은 `/health`·`/readyz`·`/version`(public) + `/ops/health-deep`(컴포넌트별)로 수렴.
     application.include_router(public_status_router)
 
     if settings.features_routes_enabled:

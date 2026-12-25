@@ -35,12 +35,16 @@ _UNITS = {"sido": "sido_code", "sigungu": "sigungu_code", "eupmyeondong": "legal
 
 
 def _legacy_cluster_sql(code_col: str) -> str:
-    """T-READ-10 전(#1455) geometry arm 포함 집계 SQL의 사본 — 비교 오라클. 고치지 않는다."""
+    """T-READ-10 전(#1455) geometry arm 포함 집계 SQL의 사본 — 비교 오라클.
+
+    속성 술어가 읽는 CTE만 앞에 싣고 나머지는 고치지 않는다.
+    """
     env = feature_repo._bbox_envelope_sql()
     attr = feature_repo._bbox_attribute_filter_sql("f")
     notice = feature_repo._PUBLIC_ACTIVE_NOTICE_FILTER_SQL
     return f"""
-WITH geometry_candidates AS MATERIALIZED (
+WITH {feature_repo.attribute_features_cte_sql()},
+geometry_candidates AS MATERIALIZED (
   SELECT
       f.{code_col} AS cluster_key,
       CASE

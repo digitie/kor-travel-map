@@ -11,7 +11,15 @@ from kortravelmap.core.cache_target_stream import (
     validate_cache_target_external_system,
     validate_cache_target_key,
 )
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from kortravelmap.api.response import Meta, ProblemDetail
 
@@ -154,7 +162,7 @@ class CacheTargetSourceUpsertRequest(BaseModel):
     coord: CacheTargetDecimalCoordinate
     radius_km: Decimal | int | str
     update_enabled: bool = True
-    occurred_at: datetime
+    occurred_at: AwareDatetime
 
     @field_validator("radius_km", mode="before")
     @classmethod
@@ -170,7 +178,7 @@ class CacheTargetSourceDeleteRequest(BaseModel):
     source_event_id: UUID
     restore_epoch: int = Field(ge=1)
     source_generation: int = Field(ge=1)
-    occurred_at: datetime
+    occurred_at: AwareDatetime
 
 
 class CacheTargetSourceRecord(BaseModel):

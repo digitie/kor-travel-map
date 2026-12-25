@@ -97,7 +97,7 @@ function DbBackupDetailBody({ detail }: { detail: DbBackupDetail }) {
       </div>
       {detail.manifest ? (
         <div className="flex flex-col gap-1">
-          <span className="text-2xs font-medium text-text-secondary">manifest</span>
+          <span className="text-2xs font-medium text-text-secondary">백업 명세</span>
           <JsonViewer aria-label="DB backup manifest" maxHeight="sm" value={detail.manifest} />
         </div>
       ) : null}

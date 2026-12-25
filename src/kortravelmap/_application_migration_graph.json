@@ -519,6 +519,12 @@
         "488_common_admin_tables"
       ],
       "revision": "489_public_api_key_limits"
+    },
+    {
+      "down_revision": [
+        "489_public_api_key_limits"
+      ],
+      "revision": "490_place_reference_ownership"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

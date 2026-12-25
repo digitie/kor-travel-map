@@ -1,7 +1,7 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
-import { CAPABILITIES, fullMenuAccess } from "./menu-access";
+import { CAPABILITIES, closeMainMenu, fullMenuAccess, openMainMenu } from "./menu-access";
 import { installInertOpsLiveWebSocket } from "./ws-isolation";
 import { bffApiPath } from "./bff-api-path";
 
@@ -558,7 +558,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await mockHomeHappyPath(page);
     await page.goto("/");
 
-    const navigation = page.getByRole("navigation");
+    const navigation = await openMainMenu(page);
     await expect(navigation).toBeVisible();
 
     for (const { label, href } of NAV_ITEMS) {
@@ -651,17 +651,17 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await expect(
       page.getByRole("heading", { name: "최근 파이프라인 실행" }),
     ).toBeVisible();
-    for (const column of ["실행", "kind", "status", "progress", "updated"]) {
+    for (const column of ["실행", "종류", "상태", "진행률", "최근 시각"]) {
       await expect(
         page.getByRole("columnheader", { name: column }),
       ).toBeVisible();
     }
-    const jobRow = page.getByRole("row", { name: /import_job/ });
+    const jobRow = page.getByRole("row", { name: /적재 작업/ });
     await expect(jobRow).toBeVisible();
     await expect(jobRow.getByText("실행중", { exact: true })).toBeVisible();
     // shortId(job_id) — font-mono 텍스트.
     await expect(jobRow.getByText("import-job-0", { exact: false })).toBeVisible();
-    const requestRow = page.getByRole("row", { name: /update_request/ });
+    const requestRow = page.getByRole("row", { name: /갱신 요청/ });
     await expect(requestRow.getByText("update-reque", { exact: false })).toBeVisible();
     await expect(requestRow.getByText("-", { exact: true })).toBeVisible();
     await expect(requestRow.getByText("projected-job", { exact: false })).toHaveCount(0);
@@ -674,8 +674,8 @@ test.describe("home page (/) — nav + metric/status depth", () => {
 
     // ── Dagster status 카드 ──
     const dagsterCard = page.getByTestId("service-dagster");
-    await expect(dagsterCard.getByText("0 recent runs")).toBeVisible();
-    await expect(dagsterCard.getByText("1 schedules")).toBeVisible();
+    await expect(dagsterCard.getByText("최근 실행 0")).toBeVisible();
+    await expect(dagsterCard.getByText("스케줄 1")).toBeVisible();
     await expect(
       dagsterCard.getByRole("link", { name: "작업 자동화" }),
     ).toHaveAttribute("href", "/ops/pipeline?tab=schedules");
@@ -738,7 +738,10 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "개요 - 홈" }),
     ).toBeVisible();
-    await expect(page.getByRole("navigation")).toBeVisible();
+    const menu = await openMainMenu(page);
+    await expect(menu).toBeVisible();
+    // 서랍으로 연 메뉴는 뒤의 본문을 가리므로 닫고 본다.
+    await closeMainMenu(page);
 
     const cards = page.locator('[data-slot="card"]');
 

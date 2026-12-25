@@ -1144,3 +1144,21 @@ async def test_migration_478_lotte_hotel_brand_alias_prioritizes_lodging(
     rank = page.items[ids.index(target)].rank
     assert rank is not None
     assert rank < feature_repo._SEARCH_RANK_MATCH_WEIGHT, rank
+
+
+@pytest.mark.parametrize("query", ["십리대숲", "울산 십리대숲"])
+async def test_migration_490_finds_the_bamboo_forest_by_its_common_name(
+    migrated_session: AsyncSession, query: str
+) -> None:
+    """원천은 "국가정원"과 "십리대숲"을 붙여 쓴다. 통칭으로 찾아도 맨 앞에 나온다."""
+    target = await _place(
+        migrated_session, "alias490:garden", name="태화강 국가정원십리대숲", category="01040301",
+        lon=129.296, lat=35.548,
+    )
+    decoy = await _place(
+        migrated_session, "alias490:cafe", name="십리대숲카페", category="01040301",
+        lon=129.297, lat=35.549,
+    )
+    await migrated_session.flush()
+    labels = await _search_ids(migrated_session, query, {"garden": target, "cafe": decoy})
+    assert labels[0] == "garden", labels

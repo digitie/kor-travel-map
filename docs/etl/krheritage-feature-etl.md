@@ -60,7 +60,7 @@ feature로 적재하는 ETL이다.
 | 무형유산 행사 | event는 카테고리 외 — `EventDetail.event_kind="intangible_heritage"` | n/a |
 
 marker_icon: `monument` / `religious-buddhist` / `castle` / `village` (유형별).
-marker_color: `P-07` (자홍 / 보라 계열).
+marker_color: `P-07` (하늘색).
 
 ## 4. kind 판정 룰
 

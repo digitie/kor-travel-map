@@ -191,15 +191,11 @@ def _step_commands(lines: list[str], begin: int, stop: int) -> list[str]:
     return commands
 
 
-#: kor-travel-common 재사용 workflow → 그 job이 돌리는 common 도구(`common-repo-tooling.yml`).
+#: kor-travel-common 재사용 workflow → 그 job이 돌리는 common 도구.
 #: job-level ``uses:``라 ``run:`` 스텝이 없어도 게이트다 — 로컬은 형제 checkout의 같은 도구를
-#: 돌려야 한다. 여기 없는 common 재사용 workflow(frontend-consumer-guard 등)는 종전대로
-#: 미러 대상 밖이다.
+#: 돌려야 한다. 무엇을 검사할지는 CI와 로컬이 같은 ``kor-travel-common.policy.toml``에서 읽는다.
 _COMMON_REUSABLE_TOOLS: dict[str, str] = {
-    "fragments-check.yml": "tools/fragments.py",
-    "task-ledger-check.yml": "tools/task_ledger.py",
-    "alembic-check.yml": "tools/alembic_lint.py",
-    "redaction-check.yml": "tools/check_prod_redaction.py",
+    "policy-check.yml": "tools/policy.py",
 }
 
 
@@ -274,10 +270,6 @@ def _is_exempt(command: str) -> bool:
     )
 
 
-_ADOPTION_CI = 'cd consumer && python3 -IB ../common/tools/consumer_adoption.py --base "$BASE" '
-_ADOPTION_LOCAL = 'python3 -IB "${COMMON_ROOT}/tools/consumer_adoption.py" --base origin/main '
-
-
 def _identifying_fragments(command: str) -> list[str] | None:
     """스텝을 유일하게 식별하는 조각들. 하나라도 스크립트에 없으면 누락이다."""
 
@@ -285,12 +277,6 @@ def _identifying_fragments(command: str) -> list[str] | None:
         tokens = shlex.split(command)
     except ValueError:
         return None
-    # npm 잠금 인자가 npm 실행 명령으로 분류되기 전에 전체 채택 인자를 대조한다.
-    if command.startswith(_ADOPTION_CI):
-        return [
-            "tools/consumer_adoption.py",
-            "--base origin/main " + command.removeprefix(_ADOPTION_CI),
-        ]
     npm_index = next(
         (i for i, token in enumerate(tokens) if re.fullmatch(r"npm(?:@[0-9][^ ]*)?", token)),
         None,
@@ -539,18 +525,16 @@ def test_gate_script_covers_every_ci_blocking_command() -> None:
     )
 
 
-def test_common_adoption_mirrors_all_consumer_arguments() -> None:
-    """CI와 로컬이 같은 범위를 단일 호출로 검사해야 한다."""
-    [command] = _workflow_commands()["common-adoption.yml"]
-    [line] = [entry for entry in _gate_lines() if "tools/consumer_adoption.py" in entry]
+def test_common_policy_runs_locally_against_main() -> None:
+    """로컬도 정책 검사 전체를 main과 견준다. 일부만 고르거나 다른 설정을 주지 않는다."""
+    assert "common tools/policy.py" in _workflow_commands()["ci.yml"]
+    [line] = [entry for entry in _gate_lines() if "tools/policy.py" in entry]
     _, runner, invocation = shlex.split(line)[1:]
     assert runner == "host_py"
-    assert invocation.startswith(_ADOPTION_LOCAL)
-    assert command.startswith(_ADOPTION_CI)
-    args = shlex.split(command.removeprefix(_ADOPTION_CI))
-    assert shlex.split(invocation.removeprefix(_ADOPTION_LOCAL)) == args
-    assert args.count("--lock") == 2
-    assert args.count("--palette") == args.count("--ux") == 1
+    assert invocation == (
+        'python -X utf8 "${KTM_COMMON_ROOT:-$ROOT/../kor-travel-common}/tools/policy.py"'
+        " --root . --base origin/main"
+    )
 
 
 def test_blocking_workflows_are_discovered_not_hardcoded() -> None:

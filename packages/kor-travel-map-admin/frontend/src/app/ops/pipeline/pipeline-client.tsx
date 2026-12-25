@@ -239,14 +239,14 @@ function OverviewStrip({
             label: statusLabel("queued"),
             value: operationCount(data, "queued"),
             unit: "건",
-            caption: "canonical root",
+            caption: "Map 최상위 작업 기준",
           },
           {
             key: "running",
             label: statusLabel("running"),
             value: operationCount(data, "running"),
             unit: "건",
-            caption: "canonical root",
+            caption: "Map 최상위 작업 기준",
           },
           {
             key: "failed-24h",
@@ -257,7 +257,7 @@ function OverviewStrip({
               data && (data.failed_operations_24h ?? 0) > 0
                 ? "destructive"
                 : undefined,
-            caption: "canonical root",
+            caption: "Map 최상위 작업 기준",
           },
           {
             key: "dagster",

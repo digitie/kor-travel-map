@@ -11,8 +11,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      # 원장·조각·alembic·운영 정보 가림 검사는 common 재사용 workflow(`common-repo-tooling.yml`)로
-      # 옮겼다 — 이 job은 base diff가 필요 없어 기본 얕은 checkout을 쓴다.
+      # 원장·조각·alembic·운영 정보 가림 검사는 ci.yml의 `policy` job이 맡는다 — 이 job은 base diff가 필요 없어 기본 얕은 checkout을 쓴다.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python

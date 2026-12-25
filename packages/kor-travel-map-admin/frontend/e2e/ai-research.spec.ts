@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import type { Place } from "../src/api/place-research";
-import { fullMenuAccess } from "./menu-access";
+import { closeMainMenu, fullMenuAccess, openMainMenu } from "./menu-access";
 
 async function mockResearch(page: Page) {
   const now = "2026-12-17T02:00:00Z";
@@ -54,7 +54,7 @@ async function mockResearch(page: Page) {
         },
       });
     // 셸 메뉴는 capabilities 응답 뒤 운영 그룹을 다시 짠다. 전체 조회 권한을 주고, 메뉴를 누르는
-    // 시험은 그 재배치가 끝난 뒤(권한 링크가 보인 뒤) 누른다(`waitForSettledMenu`).
+    // 시험은 그 재배치가 끝난 뒤(권한 링크가 보인 뒤) 누른다(`openSettledMenu`).
     if (req.method() === "GET" && path === "/api/proxy/v1/ops/capabilities")
       return fullMenuAccess(route);
     if (!path.startsWith(root)) {
@@ -231,10 +231,12 @@ test("메뉴·로고·로그아웃과 브라우저 새로고침을 취소하면 
     page.getByRole("link", { name: "kor-travel-map", exact: true }),
     button("로그아웃"),
   ]) {
+    await openMainMenu(page);
     await trigger.click();
     await confirm("취소");
     await expect(description).toHaveValue("떠나기 전 초안");
   }
+  await closeMainMenu(page);
 
   const warning = page.waitForEvent("dialog");
   // 취소한 탐색은 load 이벤트가 없으므로 브라우저에서 직접 새로고침한다.
@@ -247,6 +249,7 @@ test("메뉴·로고·로그아웃과 브라우저 새로고침을 취소하면 
 
   await button("수정 저장").click();
   await expect(button("다시 조사")).toBeEnabled();
+  await openMainMenu(page);
   await home.click();
   await expect(page).toHaveURL(/\/$/);
   expect(actions).toHaveLength(1);
@@ -282,27 +285,29 @@ test("모바일 메뉴 이동은 미완성 영업시간도 보호하고 폐기 �
  * 바뀐다. 부하가 큰 전체 실행에서 그 사이에 누른 클릭은 이동 없이 사라졌다. 권한으로만 열리는 링크가
  * 보이면 두 교체가 모두 끝난 것이다.
  */
-async function waitForSettledMenu(page: Page) {
-  await expect(
-    page
-      .getByRole("navigation", { name: "주요 메뉴" })
-      .getByRole("link", { name: "데이터셋 신선도", exact: true }),
-  ).toBeVisible();
+async function openSettledMenu(page: Page) {
+  const menu = await openMainMenu(page);
+  await expect(menu.getByRole("link", { name: "데이터셋 신선도", exact: true })).toBeVisible();
+  return menu;
 }
 
 async function openResearchFromIssues(page: Page) {
   // 첫 확인창이 떠 있는 동안 두 번 뒤로 가도 같은 문서 안에서 이동할 수 있게 한다.
   await page.goto("/");
-  await waitForSettledMenu(page);
-  await page.getByRole("link", { name: "이슈", exact: true }).click();
+  await (await openSettledMenu(page)).getByRole("link", { name: "이슈", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/issues$/);
-  await page.getByRole("link", { name: "AI 장소 조사", exact: true }).click();
+  await (await openMainMenu(page)).getByRole("link", { name: "AI 장소 조사", exact: true }).click();
   const description = page.getByLabel("장소 설명");
   await description.fill("뒤로 가기 전 초안");
   return description;
 }
 
-async function cancelTwoBrowserBacks(page: Page, message: string) {
+/** 막힌 뒤로 가기는 load가 없어 page.goBack()이 끝나지 않는다. 브라우저 뒤로 가기만 보낸다. */
+async function browserBack(page: Page) {
+  await page.goBack({ waitUntil: "commit", timeout: 1_000 }).catch(() => null);
+}
+
+async function cancelTwoBrowserBacks(page: Page, title: string) {
   // 두 호출 사이에 DOM을 조회하거나 입력하면 Chromium의 방문 기록 취소 권한이
   // 다시 생겨 실제 두 번째 뒤로 가기(cancelable=false)를 시험하지 못한다.
   const traversals = await page.evaluateHandle(() => {
@@ -316,20 +321,21 @@ async function cancelTwoBrowserBacks(page: Page, message: string) {
     });
     return flags;
   });
-  const firstPrompt = page.waitForEvent("dialog");
-  const firstBack = page.goBack({ waitUntil: "commit" });
-  const first = await firstPrompt;
-  const secondPrompt = page.waitForEvent("dialog");
-  const secondBack = page.goBack({ waitUntil: "commit" });
-  await first.dismiss();
-  const second = await secondPrompt;
-  await second.dismiss();
-  await Promise.all([firstBack, secondBack]);
-  for (const dialog of [first, second]) {
-    expect(dialog.type()).toBe("confirm");
-    expect(dialog.message()).toContain(message);
-  }
-  expect(await traversals.jsonValue()).toEqual([true, false]);
+  // 브라우저 기본 확인창이 뜨면 시험이 실패한다. 확인은 화면 안의 창 하나로만 받는다.
+  const nativeDialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    nativeDialogs.push(dialog.type());
+    void dialog.dismiss();
+  });
+  await browserBack(page);
+  await browserBack(page);
+  await expect.poll(() => traversals.jsonValue()).toEqual([true, false]);
+  const dialog = page.getByRole("alertdialog", { name: title });
+  await expect(dialog).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "취소" })).toBeFocused();
+  await dialog.getByRole("button", { name: "취소" }).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(nativeDialogs).toEqual([]);
   await expect(page).toHaveURL(/\/admin\/ai-research$/);
 }
 
@@ -339,11 +345,16 @@ test("연속 뒤로 가기를 취소해도 초안이 남고 승인하면 한 번
   const { actions } = await mockResearch(page);
   const description = await openResearchFromIssues(page);
   const length = await page.evaluate(() => history.length);
-  await cancelTwoBrowserBacks(page, "저장하지 않은");
+  await cancelTwoBrowserBacks(page, "수정한 내용을 버리고 이동할까요?");
   await expect(description).toHaveValue("뒤로 가기 전 초안");
   expect(await page.evaluate(() => history.length)).toBe(length);
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.goBack();
+  // 두 번째는 취소할 수 없는 뒤로 가기라 되돌아온 뒤 이동한다. 그래도 한 칸만 간다.
+  await browserBack(page);
+  await browserBack(page);
+  await page
+    .getByRole("alertdialog", { name: "수정한 내용을 버리고 이동할까요?" })
+    .getByRole("button", { name: "수정 내용 버리기" })
+    .click();
   await expect(page).toHaveURL(/\/admin\/issues$/);
   expect(actions).toEqual([]);
 });
@@ -364,7 +375,7 @@ test("저장 응답 대기 중 연속 뒤로 가기를 취소해도 저장 요�
     await button("수정 저장").click();
     await request;
     await expect(description).toBeDisabled();
-    await cancelTwoBrowserBacks(page, "처리하고 있습니다");
+    await cancelTwoBrowserBacks(page, "결과를 확인하지 않고 이동할까요?");
     await expect(description).toHaveValue("뒤로 가기 전 초안");
     await expect(description).toBeDisabled();
   } finally {
@@ -376,4 +387,73 @@ test("저장 응답 대기 중 연속 뒤로 가기를 취소해도 저장 요�
   expect(actions).toEqual(["PATCH " + detail]);
   await page.goBack();
   await expect(page).toHaveURL(/\/admin\/issues$/);
+});
+
+test("저장 응답 대기 중에도 확인하면 결과를 기다리지 않고 이전 화면으로 이동한다", async ({
+  page,
+}) => {
+  const { actions, button, detail } = await mockResearch(page);
+  const description = await openResearchFromIssues(page);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**" + detail, async (route) => {
+    if (route.request().method() === "PATCH") await pending;
+    await route.fallback();
+  });
+  try {
+    const request = page.waitForRequest((req) => req.method() === "PATCH");
+    await button("수정 저장").click();
+    await request;
+    // 요청은 화면이 진행 중으로 바뀌기 조금 전에 나간다.
+    await expect(description).toBeDisabled();
+    await browserBack(page);
+    await page
+      .getByRole("alertdialog", { name: "결과를 확인하지 않고 이동할까요?" })
+      .getByRole("button", { name: "확인하지 않고 이동" })
+      .click();
+    await expect(page).toHaveURL(/\/admin\/issues$/);
+  } finally {
+    release();
+  }
+  await expect.poll(() => actions).toEqual(["PATCH " + detail]);
+});
+
+test("저장하는 동안 Enter, 클릭, 폼 제출을 되풀이해도 한 번만 보내고 단추의 초점을 지킨다", async ({
+  page,
+}) => {
+  const { actions, button, detail } = await mockResearch(page);
+  await openResearchFromIssues(page);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**" + detail, async (route) => {
+    if (route.request().method() === "PATCH") await pending;
+    await route.fallback();
+  });
+  const save = button("수정 저장");
+  try {
+    const request = page.waitForRequest((req) => req.method() === "PATCH");
+    await save.focus();
+    // 화면이 다시 그려지기 전에 잇달아 온 제출도 한 번만 보낸다.
+    await save.evaluate((element: HTMLButtonElement) => {
+      element.form?.requestSubmit();
+      element.form?.requestSubmit();
+    });
+    await request;
+    await expect(save).toHaveAttribute("aria-busy", "true");
+    await expect(save).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    await save.click({ force: true });
+    await save.evaluate((element: HTMLButtonElement) =>
+      element.form?.requestSubmit(),
+    );
+    // 다른 단추는 진행 표시 없이 막는다.
+    await expect(button("다시 조사")).toBeDisabled();
+    await expect(button("다시 조사")).not.toHaveAttribute("aria-busy", "true");
+  } finally {
+    release();
+  }
+  await expect(page.getByText("변경 사항을 반영했습니다.")).toBeVisible();
+  await expect(save).toBeEnabled();
+  expect(actions).toEqual(["PATCH " + detail]);
 });

@@ -1689,7 +1689,8 @@ def _far_apart_groups(
 ) -> list[list[tuple[int, PublicCityParkItem]]]:
     """같은 키 행을 거리(단일 연결, :data:`CITY_PARK_SPLIT_DISTANCE_M`)로 묶는다.
 
-    좌표가 없는 행은 첫 묶음에 붙는다 — 좌표만이 "다른 공원"의 근거다.
+    좌표가 없는 행은 첫 묶음에 붙는다 — 좌표만이 "다른 공원"의 근거다. 묶음 순서는 원문이 정한다.
+    행 순서로 정하면 파일의 줄이 바뀔 때 좌표 없는 행이 다른 공원으로 옮겨 간다.
     """
     groups: list[list[tuple[int, PublicCityParkItem, Coordinate]]] = []
     coordless: list[tuple[int, PublicCityParkItem]] = []
@@ -1714,9 +1715,36 @@ def _far_apart_groups(
     result = [[(index, item) for index, item, _coord in group] for group in groups]
     if not result:
         return [coordless]
-    result.sort(key=lambda group: min(index for index, _item in group))
+    result.sort(key=lambda group: min(_city_park_rank(item)[1] for _index, item in group))
     result[0].extend(coordless)
     return result
+
+
+def _split_park_suffixes(
+    parts: list[list[tuple[int, PublicCityParkItem]]],
+    picked: list[tuple[int, PublicCityParkItem]],
+) -> list[str]:
+    """갈라진 묶음마다 키 뒤에 붙일 말. 지번(없으면 도로명)이 겹치거나 없으면 좌표를 쓴다.
+
+    행 번호나 처리 순서를 쓰지 않는다. 겹치면 어느 쪽이 먼저인지 고르지 않고 모두 좌표로 바꾼다.
+    갈라진 묶음에는 좌표가 있는 행이 하나 이상 있다.
+    """
+    addresses = [
+        _compact(normalize_korean_text(item.lnmadr) or normalize_korean_text(item.rdnmadr))
+        for _index, item in picked
+    ]
+    suffixes: list[str] = []
+    for part, address in zip(parts, addresses, strict=True):
+        if address and addresses.count(address) == 1:
+            suffixes.append(address)
+            continue
+        lat, lon = min(
+            (coord.lat, coord.lon)
+            for _index, item in part
+            if (coord := _coordinate_or_none(item.longitude, item.latitude)) is not None
+        )
+        suffixes.append(f"{lat:.4f},{lon:.4f}")
+    return suffixes
 
 
 def select_city_park_rows(
@@ -1762,21 +1790,16 @@ def select_city_park_rows(
         parts = _far_apart_groups(members) if len(members) > 1 else [members]
         if len(parts) > 1:
             split_keys += 1
-        used: set[str] = set()
-        for part in parts:
-            index, item = _pick_city_park(part)
-            duplicates += len(part) - 1
-            part_key = key
-            if len(parts) > 1:
-                suffix = _compact(
-                    normalize_korean_text(item.lnmadr) or normalize_korean_text(item.rdnmadr)
-                )
-                coord = _coordinate_or_none(item.longitude, item.latitude)
-                if not suffix or suffix in used:
-                    suffix = f"{coord.lat:.4f},{coord.lon:.4f}" if coord is not None else str(index)
-                used.add(suffix)
-                part_key = f"{key}::{suffix}"
-            chosen.append((index, item, part_key))
+        duplicates += len(members) - len(parts)
+        picked = [_pick_city_park(part) for part in parts]
+        if len(parts) == 1:
+            chosen.append((*picked[0], key))
+            continue
+        suffixes = _split_park_suffixes(parts, picked)
+        chosen.extend(
+            (index, item, f"{key}::{suffix}")
+            for (index, item), suffix in zip(picked, suffixes, strict=True)
+        )
     chosen.sort(key=lambda entry: entry[0])
     rows = tuple((item, key) for _index, item, key in chosen)
     coords = [(_coordinate_or_none(item.longitude, item.latitude), key) for item, key in rows]

@@ -134,9 +134,9 @@ export function PriceHistoryChart({ history }: { history: PricePoint[] }) {
   if (allPoints.length === 0) {
     return (
       <EmptyState
-        description="같은 series의 관측이 2건 이상 쌓이면 선으로 이어 그립니다."
+        description="같은 계열의 관측이 2건 이상 쌓이면 선으로 이어 그립니다."
         size="sm"
-        title="그래프를 그릴 price history가 부족합니다."
+        title="그래프를 그릴 가격 이력이 부족합니다."
       />
     );
   }
@@ -147,7 +147,7 @@ export function PriceHistoryChart({ history }: { history: PricePoint[] }) {
   const maxPrice = Math.max(...allPoints.map((point) => point.value_number));
   const width = 360;
   const height = 160;
-  const padX = 36;
+  const padX = 44;
   const padTop = 16;
   const padBottom = 28;
   const chartWidth = width - padX * 2;
@@ -166,7 +166,7 @@ export function PriceHistoryChart({ history }: { history: PricePoint[] }) {
   return (
     <div className="flex flex-col gap-2 rounded-panel border border-border bg-surface-subtle p-3">
       <svg
-        aria-label="price history graph"
+        aria-label="가격 이력 그래프"
         className="h-40 w-full text-text-secondary"
         preserveAspectRatio="none"
         role="img"
@@ -193,7 +193,7 @@ export function PriceHistoryChart({ history }: { history: PricePoint[] }) {
         <text
           className="font-mono tabular-nums"
           fill="currentColor"
-          fontSize="10"
+          fontSize="12"
           x="2"
           y={padTop + 4}
         >
@@ -202,7 +202,7 @@ export function PriceHistoryChart({ history }: { history: PricePoint[] }) {
         <text
           className="font-mono tabular-nums"
           fill="currentColor"
-          fontSize="10"
+          fontSize="12"
           x="2"
           y={padTop + chartHeight}
         >
@@ -270,9 +270,8 @@ export function FeaturePricePanel({
   featureId: string | null;
   compact?: boolean;
 }) {
-  const price = useAdminFeaturePrice(featureId, {
-    historyLimit: compact ? 30 : 100,
-  });
+  const historyLimit = compact ? 30 : 100;
+  const price = useAdminFeaturePrice(featureId, { historyLimit });
   const data = price.data?.data;
   const current = data?.current ?? [];
   const history = data?.history ?? [];
@@ -280,7 +279,8 @@ export function FeaturePricePanel({
     const cols: ColumnDef<PricePoint, unknown>[] = [
       {
         id: "product",
-        header: "product",
+        header: "상품",
+        enableSorting: false,
         accessorFn: productLabel,
         cell: ({ row }) => {
           const point = row.original;
@@ -298,7 +298,8 @@ export function FeaturePricePanel({
       },
       {
         id: "price",
-        header: "price",
+        header: "가격",
+        enableSorting: false,
         accessorFn: (point) => point.value_number,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
@@ -310,7 +311,8 @@ export function FeaturePricePanel({
     if (!compact) {
       cols.push({
         id: "observed",
-        header: "observed",
+        header: "관측",
+        enableSorting: false,
         accessorKey: "observed_at",
         cell: ({ row }) => (
           <span className="text-text-secondary">
@@ -320,7 +322,8 @@ export function FeaturePricePanel({
       });
       cols.push({
         id: "dataset",
-        header: "dataset",
+        header: "데이터셋",
+        enableSorting: false,
         accessorFn: datasetLabel,
         cell: ({ row }) => {
           const canonical = canonicalPricePoint(row.original);
@@ -338,7 +341,8 @@ export function FeaturePricePanel({
       });
       cols.push({
         id: "provider",
-        header: "provider",
+        header: "제공자",
+        enableSorting: false,
         accessorKey: "provider",
         cell: ({ row }) => (
           <span className="font-mono text-xs text-text-secondary">
@@ -348,7 +352,8 @@ export function FeaturePricePanel({
       });
       cols.push({
         id: "price_domain",
-        header: "domain",
+        header: "구분",
+        enableSorting: false,
         accessorKey: "price_domain",
         cell: ({ row }) => (
           <span className="font-mono text-xs text-text-secondary">
@@ -358,7 +363,8 @@ export function FeaturePricePanel({
       });
       cols.push({
         id: "known",
-        header: "known",
+        header: "수집",
+        enableSorting: false,
         accessorFn: (point) => canonicalPricePoint(point).known_at,
         cell: ({ row }) => (
           <span className="text-text-secondary">
@@ -379,11 +385,11 @@ export function FeaturePricePanel({
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <div className="flex min-w-0 items-baseline gap-2">
           <h3 className="text-sm leading-snug font-semibold text-text-primary">
-            Price
+            가격
           </h3>
           {data ? (
             <span
-              aria-label={`현재 가격 series ${formatCount(current.length)}건`}
+              aria-label={`현재 가격 계열 ${formatCount(current.length)}건`}
               className="text-xs text-text-secondary tabular-nums"
             >
               {formatCount(current.length)}
@@ -392,18 +398,18 @@ export function FeaturePricePanel({
         </div>
         {data ? (
           <StatusBadge
-            label={data.is_stale ? "stale" : "fresh"}
+            label={data.is_stale ? "오래됨" : "최신"}
             status={data.is_stale ? "stale" : "fresh"}
           />
         ) : null}
         <p className="basis-full text-xs text-text-secondary">
-          canonical dataset/domain/product series별 최신 가격과 최근 이력
+          데이터셋과 상품마다 최신 가격과 최근 이력을 보여 줍니다.
         </p>
       </div>
 
       {price.isError ? (
         <Alert variant="destructive">
-          <AlertTitle>price 호출 실패</AlertTitle>
+          <AlertTitle>가격을 불러오지 못했습니다</AlertTitle>
           <AlertDescription>{price.error.message}</AlertDescription>
           <AlertActions>
             <Button
@@ -429,9 +435,9 @@ export function FeaturePricePanel({
         <div className="flex flex-col gap-4">
           <DetailList
             items={[
-              { label: "latest", value: formatDateTime(data.latest_at) },
+              { label: "최근", value: formatDateTime(data.latest_at) },
               {
-                label: "current",
+                label: "현재",
                 value:
                   current.length > 0 ? (
                     <ul className="flex flex-col gap-0.5">
@@ -452,23 +458,27 @@ export function FeaturePricePanel({
           />
 
           <div className="flex flex-col gap-2">
-            <h4 className="text-xs font-semibold text-text-primary">Graph</h4>
+            <h4 className="text-xs font-semibold text-text-primary">그래프</h4>
             <PriceHistoryChart history={history} />
           </div>
 
           <div className="flex flex-col gap-2">
-            <h4 className="text-xs font-semibold text-text-primary">History</h4>
+            <div className="flex items-baseline gap-2">
+              <h4 className="text-xs font-semibold text-text-primary">이력</h4>
+              <span className="text-2xs text-text-secondary">
+                최근 {historyLimit}건까지
+              </span>
+            </div>
             <DataTable
               columns={historyColumns}
               data={history}
               emptyState={{
-                title: "price history가 없습니다.",
+                title: "가격 이력이 없습니다.",
                 description:
-                  "가격 관측이 적재되면 series별로 최근 이력이 표시됩니다.",
+                  "가격 관측이 적재되면 계열별로 최근 이력이 표시됩니다.",
               }}
               getRowId={(point) => pricePointIdentity(point)}
               isLoading={price.isLoading}
-              manualSorting={false}
             />
           </div>
         </div>

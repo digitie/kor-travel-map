@@ -3,6 +3,7 @@
 import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
+from decimal import Decimal
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -15,6 +16,7 @@ from kortravelmap.client import (
     dedup_regressions_from_metadata,
 )
 from kortravelmap.core.dedup import DEDUP_MATCH_MODES
+from kortravelmap.dto import Coordinate
 from kortravelmap.infra.consistency import DEDUP_PENDING_WARN_THRESHOLD
 from kortravelmap.infra.dedup_refresh_repo import (
     DEDUP_REFRESH_DEFAULT_LIMIT,
@@ -43,6 +45,7 @@ from .schedule_factory import KST_TIMEZONE, map_schedule
 
 if TYPE_CHECKING:
     from kortravelmap.client import AsyncKorTravelMapClient, DedupRefreshResult
+    from kortravelmap.geocoding import ReverseGeocoder
     from kortravelmap.infra.consistency import ConsistencyReport
 
 _PERMISSIVE_CONFIG = cast(Any, Permissive)
@@ -60,6 +63,8 @@ __all__ = [
     "FINDING_PURGE_DEFAULT_RETENTION",
     "NOTICE_PURGE_DEFAULT_RETENTION",
     "cache_target_snapshot_gc_job",
+    "check_admin_feature_codes_op",
+    "check_base_reprojection_queue_op",
     "check_dedup_refresh_outcome_op",
     "consistency_dedup_refresh_job",
     "drain_expired_cache_target_snapshots_op",
@@ -857,7 +862,7 @@ CONSISTENCY_CHECK_STEP_PRIORITY: Final[int] = 10
 async def run_consistency_check_op(
     context: OpExecutionContext,
 ) -> dict[str, object]:
-    """F1~F10 consistency report를 실행한다 — dedup refresh 성패와 **독립**이다.
+    """F1~F11 consistency report를 실행한다 — dedup refresh 성패와 **독립**이다.
 
     2026-11-24~28: 이 op가 ``refresh_dedup_candidates`` 출력에 의존해, refresh가 재시도를 다
     쓰자 의존성 실패로 건너뛰어져 ``ops.feature_consistency_reports``가 5일 비었다. 이제 같은
@@ -874,6 +879,94 @@ async def run_consistency_check_op(
         ),
     )
     metadata = _consistency_metadata(report)
+    context.add_output_metadata(metadata)
+    return metadata
+
+
+BASE_REPROJECTION_MAX_AGE_SECONDS: Final[int] = 2 * 24 * 60 * 60
+"""재투영 대기열에서 가장 오래된 행의 나이 상한. 매일 도는 적재가 비우므로 이틀이면 늦은 것이다."""
+
+
+@op(
+    name="check_base_reprojection_queue",
+    required_resource_keys={"kor_travel_map_client"},
+    config_schema={
+        "max_age_seconds": Field(
+            Int,
+            default_value=BASE_REPROJECTION_MAX_AGE_SECONDS,
+            description="가장 오래된 대기 행의 나이 상한(초).",
+        ),
+    },
+    retry_policy=MAINTENANCE_RETRY_POLICY,
+)
+async def check_base_reprojection_queue_op(context: OpExecutionContext) -> dict[str, object]:
+    """대표 원천이 바뀐 Feature의 재투영이 밀리거나 보류됐는지 본다(ADR-133)."""
+    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
+    backlog = await client.read_base_reprojection_backlog()
+    max_age_seconds = _int_config(
+        context.op_config.get("max_age_seconds"), default=BASE_REPROJECTION_MAX_AGE_SECONDS
+    )
+    reasons = [
+        name
+        for name, over in (
+            ("oldest_age", backlog.oldest_age_seconds > max_age_seconds),
+            ("held", backlog.held > 0),
+        )
+        if over
+    ]
+    metadata: dict[str, object] = {
+        "queued": backlog.queued,
+        "held": backlog.held,
+        "oldest_age_seconds": backlog.oldest_age_seconds,
+        "alert": bool(reasons),
+        "alert_reasons": reasons,
+    }
+    if reasons:
+        context.log.warning("base 재투영 대기열 alert: %s", metadata)
+    context.add_output_metadata(metadata)
+    return metadata
+
+
+ADMIN_CODE_CHECK_DAYS: Final[int] = 7
+ADMIN_CODE_CHECK_LIMIT: Final[int] = 500
+
+
+@op(
+    name="check_admin_feature_codes",
+    required_resource_keys={"kor_travel_map_client", "reverse_geocoder"},
+    retry_policy=MAINTENANCE_RETRY_POLICY,
+)
+async def check_admin_feature_codes_op(context: OpExecutionContext) -> dict[str, object]:
+    """관리자가 넣은 좌표와 법정동코드가 어긋난 Feature를 점검 목록에 올린다.
+
+    최근 7일 안에 고친 Feature와 이미 목록에 오른 Feature만 본다. geo가 답하지 못한 행은 다음 날
+    다시 본다.
+    """
+    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
+    reverse_geocoder = cast("ReverseGeocoder | None", _resource_object(context, "reverse_geocoder"))
+    checks = await client.list_admin_feature_code_checks(
+        days=ADMIN_CODE_CHECK_DAYS, limit=ADMIN_CODE_CHECK_LIMIT
+    )
+    unanswered = opened = 0
+    for check in checks:
+        address = (
+            await reverse_geocoder(
+                Coordinate(lon=Decimal(str(check.lon)), lat=Decimal(str(check.lat)))
+            )
+            if reverse_geocoder is not None
+            else None
+        )
+        if address is None or address.bjd_code is None:
+            unanswered += 1
+            continue
+        opened += await client.record_admin_feature_code_check(
+            check, geo_legal_dong_code=address.bjd_code
+        )
+    metadata: dict[str, object] = {
+        "checked": len(checks),
+        "unanswered": unanswered,
+        "opened": opened,
+    }
     context.add_output_metadata(metadata)
     return metadata
 
@@ -1371,7 +1464,7 @@ async def drain_expired_cache_target_snapshots_op(
         **run_priority_tags("consistency_dedup_refresh"),
     },
     description=(
-        "F1~F10 consistency report를 먼저 저장하고(dedup과 독립), DB 기준 dedup 후보 큐를 갱신한 "
+        "F1~F11 consistency report를 먼저 저장하고(dedup과 독립), DB 기준 dedup 후보 큐를 갱신한 "
         "뒤 다시 내보내지 않은 pending 후보를 현재 데이터로 재채점하고, 검색 인지도를 다시 "
         "계산하며, 보존 기간이 지난 notice·정합성 결과·운영 저장 레코드·"
         "운영 콘솔 브리지 산출을 정리한다."
@@ -1381,6 +1474,8 @@ def consistency_dedup_refresh_job() -> None:
     """운영자가 Dagster UI/API에서 실행하는 consistency/dedup refresh job."""
     # 정합성 보고는 dedup 결과와 독립 branch다 — step 우선순위로 맨 먼저 돈다(2026-11-29).
     run_consistency_check_op()
+    check_base_reprojection_queue_op()
+    check_admin_feature_codes_op()
     dedup_refresh = refresh_dedup_candidates_op()
     # 다시 내보내지 않은 pending 행 재채점 — refresh 시작 시각이 경계다(2026-11-30).
     rescore_stale_dedup_reviews_op(dedup_refresh)

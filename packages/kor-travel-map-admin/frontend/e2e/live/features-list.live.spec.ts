@@ -52,6 +52,7 @@ const SORT_FIELDS = [
   "issue_count",
 ] as const;
 const ORDERS = ["asc", "desc"] as const;
+const ORDER_LABELS = { asc: "오름차순", desc: "내림차순" } as const;
 const HAS_ISSUE = ["all", "yes", "no"] as const;
 const VIEWPORTS = [
   { name: "desktop-1280", width: 1280, height: 800 },
@@ -98,8 +99,8 @@ test.describe("admin/features live — page load + landmarks", () => {
     await expect(page.getByLabel("has issue")).toBeVisible(READY);
     await expect(page.getByLabel("feature sort")).toBeVisible(READY);
     await expect(page.getByLabel("feature page size")).toBeVisible(READY);
-    await expect(page.getByRole("button", { name: "asc" })).toBeVisible(READY);
-    await expect(page.getByRole("button", { name: "desc" })).toBeVisible(READY);
+    await expect(page.getByRole("button", { name: "오름차순" })).toBeVisible(READY);
+    await expect(page.getByRole("button", { name: "내림차순" })).toBeVisible(READY);
   });
 
   test("pagination controls present (다음 / 첫 페이지)", async ({ page }) => {
@@ -273,7 +274,7 @@ test.describe("admin/features live — sort × order", () => {
         await expectListReady(page);
         await page.getByLabel("feature sort").selectOption(sortField);
         await expect(page.getByLabel("feature sort")).toHaveValue(sortField);
-        await page.getByRole("button", { name: order }).click();
+        await page.getByRole("button", { name: ORDER_LABELS[order] }).click();
         await expect(page.getByRole("table")).toBeVisible(READY);
       });
     }
@@ -287,7 +288,7 @@ test.describe("admin/features live — order toggle", () => {
     }) => {
       await page.goto(ROUTE);
       await expectListReady(page);
-      await page.getByRole("button", { name: order }).click();
+      await page.getByRole("button", { name: ORDER_LABELS[order] }).click();
       await expect(page.getByRole("table")).toBeVisible(READY);
     });
   }
@@ -454,7 +455,7 @@ test.describe("admin/features live — combined filter matrix", () => {
         await page.goto(ROUTE);
         await expectListReady(page);
         await page.getByLabel("has issue").selectOption(issue);
-        await page.getByRole("button", { name: order }).click();
+        await page.getByRole("button", { name: ORDER_LABELS[order] }).click();
         await expect(page.getByLabel("has issue")).toHaveValue(issue);
         await expect(page.getByRole("table")).toBeVisible(READY);
       });

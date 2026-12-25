@@ -57,10 +57,10 @@ const SHELL_HEADING = "Feature 상세";
 // detail GET 성공 시 detail-view가 무조건 렌더하는 섹션 타이틀들.
 // T-VN-36이 whole-row "History" 패널을 제거했다 — 남은 것은 notice 전용
 // "Notice History"뿐이고, 그건 kind별이라 무조건 렌더가 아니다.
-const DETAIL_SECTIONS = ["Sources", "Issues", "Overrides", "Files"] as const;
+const DETAIL_SECTIONS = ["출처", "이슈", "보정값", "파일"] as const;
 
 // Raw <details> disclosure summary 텍스트.
-const RAW_SUMMARIES = ["detail", "raw_refs", "urls", "address"] as const;
+const RAW_SUMMARIES = ["상세", "raw_refs", "urls", "주소"] as const;
 
 // 응답형 viewport(데스크탑/태블릿/모바일).
 const VIEWPORTS: [string, number, number][] = [
@@ -105,7 +105,7 @@ test.describe("features-detail LIVE — 섹션/헤딩 깊이(샘플 id)", () => 
 
       for (const section of DETAIL_SECTIONS) {
         await expect(
-          detailView.getByText(section, { exact: true }),
+          detailView.getByRole("heading", { name: section, exact: true }),
         ).toBeVisible(TIMEOUT);
       }
     });
@@ -120,7 +120,7 @@ test.describe("features-detail LIVE — 섹션/헤딩 깊이(샘플 id)", () => 
       const detailView = page.getByTestId("feature-detail-view");
       await expect(detailView).toBeVisible(TIMEOUT);
 
-      for (const label of ["coord", "sigungu", "updated", "provider"]) {
+      for (const label of ["좌표", "시군구", "수정", "제공자"]) {
         await expect(
           detailView.getByText(label, { exact: true }).first(),
         ).toBeVisible(TIMEOUT);
@@ -139,7 +139,7 @@ test.describe("features-detail LIVE — 섹션/헤딩 깊이(샘플 id)", () => 
 
       for (const summary of RAW_SUMMARIES) {
         await expect(
-          detailView.getByText(summary, { exact: true }).first(),
+          detailView.locator("summary").getByText(summary, { exact: true }).first(),
         ).toBeVisible(TIMEOUT);
       }
     });
@@ -155,7 +155,7 @@ test.describe("features-detail LIVE — 섹션/헤딩 깊이(샘플 id)", () => 
         TIMEOUT,
       );
 
-      for (const section of ["Nearby", "Raw"]) {
+      for (const section of ["주변", "원문"]) {
         await expect(
           page.getByText(section, { exact: true }).first(),
         ).toBeVisible(TIMEOUT);

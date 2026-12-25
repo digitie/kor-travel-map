@@ -407,6 +407,12 @@ def build_parser() -> argparse.ArgumentParser:
             "dataset은 dataset_key 또는 slug(_csv 생략 가능). 계획에 기록되고 plan_sha256에 든다."
         ),
     )
+    plan_p.add_argument(
+        "--exclude-feature-ids",
+        default=None,
+        metavar="FILE",
+        help="전환하지 않을 장소의 feature_id 목록 파일(한 줄에 하나, # 주석).",
+    )
     plan_p.set_defaults(func=_cmd_mcst_theme_plan)
 
     transition_p = sub.add_parser(
@@ -445,6 +451,35 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     transition_p.set_defaults(func=_cmd_mcst_theme_transition)
+
+    undo_p = sub.add_parser(
+        "mcst-theme-transition-undo",
+        help=(
+            "실행한 ADR-121 전환을 장부로 되돌린다(나중 batch부터). 기본은 리허설(되감음). "
+            "전환 뒤 바뀐 Feature는 건너뛴다. DSN은 API runtime 로그인이어야 한다."
+        ),
+    )
+    undo_p.add_argument("plan_sha256", help="되돌릴 전환 계획의 plan_sha256.")
+    undo_p.add_argument(
+        "--last-batches", type=int, default=None, help="나중에 실행한 것부터 이 수의 batch만."
+    )
+    undo_p.add_argument(
+        "--feature-id",
+        action="append",
+        default=None,
+        metavar="UUID",
+        help="퇴역한 이 Feature만 되돌린다(반복 가능).",
+    )
+    undo_p.add_argument("--execute", action="store_true", help="commit한다.")
+    undo_p.set_defaults(func=_cmd_mcst_theme_transition_undo)
+
+    pairs_p = sub.add_parser(
+        "mcst-theme-transition-pairs",
+        help="실행한 전환의 옛·새 장소 짝을 파일로 쓴다(읽기 전용) — PinVi 참조 옮기기 입력.",
+    )
+    pairs_p.add_argument("plan_sha256", help="실행한 전환 계획의 plan_sha256.")
+    pairs_p.add_argument("--out", required=True, help="짝 파일(JSON)을 쓸 경로.")
+    pairs_p.set_defaults(func=_cmd_mcst_theme_transition_pairs)
 
     return parser
 
@@ -1046,18 +1081,35 @@ async def _cmd_reconcile_abandon(args: argparse.Namespace) -> int:
 async def _cmd_mcst_theme_plan(args: argparse.Namespace) -> int:
     import json
 
-    from kortravelmap.cli.mcst_theme_plan import parse_exclusions, run_mcst_theme_plan
+    from kortravelmap.cli.mcst_theme_plan import (
+        parse_excluded_feature_ids,
+        parse_exclusions,
+        run_mcst_theme_plan,
+    )
 
     try:
         exclusions = parse_exclusions(args.exclude)
-    except ValueError as exc:
+        excluded_feature_ids = (
+            parse_excluded_feature_ids(
+                Path(args.exclude_feature_ids).read_text(encoding="utf-8")  # noqa: ASYNC240
+            )
+            if args.exclude_feature_ids
+            else frozenset()
+        )
+    except (OSError, ValueError) as exc:
         print(f"mcst-theme-plan: {exc}", file=sys.stderr)
         return _EXIT_INVALID
     engine = make_async_engine(_resolve_dsn(args))
     try:
         report, retiring, transition = await run_mcst_theme_plan(
-            engine, samples=max(0, int(args.samples)), exclusions=exclusions
+            engine,
+            samples=max(0, int(args.samples)),
+            exclusions=exclusions,
+            excluded_feature_ids=excluded_feature_ids,
         )
+    except ValueError as exc:
+        print(f"mcst-theme-plan: {exc}", file=sys.stderr)
+        return _EXIT_INVALID
     finally:
         await engine.dispose()
     if args.plan_out:
@@ -1121,6 +1173,54 @@ async def _cmd_mcst_theme_transition(args: argparse.Namespace) -> int:
     print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
     # 건너뛴 Feature(stale·conflict)도 0이 아닌 종료 — 운영 창(동결 중)에서는 0이어야 한다.
     return 1 if summary["errors"] or summary.get("skipped_items") else 0
+
+
+async def _cmd_mcst_theme_transition_undo(args: argparse.Namespace) -> int:
+    import json
+    from uuid import UUID
+
+    from kortravelmap.cli.mcst_theme_plan import run_mcst_theme_transition_undo
+
+    engine = make_async_engine(_resolve_dsn(args))
+    try:
+        summary = await run_mcst_theme_transition_undo(
+            engine,
+            plan_sha256=args.plan_sha256,
+            execute=bool(args.execute),
+            last_batches=args.last_batches,
+            feature_ids=(
+                None
+                if args.feature_id is None
+                else tuple(str(UUID(value)) for value in args.feature_id)
+            ),
+        )
+    except ValueError as exc:
+        print(f"mcst-theme-transition-undo: {exc}", file=sys.stderr)
+        return _EXIT_INVALID
+    finally:
+        await engine.dispose()
+    print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
+    return 1 if summary["errors"] or summary["skipped_items"] else 0
+
+
+async def _cmd_mcst_theme_transition_pairs(args: argparse.Namespace) -> int:
+    import json
+
+    from kortravelmap.cli.mcst_theme_plan import run_mcst_theme_transition_pairs
+
+    engine = make_async_engine(_resolve_dsn(args))
+    try:
+        document = await run_mcst_theme_transition_pairs(engine, plan_sha256=args.plan_sha256)
+    except ValueError as exc:
+        print(f"mcst-theme-transition-pairs: {exc}", file=sys.stderr)
+        return _EXIT_INVALID
+    finally:
+        await engine.dispose()
+    Path(args.out).write_text(  # noqa: ASYNC240  # CLI 종료 직전 1회 쓰기
+        json.dumps(document, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    print(json.dumps({key: document[key] for key in ("pair_count", "pairs_sha256")}, indent=2))
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:

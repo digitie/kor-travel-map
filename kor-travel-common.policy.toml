@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
+# kor-travel-map의 공통 정책 검사. 앱 루트에 kor-travel-common.policy.toml로 둔다.
+schema = "kor-travel-common.policy.v1"
+repo = "kor-travel-map"
+
+[gate]
+workflow = ".github/workflows/ci.yml"
+
+[adoption]
+app = "packages/kor-travel-map-admin/frontend"
+lock = [
+  ["npm", "package-lock.json", "packages/kor-travel-map-admin/frontend"],
+  ["requirements", "docker/constraints-dagster.txt", "docker"],
+]
+palette = [
+  ["packages/kor-travel-map-admin/frontend/src/app/globals.css", "both", "text-primary", "text-secondary", "surface-page"],
+]
+ux = ["packages/kor-travel-map-admin/frontend"]
+
+[[frontend]]
+package = "packages/kor-travel-map-admin/frontend/package.json"
+lock = "package-lock.json"
+workspace = "packages/kor-travel-map-admin/frontend"
+toolchain-manifests = ["package.json", "packages/map-marker-react/package.json", "packages/kor-travel-map-user-client/package.json"]
+node-dockerfiles = ["docker/frontend.Dockerfile"]
+
+[migrations]
+config = "alembic-lint.toml"
+require-path-literals = true
+
+# 운영에 배포한 migration은 고치지 않는다. 바꿀 것은 새 migration에 적는다.
+[[deployed]]
+versions = "alembic/versions"
+list = "alembic/deployed.sha256"
+suffixes = [".py", ".sql"]
+
+[fragments]
+config = "docs/fragments.toml"
+
+[ledger]
+config = "docs/task-ledger.toml"
+
+[redaction]
+scope = "docs"
+
+[alerts]
+config = "deploy/prometheus/lint.toml"

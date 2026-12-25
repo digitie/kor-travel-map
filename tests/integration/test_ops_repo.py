@@ -795,6 +795,16 @@ async def test_ops_integrity_issues_list_cursor_and_counts(
     assert [item.issue_id for item in page2.items] == [second.issue_id]
     assert page1.items[0].last_seen_at > page2.items[0].last_seen_at
 
+    # 원천 이름과 자료 이름은 정확히 같을 때만 남긴다. 정렬한 목록도 같다.
+    for sort in (None, "severity"):
+        named = await list_ops_integrity_issues(
+            migrated_session, provider=_MOIS_PROVIDER, dataset_key=_MOIS_DATASET, sort=sort
+        )
+        assert {first.issue_id, second.issue_id} <= {item.issue_id for item in named.items}
+        assert {item.dataset_key for item in named.items} == {_MOIS_DATASET}
+        for other in ({"provider": "python-mois"}, {"dataset_key": "mois_license"}):
+            assert not (await list_ops_integrity_issues(migrated_session, sort=sort, **other)).items
+
     counts = await get_ops_integrity_issue_counts(migrated_session)
     assert counts.open_total == 2
     assert counts.by_status == {"open": 2}

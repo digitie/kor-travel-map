@@ -19,6 +19,7 @@ from uuid import UUID
 from sqlalchemy import text
 
 from kortravelmap.core.sync_scope import parse_canonical_sync_scope
+from kortravelmap.infra.list_sort import ListSort, SortColumn, SortOrder, resolve_list_sort
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -519,23 +520,47 @@ _CONSISTENCY_COLUMNS: Final[str] = (
     "report_id, batch_id, started_at, finished_at, severity_max, cases, summary"
 )
 
-_LIST_CONSISTENCY_SQL: Final[str] = f"""
-SELECT {_CONSISTENCY_COLUMNS}
-FROM ops.feature_consistency_reports
-WHERE (
-    CAST(:severity_max AS text) IS NULL
-    OR severity_max = CAST(:severity_max AS text)
-  )
-  AND (
+def _consistency_reports_sql(sort: ListSort | None = None) -> str:
+    key = f", {sort.key_sql} AS sort_key" if sort else ""
+    keyset = (
+        sort.keyset_sql
+        if sort
+        else """(
     CAST(:cursor_started_at AS timestamptz) IS NULL
     OR (started_at, report_id) < (
         CAST(:cursor_started_at AS timestamptz),
         CAST(:cursor_report_id AS uuid)
     )
+  )"""
+    )
+    return f"""
+SELECT {_CONSISTENCY_COLUMNS}{key}
+FROM ops.feature_consistency_reports
+WHERE (
+    CAST(:severity_max AS text) IS NULL
+    OR severity_max = CAST(:severity_max AS text)
   )
-ORDER BY started_at DESC, report_id DESC
+  AND {keyset}
+ORDER BY {sort.order_by_sql if sort else "started_at DESC, report_id DESC"}
 LIMIT :limit
 """
+
+
+_LIST_CONSISTENCY_SQL: Final[str] = _consistency_reports_sql()
+
+#: 정렬 칸. 등급은 글자가 아니라 정도 순이다.
+_CONSISTENCY_SORTS: Final[dict[str, SortColumn]] = {
+    "started_at": SortColumn("started_at", "timestamptz", "desc"),
+    "finished_at": SortColumn("finished_at", "timestamptz", "desc"),
+    "severity_max": SortColumn(
+        "array_position(ARRAY['OK', 'WARN', 'ERROR'], severity_max::text)", "integer", "desc"
+    ),
+    "case_count": SortColumn(
+        "CASE WHEN jsonb_typeof(cases) = 'array' THEN jsonb_array_length(cases) ELSE 0 END",
+        "integer",
+        "desc",
+    ),
+}
 
 _LATEST_CONSISTENCY_SQL: Final[str] = f"""
 SELECT {_CONSISTENCY_COLUMNS}
@@ -555,8 +580,21 @@ _ISSUE_COLUMNS: Final[str] = (
     "issue.last_seen_at, issue.resolved_at"
 )
 
-_LIST_ISSUES_SQL: Final[str] = f"""
-SELECT {_ISSUE_COLUMNS}
+def _integrity_issues_sql(sort: ListSort | None = None) -> str:
+    key = f", {sort.key_sql} AS sort_key" if sort else ""
+    keyset = (
+        sort.keyset_sql
+        if sort
+        else """(
+    CAST(:cursor_last_seen_at AS timestamptz) IS NULL
+    OR (issue.last_seen_at, issue.issue_id) < (
+        CAST(:cursor_last_seen_at AS timestamptz),
+        CAST(:cursor_issue_id AS uuid)
+    )
+  )"""
+    )
+    return f"""
+SELECT {_ISSUE_COLUMNS}{key}
 FROM ops.data_integrity_violations AS issue
 LEFT JOIN provider_sync.provider_datasets AS provider_dataset
   ON provider_dataset.provider_dataset_id = issue.provider_dataset_id
@@ -569,6 +607,13 @@ WHERE (CAST(:status AS text) IS NULL OR issue.status = CAST(:status AS text))
   AND (
     CAST(:provider_dataset_id AS bigint) IS NULL
     OR issue.provider_dataset_id = CAST(:provider_dataset_id AS bigint)
+  )
+  AND (
+    CAST(:provider AS text) IS NULL OR provider_dataset.provider = CAST(:provider AS text)
+  )
+  AND (
+    CAST(:dataset_key AS text) IS NULL
+    OR provider_dataset.dataset_key = CAST(:dataset_key AS text)
   )
   AND (CAST(:feature_id AS uuid) IS NULL OR issue.feature_id = CAST(:feature_id AS uuid))
   AND (
@@ -593,16 +638,26 @@ WHERE (CAST(:status AS text) IS NULL OR issue.status = CAST(:status AS text))
               CAST(:bbox_max_lat AS double precision), 4326)
     )
   )
-  AND (
-    CAST(:cursor_last_seen_at AS timestamptz) IS NULL
-    OR (issue.last_seen_at, issue.issue_id) < (
-        CAST(:cursor_last_seen_at AS timestamptz),
-        CAST(:cursor_issue_id AS uuid)
-    )
-  )
-ORDER BY issue.last_seen_at DESC, issue.issue_id DESC
+  AND {keyset}
+ORDER BY {sort.order_by_sql if sort else "issue.last_seen_at DESC, issue.issue_id DESC"}
 LIMIT :limit
 """
+
+
+_LIST_ISSUES_SQL: Final[str] = _integrity_issues_sql()
+
+#: 정렬 칸. PinVi가 자기 문제 목록과 합쳐 보이므로 비교 규칙을 바꾸면 두 저장소를 함께 고친다:
+#: ``severity``는 정도 순, 글자 칸은 ``COLLATE "C"``다.
+_INTEGRITY_ISSUE_SORTS: Final[dict[str, SortColumn]] = {
+    "detected_at": SortColumn("issue.detected_at", "timestamptz", "desc"),
+    "severity": SortColumn(
+        "array_position(ARRAY['info', 'warning', 'error', 'critical'], issue.severity)",
+        "integer",
+        "desc",
+    ),
+    "status": SortColumn('issue.status COLLATE "C"', "text", "asc"),
+    "violation_type": SortColumn('issue.violation_type COLLATE "C"', "text", "asc"),
+}
 
 _ISSUE_COUNTS_SQL: Final[str] = """
 WITH base AS (
@@ -879,9 +934,36 @@ async def list_ops_consistency_reports(
     severity_max: str | None = None,
     limit: int = 50,
     cursor: str | None = None,
+    sort: str | None = None,
+    order: SortOrder | None = None,
 ) -> OpsConsistencyReportPage:
     """최근 consistency report 목록을 조회한다."""
     page_size = _limit(limit)
+    list_sort = resolve_list_sort(
+        list_name="consistency_reports_sorted",
+        columns=_CONSISTENCY_SORTS,
+        id_columns=(("report_id", "uuid"),),
+        sort=sort,
+        order=order,
+        cursor=cursor,
+        filters={"severity_max": severity_max},
+    )
+    if list_sort is not None:
+        sorted_rows = (
+            await session.execute(
+                text(_consistency_reports_sql(list_sort)),
+                {"severity_max": severity_max, "limit": page_size + 1, **list_sort.params},
+            )
+        ).all()
+        reports = tuple(_row_to_consistency(row) for row in sorted_rows[:page_size])
+        return OpsConsistencyReportPage(
+            items=reports,
+            next_cursor=list_sort.cursor(
+                value=sorted_rows[page_size - 1].sort_key, ids=(reports[-1].report_id,)
+            )
+            if len(sorted_rows) > page_size
+            else None,
+        )
     cursor_started_at, cursor_report_id = _decode_cursor(
         cursor, kind="consistency_reports"
     )
@@ -922,11 +1004,15 @@ async def list_ops_integrity_issues(
     severity: str | None = None,
     violation_type: str | None = None,
     provider_dataset_id: int | None = None,
+    provider: str | None = None,
+    dataset_key: str | None = None,
     feature_id: str | None = None,
     q: str | None = None,
     bbox: tuple[float, float, float, float] | None = None,
     limit: int = 50,
     cursor: str | None = None,
+    sort: str | None = None,
+    order: SortOrder | None = None,
 ) -> OpsIntegrityIssuePage:
     """``ops.data_integrity_violations`` issue 목록을 조회한다.
 
@@ -938,27 +1024,56 @@ async def list_ops_integrity_issues(
     if provider_dataset_id is not None and provider_dataset_id <= 0:
         raise ValueError("provider_dataset_id must be greater than 0")
     page_size = _limit(limit)
-    cursor_last_seen_at, cursor_issue_id = _decode_cursor(
-        cursor, kind=_INTEGRITY_ISSUES_CURSOR_KIND
-    )
-    q_like = f"%{q}%" if q else None
     bbox_min_lon, bbox_min_lat, bbox_max_lon, bbox_max_lat = (
         bbox if bbox is not None else (None, None, None, None)
+    )
+    params: dict[str, Any] = {
+        "status": status,
+        "severity": severity,
+        "violation_type": violation_type,
+        "provider_dataset_id": provider_dataset_id,
+        "provider": provider,
+        "dataset_key": dataset_key,
+        "feature_id": feature_id,
+        "q_like": f"%{q}%" if q else None,
+        "bbox_min_lon": bbox_min_lon,
+        "bbox_min_lat": bbox_min_lat,
+        "bbox_max_lon": bbox_max_lon,
+        "bbox_max_lat": bbox_max_lat,
+    }
+    list_sort = resolve_list_sort(
+        list_name="integrity_issues_sorted",
+        columns=_INTEGRITY_ISSUE_SORTS,
+        id_columns=(("issue.issue_id", "uuid"),),
+        sort=sort,
+        order=order,
+        cursor=cursor,
+        filters=params,
+    )
+    if list_sort is not None:
+        sorted_rows = (
+            await session.execute(
+                text(_integrity_issues_sql(list_sort)),
+                {**params, "limit": page_size + 1, **list_sort.params},
+            )
+        ).all()
+        issues = tuple(_row_to_issue(row) for row in sorted_rows[:page_size])
+        return OpsIntegrityIssuePage(
+            items=issues,
+            next_cursor=list_sort.cursor(
+                value=sorted_rows[page_size - 1].sort_key, ids=(issues[-1].issue_id,)
+            )
+            if len(sorted_rows) > page_size
+            else None,
+        )
+    cursor_last_seen_at, cursor_issue_id = _decode_cursor(
+        cursor, kind=_INTEGRITY_ISSUES_CURSOR_KIND
     )
     rows = (
         await session.execute(
             text(_LIST_ISSUES_SQL),
             {
-                "status": status,
-                "severity": severity,
-                "violation_type": violation_type,
-                "provider_dataset_id": provider_dataset_id,
-                "feature_id": feature_id,
-                "q_like": q_like,
-                "bbox_min_lon": bbox_min_lon,
-                "bbox_min_lat": bbox_min_lat,
-                "bbox_max_lon": bbox_max_lon,
-                "bbox_max_lat": bbox_max_lat,
+                **params,
                 "cursor_last_seen_at": cursor_last_seen_at,
                 "cursor_issue_id": cursor_issue_id,
                 "limit": page_size + 1,

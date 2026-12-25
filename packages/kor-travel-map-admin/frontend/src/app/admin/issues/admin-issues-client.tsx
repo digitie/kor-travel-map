@@ -335,22 +335,22 @@ function IssueDetailPanel({ issueId }: { issueId: string | null }) {
 
   const items: DetailItem[] | null = issue
     ? [
-        { label: "provider", value: issue.provider ?? null },
-        { label: "dataset", value: issue.dataset_key ?? null, mono: true },
+        { label: "제공자", value: issue.provider ?? null },
+        { label: "데이터셋", value: issue.dataset_key ?? null, mono: true },
         {
           label: "provider dataset ID",
           value: issue.provider_dataset_id ?? null,
           numeric: true,
         },
         {
-          label: "feature",
+          label: "Feature",
           value: issue.feature_id ? (
             <EntityLink id={issue.feature_id} kind="feature" />
           ) : null,
         },
-        { label: "source", value: issue.source_record_key ?? null, mono: true },
+        { label: "출처", value: issue.source_record_key ?? null, mono: true },
         {
-          label: "detected",
+          label: "감지",
           value: formatDateTime(issue.detected_at),
           numeric: true,
         },
@@ -425,7 +425,7 @@ function IssueDetailPanel({ issueId }: { issueId: string | null }) {
                     )} · ${featureStateLabel("quality", feature.quality_state)}`,
                   },
                   {
-                    label: "coord",
+                    label: "좌표",
                     value:
                       typeof feature.lon === "number" &&
                       typeof feature.lat === "number"
@@ -434,7 +434,7 @@ function IssueDetailPanel({ issueId }: { issueId: string | null }) {
                     mono: true,
                   },
                   {
-                    label: "sigungu",
+                    label: "시군구",
                     value: feature.sigungu_code ?? null,
                     mono: true,
                   },
@@ -452,7 +452,7 @@ function IssueDetailPanel({ issueId }: { issueId: string | null }) {
 
         <details className="border-t border-border pt-4">
           <summary className="cursor-pointer text-sm font-medium text-text-primary select-none">
-            payload
+            원문 자료
           </summary>
           <div className="mt-3">
             <JsonViewer
@@ -716,7 +716,7 @@ function useAdminIssuesClientController({
       },
       {
         id: "provider",
-        header: "provider",
+        header: "제공자",
         enableSorting: false,
         cell: ({ row }) => {
           const issue = row.original;
@@ -749,7 +749,7 @@ function useAdminIssuesClientController({
       },
       {
         id: "feature",
-        header: "feature",
+        header: "Feature 이름",
         enableSorting: false,
         cell: ({ row }) =>
           row.original.feature_id ? (
@@ -801,7 +801,7 @@ function useAdminIssuesClientController({
                 }}
               >
                 <CheckIcon data-icon="inline-start" />
-                resolve
+                해결
               </Button>
               <Button
                 disabled={actionPending}
@@ -815,7 +815,7 @@ function useAdminIssuesClientController({
                   quickAction(issue.issue_id, "ignore");
                 }}
               >
-                ignore
+                무시
               </Button>
             </div>
           );
@@ -949,9 +949,9 @@ function AdminIssuesClientView({
               ))}
             </NativeSelect>
           </FilterField>
-          <FilterField className="w-40" label="issue type">
+          <FilterField className="w-40" label="이슈 유형">
             <Input
-              aria-label="issue type"
+              aria-label="이슈 유형"
               className="font-mono"
               placeholder="missing_address"
               value={issueType}
@@ -972,7 +972,7 @@ function AdminIssuesClientView({
               }
             />
           </FilterField>
-          <FilterField className="w-56" label="feature ID">
+          <FilterField className="w-56" label="Feature ID">
             <Input
               aria-label="issue feature id"
               className="font-mono"
@@ -1019,7 +1019,7 @@ function AdminIssuesClientView({
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_var(--rail)]">
           <SectionCard
             description="행을 선택하면 우측에 상세와 조치가 열립니다."
-            title="Issue table"
+            title="이슈 목록"
           >
             <DataTable
               columns={columns}

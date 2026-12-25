@@ -901,7 +901,7 @@ test.describe("/ops/pipeline 전역 이벤트", () => {
     await page.evaluate(() => window.history.pushState(null, "", "/ops/pipeline?tab=events&sync_scope=target_grids"));
     await expect(page).not.toHaveURL(/sync_scope=/);
     await expect(eventField(page, "이벤트 sync scope 필터")).toBeDisabled();
-    await expect(page.getByText(/page 1/)).toBeVisible();
+    await expect(page.getByText(/^1쪽 ·/)).toBeVisible();
     await expect
       .poll(() =>
         (state.queries.get("/v1/ops/pipeline/events") ?? [])

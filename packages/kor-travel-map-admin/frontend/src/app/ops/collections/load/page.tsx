@@ -1,8 +1,8 @@
-import { adminDocumentTitle, MAP_COLLECTIONS_HREF } from "@/lib/admin-nav";
+import { adminSubpageDocumentTitle, MAP_COLLECTIONS_HREF } from "@/lib/admin-nav";
 
 import { CollectionsClient } from "../collections-client";
 
-export const metadata = { title: adminDocumentTitle(MAP_COLLECTIONS_HREF, "수집 부하") };
+export const metadata = { title: adminSubpageDocumentTitle(`${MAP_COLLECTIONS_HREF}/load`) };
 
 export default function CollectionLoadPage() {
   return <CollectionsClient view={{ name: "load" }} />;

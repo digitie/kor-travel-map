@@ -14,16 +14,19 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from sqlalchemy import text
 
 from kortravelmap.infra import admin_feature_repo, feature_repo, place_attribute_repo
+from tests.integration._attribute_filter_before import attribute_filter_before
 from tests.integration._feature_ids import feature_uuid
 from tests.integration.conftest import as_api_runtime
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -410,3 +413,141 @@ async def test_admin_only_codes_never_reach_public_reads(
     assert "test_admin_only" not in [item.code for item in public_detail]
     admin_codes = {str(row["feature_id"]): list(row["attribute_codes"]) for row in admin_rows}
     assert "test_admin_only" in admin_codes[ids[_BOTH]]
+
+
+_CODES = ["barrier_free", "pet_friendly"]
+_VIEW = dict(zip(("min_lon", "min_lat", "max_lon", "max_lat"), _BBOX, strict=True))
+_NEAR = {"lon": _LON, "lat": _LAT, "radius_m": 500, "limit": 50}
+#: 속성 필터를 쓰는 읽기 경로 전부.
+_READS: dict[str, Callable[[Any, list[str]], Awaitable[Any]]] = {
+    "map_items": lambda s, a: feature_repo.features_in_bbox(s, **_VIEW, attributes=a, limit=500),
+    "map_geometry": lambda s, a: feature_repo.features_in_bbox(
+        s, **_VIEW, attributes=a, include_geometry=True, limit=500
+    ),
+    "cluster": lambda s, a: feature_repo.cluster_features_in_bbox(
+        s, **_VIEW, cluster_unit="sigungu", attributes=a
+    ),
+    "cluster_points": lambda s, a: feature_repo.cluster_features_in_bbox(
+        s, **_VIEW, cluster_unit="sigungu", kinds=["place"], attributes=a
+    ),
+    "nearby_distance": lambda s, a: feature_repo.features_nearby(s, **_NEAR, attributes=a),
+    "nearby_name": lambda s, a: feature_repo.features_nearby(
+        s, **_NEAR, sort="name", attributes=a
+    ),
+    "search_bbox": lambda s, a: feature_repo.search_features(
+        s, bbox=_BBOX, attributes=a, page_size=50, include_total=True,
+        cursor_signing_key=_SIGNING_KEY,
+    ),
+    "search_name": lambda s, a: feature_repo.search_features(
+        s, q="속성필터테스트박물관", attributes=a, page_size=50, include_total=True,
+        cursor_signing_key=_SIGNING_KEY,
+    ),
+    "admin_map": lambda s, a: admin_feature_repo.admin_features_in_bbox(
+        s, **_VIEW, attributes=a
+    ),
+    "admin_cluster": lambda s, a: admin_feature_repo.cluster_admin_features_in_bbox(
+        s, **_VIEW, cluster_unit="sigungu", attributes=a
+    ),
+    "admin_list": lambda s, a: admin_feature_repo.list_admin_features(
+        s, q="속성필터테스트박물관", search_scope="feature", attributes=a, page_size=50
+    ),
+    "admin_list_by_name": lambda s, a: admin_feature_repo.list_admin_features(
+        s, attributes=a, sort="name", order="asc", page_size=50
+    ),
+}
+
+
+class _Recorder:
+    """읽기가 보낸 속성 조회를 기록한다. ``before``면 그 조회를 종전 SQL로 바꿔 보낸다."""
+
+    def __init__(self, session: AsyncSession, *, before: bool = False) -> None:
+        self._session = session
+        self._before = before
+        self.sent: list[tuple[str, Any]] = []
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._session, name)
+
+    async def execute(self, statement: Any, params: Any = None, **kwargs: Any) -> Any:
+        sql = str(getattr(statement, "text", statement))
+        if "FROM attribute_features)" in sql:
+            self.sent.append((sql, params))
+            if self._before:
+                statement = text(attribute_filter_before(sql))
+        return await self._session.execute(statement, params, **kwargs)
+
+
+@pytest.mark.parametrize("read", _READS)
+async def test_reads_match_the_previous_filter(migrated_session: AsyncSession, read: str) -> None:
+    session = migrated_session
+    await _seed(session)
+    for codes in (["barrier_free"], ["pet_friendly"], _CODES, ["barrier_free", "no_such_code"]):
+        async with session.begin_nested(), as_api_runtime(session):
+            current, before = _Recorder(session), _Recorder(session, before=True)
+            now = await _READS[read](current, codes)
+            assert now == await _READS[read](before, codes), codes
+        assert current.sent
+        assert before.sent
+
+
+async def test_attribute_filter_plan_ignores_work_mem(migrated_session: AsyncSession) -> None:
+    """속성 장소 집합을 후보 행마다 다시 훑거나 갈래마다 다시 만드는 계획이 없다."""
+    session = migrated_session
+    await _seed(session)
+    barrier = await _dataset_id(session, _BARRIER_FREE_DATASET)
+    params = {"lon": _LON, "lat": _LAT, "ts": _FETCHED, "dataset_id": barrier}
+    for statement in (
+        """
+        INSERT INTO feature.features (
+            feature_id, kind, name, category, coord,
+            lifecycle_state, publication_state, quality_state, updated_at,
+            sido_code, sigungu_code, legal_dong_code
+        )
+        SELECT CAST(md5('pa-plan:' || n) AS uuid), 'place', '속성계획 ' || n, '01040100',
+               x_extension.ST_SetSRID(x_extension.ST_MakePoint(
+                   CAST(:lon AS double precision) + n * 1e-7,
+                   CAST(:lat AS double precision)), 4326),
+               'active', 'published', 'valid', :ts, '26', '26440', '2644010100'
+        FROM generate_series(1, 20000) AS n
+        """,
+        """
+        INSERT INTO provider_sync.source_entities (
+            source_entity_key, provider_dataset_id, source_entity_type,
+            source_entity_id, first_seen_at, last_seen_at
+        )
+        SELECT 'pa-plan:' || n, :dataset_id, 'culture_place', 'pa-plan:' || n, :ts, :ts
+        FROM generate_series(1, 20000) AS n
+        """,
+        """
+        INSERT INTO provider_sync.source_links (
+            feature_id, source_entity_key, source_role, match_method, confidence
+        )
+        SELECT CAST(md5('pa-plan:' || n) AS uuid), 'pa-plan:' || n, 'enrichment',
+               'natural_key', 90
+        FROM generate_series(1, 20000) AS n
+        """,
+    ):
+        bound = {key: value for key, value in params.items() if f":{key}" in statement}
+        await session.execute(text(statement), bound)
+    for table in (
+        "feature.features", "feature.feature_cluster_points", "feature.dataset_place_attributes",
+        "provider_sync.source_entities", "provider_sync.source_links",
+    ):
+        await session.execute(text(f"ANALYZE {table}"))
+
+    async def _plan(sql: str, params: Any, work_mem: str) -> str:
+        await session.execute(text(f"SET LOCAL work_mem = '{work_mem}'"))
+        rows = await session.execute(text("EXPLAIN (COSTS OFF) " + sql), params)
+        return "\n".join(rows.scalars())
+
+    for name, read in _READS.items():
+        recorder = _Recorder(session)
+        await read(recorder, ["barrier_free"])
+        assert recorder.sent, name
+        for sql, params in recorder.sent:
+            for work_mem in ("64kB", "256MB"):
+                plan = await _plan(sql, params, work_mem)
+                # 속성 장소 집합은 갈래 수·크기와 상관없이 CTE에서 한 번만 만든다.
+                assert plan.count("CTE attribute_features\n") == 1, f"{name} {work_mem}\n{plan}"
+                assert plan.count("attribute_code = ANY (") == 1, f"{name} {work_mem}\n{plan}"
+                assert "width_bucket" in plan, f"{name} {work_mem}\n{plan}"

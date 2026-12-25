@@ -481,11 +481,11 @@ def test_docs_uis_absent_in_production_openapi_contract_kept() -> None:
 
 
 @pytest.mark.unit
-def test_public_unauthenticated_is_liveness_version_and_openapi_contract() -> None:
+def test_public_unauthenticated_is_status_probes_and_openapi_contract() -> None:
     matrix = build_route_policy_matrix(_representative_app())
     paths = {row.path for row in matrix if row.policy is RoutePolicy.PUBLIC_UNAUTHENTICATED}
     # D-1: interactive docs UI는 여기 없다(→ debug). 기계 판독 계약만 유지.
-    assert paths == {"/health", "/version", "/openapi.json"}
+    assert paths == {"/health", "/readyz", "/version", "/openapi.json"}
     for row in matrix:
         if row.policy is RoutePolicy.PUBLIC_UNAUTHENTICATED:
             assert row.observed_enforcement == ()

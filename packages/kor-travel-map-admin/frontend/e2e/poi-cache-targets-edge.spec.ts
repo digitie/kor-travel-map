@@ -11,7 +11,7 @@ import { installInertOpsLiveWebSocket } from "./ws-isolation";
  * 건드리지 않는 분기만 더한다:
  *   1. cursor 페이지네이션: '다음'이 keyset cursor를 실어 page를 전진시키고
  *      next_cursor=null에서 소진(버튼 enabled/disabled 전이 포함).
- *   2. 빈 목록 placeholder('데이터가 없습니다.') + 'page 1 · 0 rows'.
+ *   2. 빈 목록 placeholder('데이터가 없습니다.') + '1쪽 · 0건'.
  *   3. 목록 로드 실패: destructive Alert(role=alert) 'target 처리 실패'.
  *   4. nearby 조회 실패: 별도 destructive Alert '주변 feature 조회 실패'.
  *   5. upsert body가 scope_mode='sigungu_by_radius' 선택을 싣고 on_conflict='move'
@@ -213,9 +213,9 @@ test.describe("/admin/poi-cache-targets (edge/depth)", () => {
       page.getByRole("heading", { level: 1, name: "POI 캐시 대상" }),
     ).toBeVisible();
 
-    // 로드: 1페이지 행 + 'page 1 ·' 지시자.
+    // 로드: 1페이지 행 + '1쪽 ·' 지시자.
     await expect(page.getByRole("row", { name: /Page1 target/ })).toBeVisible();
-    await expect(page.getByText("page 1 ·")).toBeVisible();
+    await expect(page.getByText("1쪽 ·")).toBeVisible();
 
     const next = page.getByRole("button", { name: "다음" });
     const prev = page.getByRole("button", { name: "이전" });
@@ -228,7 +228,7 @@ test.describe("/admin/poi-cache-targets (edge/depth)", () => {
     // 2페이지로 전진.
     await expect(page.getByRole("row", { name: /Page2 target/ })).toBeVisible();
     await expect(page.getByRole("row", { name: /Page1 target/ })).toHaveCount(0);
-    await expect(page.getByText("page 2 ·")).toBeVisible();
+    await expect(page.getByText("2쪽 ·")).toBeVisible();
 
     // 두 번째 GET이 keyset cursor='cursor-page-2'를 실었는지(docs/architecture/rest-api.md §1.6
     // page_size+cursor) — 캡처한 cursor 배열을 poll.
@@ -244,7 +244,7 @@ test.describe("/admin/poi-cache-targets (edge/depth)", () => {
     // 서빙될 수 있으므로 refetch/GET 카운트가 아니라 UI 상태(행 + 지시자)만 단언.
     await prev.click();
     await expect(page.getByRole("row", { name: /Page1 target/ })).toBeVisible();
-    await expect(page.getByText("page 1 ·")).toBeVisible();
+    await expect(page.getByText("1쪽 ·")).toBeVisible();
   });
 
   test("empty state: 항목 0건이면 '데이터가 없습니다.' placeholder", async ({
@@ -266,8 +266,8 @@ test.describe("/admin/poi-cache-targets (edge/depth)", () => {
     // getByText('데이터가 없습니다.')는 2개 노드와 매치(Nearby는 target 미선택이라 비어있음).
     await expect(page.getByText("데이터가 없습니다.")).toHaveCount(2);
 
-    // Targets 카드 지시자: 'page 1 · 0 rows'.
-    await expect(page.getByText("page 1 · 0 rows")).toBeVisible();
+    // Targets 카드 지시자: '1쪽 · 0건'.
+    await expect(page.getByText("1쪽 · 0건")).toBeVisible();
 
     // next_cursor=null → '다음' disabled, cursorStack 비어있음 → '이전' disabled.
     await expect(page.getByRole("button", { name: "다음" })).toBeDisabled();
@@ -354,7 +354,7 @@ test.describe("/admin/poi-cache-targets (edge/depth)", () => {
       .getByRole("alert")
       .filter({ hasText: "주변 feature 조회 실패" });
     await expect(alert).toBeVisible();
-    await expect(page.getByText("Nearby features")).toBeVisible();
+    await expect(page.getByText("주변 Feature", { exact: true })).toBeVisible();
 
     // by-target 요청이 external_system=external-app & target_key=mock-target-1을 실었는지.
     await expect.poll(() => nearbyExternal).toBe("external-app");
@@ -451,7 +451,7 @@ test.describe("/admin/poi-cache-targets (edge/depth)", () => {
     const row = page.getByRole("row", { name: /Stale delete target/ });
     await expect(row).toBeVisible();
     await row.click();
-    const nearbyPanelHeader = page.getByText("Nearby features").locator("..");
+    const nearbyPanelHeader = page.getByText("주변 Feature", { exact: true }).locator("..");
     await expect(
       nearbyPanelHeader.getByText("external-app/mock-target-1", { exact: true }),
     ).toBeVisible();

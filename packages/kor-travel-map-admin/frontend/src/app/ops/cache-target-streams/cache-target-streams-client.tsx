@@ -238,7 +238,7 @@ const streamColumns: ColumnDef<CacheTargetStreamStatus, unknown>[] = [
   },
   {
     id: "relay",
-    header: "relay backlog",
+    header: "전달 대기",
     enableSorting: false,
     cell: ({ row }) => (
       <span className="text-xs tabular-nums">
@@ -250,14 +250,14 @@ const streamColumns: ColumnDef<CacheTargetStreamStatus, unknown>[] = [
   },
   {
     accessorKey: "deadCount",
-    header: "dead",
+    header: "전달 실패",
     enableSorting: false,
     meta: { align: "right" } satisfies DataTableColumnMeta,
     cell: ({ row }) => formatCount(row.original.deadCount),
   },
   {
     accessorKey: "supersededCount",
-    header: "superseded",
+    header: "대체됨",
     enableSorting: false,
     meta: { align: "right" } satisfies DataTableColumnMeta,
     cell: ({ row }) => formatCount(row.original.supersededCount),
@@ -277,7 +277,7 @@ const streamColumns: ColumnDef<CacheTargetStreamStatus, unknown>[] = [
 const deadLetterColumns: ColumnDef<CacheTargetDeadLetter, unknown>[] = [
   {
     id: "event",
-    header: "event",
+    header: "이벤트",
     enableSorting: false,
     cell: ({ row }) => (
       <>
@@ -290,7 +290,7 @@ const deadLetterColumns: ColumnDef<CacheTargetDeadLetter, unknown>[] = [
   },
   {
     accessorKey: "targetKey",
-    header: "target",
+    header: "대상",
     enableSorting: false,
     cell: ({ row }) => (
       <span className="font-mono text-xs">{row.original.targetKey}</span>
@@ -355,7 +355,7 @@ function StreamSummary({
       items={[
         {
           key: "streams",
-          label: "stream",
+          label: "스트림",
           value: streams.length,
           unit: "개",
           caption: selectedStream
@@ -364,14 +364,14 @@ function StreamSummary({
         },
         {
           key: "backlog",
-          label: "relay backlog",
+          label: "전달 대기",
           value: totalBacklog,
           unit: "건",
           caption: "pending + lease + retry",
         },
         {
           key: "dead",
-          label: "dead / blocked",
+          label: "전달 실패 / 막힘",
           value: totalDead,
           unit: "건",
           tone: totalDead > 0 || blockedStreams > 0 ? "destructive" : "success",
@@ -379,14 +379,14 @@ function StreamSummary({
         },
         {
           key: "checksum",
-          label: "snapshot checksum",
+          label: "스냅숏 체크섬",
           value: snapshot ? (
             <span className="font-mono text-sm slashed-zero">
               {shortId(snapshot.merkleRoot, 18)}
             </span>
           ) : null,
           caption: snapshot
-            ? `${formatCount(snapshot.count)} rows`
+            ? `${formatCount(snapshot.count)}행`
             : "snapshot 없음",
         },
       ]}
@@ -460,7 +460,7 @@ function StreamStatusSection({
                 mono: true,
               },
               {
-                label: "snapshot",
+                label: "스냅숏",
                 value: selectedStream.lastSnapshot?.snapshotId ?? null,
                 mono: true,
               },
@@ -561,7 +561,7 @@ function DeadLetterRecoverySection({
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_var(--rail)]">
       <SectionCard
         description="poison event와 replay 전 확인해야 할 delivery fingerprint입니다."
-        title="Dead letter"
+        title="전달 실패 목록"
       >
         <DataTable
           ariaLabel="cache target dead letter"
@@ -593,7 +593,7 @@ function DeadLetterRecoverySection({
               className="text-xs font-semibold text-text-primary"
               id="cache-recovery-replay"
             >
-              Dead replay
+              전달 실패 재전송
             </h4>
             {selectedDeadLetter ? (
               <DetailList
@@ -649,7 +649,7 @@ function DeadLetterRecoverySection({
               className="text-xs font-semibold text-text-primary"
               id="cache-recovery-reconcile"
             >
-              Reconciliation
+              대조
             </h4>
             <p className="text-xs text-text-secondary">
               {selectedStream

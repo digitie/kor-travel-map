@@ -21,9 +21,12 @@ from kortravelmap.client import (
     dedup_regression_metadata,
 )
 from kortravelmap.core.dedup import DedupCandidate
+from kortravelmap.dto import Address, Coordinate
+from kortravelmap.infra.admin_feature_code_check_repo import AdminFeatureCodeCheck
 from kortravelmap.infra.consistency import CaseResult, ConsistencyReport
 from kortravelmap.infra.dedup_refresh_repo import DedupRefreshScope
 from kortravelmap.infra.dedup_repo import DedupQueueResult
+from kortravelmap.infra.feature_repo import BaseReprojectionBacklog
 from kortravelmap.infra.search_prominence_repo import SearchProminenceRefreshResult
 
 import kortravelmap.dagster.maintenance as maintenance_mod
@@ -161,6 +164,14 @@ class _Client:
     async def purge_ops_records(self, purge: Any) -> dict[str, object]:
         self.ops_purge_calls = getattr(self, "ops_purge_calls", 0) + 1
         return {"purged": {"ops.ops_log": 3}, "errors": {}}
+
+    async def read_base_reprojection_backlog(self) -> BaseReprojectionBacklog:
+        return BaseReprojectionBacklog(queued=0, held=0, oldest_age_seconds=0)
+
+    async def list_admin_feature_code_checks(
+        self, *, days: int, limit: int
+    ) -> list[AdminFeatureCodeCheck]:
+        return []
 
     async def refresh_search_prominence(self) -> SearchProminenceRefreshResult:
         self.prominence_calls = getattr(self, "prominence_calls", 0) + 1
@@ -331,7 +342,7 @@ def test_consistency_dedup_refresh_job_executes_configured_scopes() -> None:
                 },
             }
         },
-        resources={"kor_travel_map_client": client},
+        resources={"kor_travel_map_client": client, "reverse_geocoder": None},
     )
 
     assert result.success
@@ -409,7 +420,7 @@ def test_refresh_dedup_uses_default_scopes_when_config_empty() -> None:
     client = _Client()
 
     result = consistency_dedup_refresh_job.execute_in_process(
-        resources={"kor_travel_map_client": client},
+        resources={"kor_travel_map_client": client, "reverse_geocoder": None},
     )
 
     assert result.success
@@ -587,7 +598,7 @@ def test_dedup_refresh_final_attempt_still_writes_consistency_report(
     client = _FailingPairClient()
 
     result = consistency_dedup_refresh_job.execute_in_process(
-        resources={"kor_travel_map_client": client},
+        resources={"kor_travel_map_client": client, "reverse_geocoder": None},
         raise_on_error=False,
     )
 
@@ -664,7 +675,9 @@ def test_consistency_check_is_an_independent_first_branch() -> None:
     assert int(maintenance_mod.CONSISTENCY_CHECK_STEP_PRIORITY) > 0
 
     client = _Client()
-    result = job_def.execute_in_process(resources={"kor_travel_map_client": client})
+    result = job_def.execute_in_process(
+        resources={"kor_travel_map_client": client, "reverse_geocoder": None}
+    )
     assert result.success
     assert client.order[0] == "consistency"
     assert client.order.count("consistency") == 1
@@ -1270,7 +1283,7 @@ _PairKey = tuple[str, str | None, str, str | None]
 def _default_pair_calls() -> tuple[_Client, dict[_PairKey, dict[str, object]]]:
     client = _Client()
     result = consistency_dedup_refresh_job.execute_in_process(
-        resources={"kor_travel_map_client": client},
+        resources={"kor_travel_map_client": client, "reverse_geocoder": None},
     )
     assert result.success
     by_key = {
@@ -1484,7 +1497,7 @@ def test_configured_pair_dispatches_match_radius_and_route_overlap() -> None:
                 }
             }
         },
-        resources={"kor_travel_map_client": client},
+        resources={"kor_travel_map_client": client, "reverse_geocoder": None},
     )
     assert result.success
     assert client.pair_options == [{"max_distance_m": 250.0, "match": "same_name"}]
@@ -1520,7 +1533,7 @@ def test_configured_pair_rejects_invalid_rule(pair_extra: dict[str, object]) -> 
                 }
             }
         },
-        resources={"kor_travel_map_client": client},
+        resources={"kor_travel_map_client": client, "reverse_geocoder": None},
         raise_on_error=False,
     )
     assert not result.success
@@ -1542,3 +1555,63 @@ def test_default_city_park_tourapi_pair_scopes_park_code() -> None:
     right = cast(DedupRefreshScope, call["right"])
     assert right.categories == ("01050200",)
     assert left.limit >= 20_000
+
+
+@pytest.mark.parametrize(
+    ("backlog", "reasons"),
+    [
+        (BaseReprojectionBacklog(queued=0, held=0, oldest_age_seconds=0), []),
+        (BaseReprojectionBacklog(queued=2, held=0, oldest_age_seconds=172_800), []),
+        (BaseReprojectionBacklog(queued=2, held=0, oldest_age_seconds=172_801), ["oldest_age"]),
+        (BaseReprojectionBacklog(queued=1, held=1, oldest_age_seconds=60), ["held"]),
+    ],
+    ids=["empty", "at-limit", "old", "held"],
+)
+async def test_reprojection_queue_alert(
+    backlog: BaseReprojectionBacklog, reasons: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _Client()
+
+    async def _read() -> BaseReprojectionBacklog:
+        return backlog
+
+    client.read_base_reprojection_backlog = _read  # type: ignore[method-assign]
+    context = build_op_context(resources={"kor_travel_map_client": client})
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        context.log, "warning", lambda message, *args, **_kwargs: warnings.append(message)
+    )
+    result = await maintenance_mod.check_base_reprojection_queue_op(context)  # type: ignore[misc]
+    assert result["alert_reasons"] == reasons
+    assert result["alert"] is bool(reasons)
+    assert ["base 재투영 대기열 alert" in message for message in warnings] == [True] * bool(reasons)
+
+
+async def test_admin_feature_codes_are_compared_with_the_geocoded_code() -> None:
+    client = _Client()
+    checks = [
+        AdminFeatureCodeCheck(str(n), 127.0 + n, 37.5, "1111010100") for n in range(3)
+    ]
+    recorded: list[tuple[str, str]] = []
+
+    async def _list(*, days: int, limit: int) -> list[AdminFeatureCodeCheck]:
+        return checks
+
+    async def _record(check: AdminFeatureCodeCheck, *, geo_legal_dong_code: str) -> bool:
+        recorded.append((check.feature_id, geo_legal_dong_code))
+        return geo_legal_dong_code != check.legal_dong_code
+
+    async def _reverse(coord: Coordinate) -> Address | None:
+        return {
+            "127.0": Address(bjd_code="1111010100"),
+            "128.0": Address(bjd_code="2611010100"),
+        }.get(str(coord.lon))
+
+    client.list_admin_feature_code_checks = _list  # type: ignore[method-assign]
+    client.record_admin_feature_code_check = _record  # type: ignore[attr-defined]
+    context = build_op_context(
+        resources={"kor_travel_map_client": client, "reverse_geocoder": _reverse}
+    )
+    result = await maintenance_mod.check_admin_feature_codes_op(context)  # type: ignore[misc]
+    assert recorded == [("0", "1111010100"), ("1", "2611010100")]
+    assert result == {"checked": 3, "unanswered": 1, "opened": 1}

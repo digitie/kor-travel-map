@@ -119,7 +119,7 @@ debug 표면은 origin이 허용 목록에 있어도 CORS를 광고하지 않는
   **+ `/v1/admin/*`·`/v1/ops/*`·`/v1/debug/*`**(ADR-048이 #317의 admin 비버저닝을 supersede).
   `/tripmate/*` namespace는 **제거**(kor-travel-map은 PinVi에만 묶이지 않음) — batch는
   `/v1/features/batch`로 일반화.
-- **비버저닝 고정**: `/health`·`/version`. 경로별 shim 금지(ADR-046) — mount 1곳 전환.
+- **비버저닝 고정**: `/health`·`/readyz`·`/version`. 경로별 shim 금지(ADR-046) — mount 1곳 전환.
 - **무-호환 clean cut(ADR-048, 사용자 지시)**: 호환성은 고려하지 않는다. 구 unprefixed
   경로·호환 alias를 유지하지 않고 `/v1`로 **즉시 단일 전환**한다(이중 코드경로 제거). 소비자
   (PinVi)는 안정 spec commit 기준으로 lockstep 추종(T-181) — 별도 dual-support 창 없음.
@@ -137,7 +137,7 @@ debug 표면은 origin이 허용 목록에 있어도 CORS를 광고하지 않는
   consumer security에는 노출하지 않는다.
 - `POST /v1/features/batch`는
   `RoutePolicy.SERVICE`이며 `ServiceToken`(`X-Kor-Travel-Map-Service-Token`) 전용이다.
-  `/health`·`/version`·기계 판독 `/openapi.json`만 public-unauthenticated다.
+  `/health`·`/readyz`·`/version`·기계 판독 `/openapi.json`만 public-unauthenticated다.
 - `/v1/admin/*`는 trusted Admin BFF, `/v1/ops/*`는 경로·method별 Admin BFF 또는 제한된
   ops principal, `/metrics`는 metrics token을 사용한다. production은 필요한 secret이나 public
   key gate가 빠진 구성을 기동 전에 거부한다.
@@ -360,10 +360,12 @@ Python `str.isspace()` 공백 집합 제거 → 소문자 → 다시 NFC다(SQL�
 
 > 본 문서가 전 표면 계약 정본이다.
 
-### 2.1 Liveness (비버저닝)
+### 2.1 상태 확인 (비버저닝)
 ```
-GET /health        GET /version
+GET /health        GET /readyz        GET /version
 ```
+`/readyz`는 DB와 PostGIS를 확인해 200 또는 503을 낸다. 본문에는 `ok`/`degraded`만 있고, 컴포넌트별 까닭은
+`/v1/ops/health-deep`에서 본다.
 
 ### 2.2 `/v1/features/*` — 조회 (user+admin 공용)
 ```

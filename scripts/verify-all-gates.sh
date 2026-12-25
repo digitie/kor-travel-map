@@ -239,19 +239,13 @@ if ! py 'python -c "import sys; sys.exit(sys.version_info[:2] != (3, 14))"'; the
   exit 98
 fi
 
-echo "===== common-repo-tooling.yml"
-# 조각·원장·alembic·가림 검사는 common 재사용 workflow가 돌린다(common `docs/runbooks/repo-tooling.md`).
-# 로컬은 형제 checkout의 같은 도구를 쓴다 — `COMMON_ROOT`가 workflow에 고정한 commit과 같은 ref여야
-# 한다. 도구는 `git`을 쓴다. 워크트리의 `.git`이 Windows 경로를 담고 있어 WSL/컨테이너에서는
-# "not a git repository"로 죽는다 — Git Bash 쪽에서 돌려야 한다.
+echo "===== ci.yml policy"
+# 의존성, 채택 범위, 조각, 할 일 원장, migration, 운영 정보 가림, 경보 규칙을 kor-travel-common.policy.toml대로 본다.
+# policy.py가 ci.yml에 고정한 commit의 검사기를 내려받아 쓰므로 CI와 결과가 같다. 도구는 `git`을 쓴다.
+# 워크트리의 `.git`이 Windows 경로를 담고 있어 WSL/컨테이너에서는 "not a git repository"로 죽는다 —
+# Git Bash 쪽에서 돌려야 한다.
 COMMON_ROOT="${KTM_COMMON_ROOT:-$ROOT/../kor-travel-common}"
-run_gate "Common 채택 계약" host_py 'python3 -IB "${COMMON_ROOT}/tools/consumer_adoption.py" --base origin/main --repo kor-travel-map --app packages/kor-travel-map-admin/frontend --lock npm package-lock.json packages/kor-travel-map-admin/frontend --lock requirements docker/constraints-dagster.txt docker --palette packages/kor-travel-map-admin/frontend/src/app/globals.css both text-primary text-secondary surface-page --ux packages/kor-travel-map-admin/frontend'
-run_gate "조각 형식" host_py 'python -X utf8 "$COMMON_ROOT/tools/fragments.py" --root . check'
-run_gate "조각 규칙" host_py 'python -X utf8 "$COMMON_ROOT/tools/fragments.py" --root . policy --base origin/main'
-run_gate "task 원장 규약" host_py 'python -X utf8 "$COMMON_ROOT/tools/task_ledger.py" --root . lint'
-run_gate "task 원장 삭제 게이트" host_py 'python -X utf8 "$COMMON_ROOT/tools/task_ledger.py" --root . deletions --base origin/main'
-run_gate "alembic 규약" host_py 'python -X utf8 "$COMMON_ROOT/tools/alembic_lint.py" --root . --require-path-literals'
-run_gate "운영 정보 가림" host_py 'python -X utf8 "$COMMON_ROOT/tools/check_prod_redaction.py" --root . --patterns .prod-redaction-patterns --scope docs --all'
+run_gate "공통 정책" host_py 'python -X utf8 "$COMMON_ROOT/tools/policy.py" --root . --base origin/main'
 
 echo "===== lint.yml"
 # provider 핀이 provider 기본 브랜치에 머지된 커밋인지 — GitHub 공개 저장소의 커밋 그래프를 받는다.

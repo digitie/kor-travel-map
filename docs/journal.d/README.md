@@ -11,7 +11,7 @@ PR은 `docs/journal.md`를 직접 고치지 않고 **이 디렉터리에 자기 
 - **내용**: 지금까지 `journal.md` 상단에 쓰던 항목 그대로. 첫 줄은 `## YYYY-MM-DD — 제목`,
   `# ` 제목 금지, 한 조각에 `## ` 항목 여러 개 가능(같은 PR의 후속 기록은 같은 조각 위쪽에).
   PR이 남긴 후속 단계는 `- 다음:` 줄로 적는다 — `docs/resume.md`는 PR마다 고치지 않는다.
-- `docs/journal.md`에 직접 제목 줄을 더하면 CI(`common-repo-tooling.yml` fragments job의 `policy`)가 거절한다.
+- `docs/journal.md`에 직접 제목 줄을 더하면 CI(`policy` job의 조각 검사)가 거절한다.
 - **읽기**: 아직 접히지 않은 최신 기록은 여기 있다. 머지 순서대로 보려면
   `python ../kor-travel-common/tools/fragments.py --root . print journal`(무엇이 어디로 접힐지 요약은 `python ../kor-travel-common/tools/fragments.py --root . status`).
 - 이 `README.md`는 조각이 아니다(디렉터리를 비워도 남게 하는 자리).

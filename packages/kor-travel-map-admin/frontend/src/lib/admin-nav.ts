@@ -11,7 +11,6 @@ import type { AppMenuGroup } from "@kor-travel/ui/app-menu";
 import { activeOpsMenuId, opsMenuGroups } from "@kor-travel/ui/ops";
 import type { ReactNode } from "react";
 
-import { ADMIN_BRAND } from "./admin-brand";
 
 export const MAP_OPS_ROUTES = {
   overview: "/ops",
@@ -189,8 +188,6 @@ export function adminAreaFor(pathname: string): string | undefined {
   return activeAdminNavItem(pathname)?.section;
 }
 
-const DOCUMENT_TITLE_SUFFIX = ADMIN_BRAND;
-
 /**
  * 공통 `formatAdminTitle`(`@kor-travel/ui/admin-shell`)과 같은 규칙의 "영역 - 페이지".
  * 그 모듈은 `"use client"`라 서버 컴포넌트의 `metadata`에서 호출할 수 없어 여기 둔다 —
@@ -208,9 +205,29 @@ export function formatAreaTitle(
 }
 
 /**
- * 페이지 metadata용 문서 제목. 상단 바 h1과 같은 "영역 - 페이지"에 서비스 이름을 붙여
- * 여러 관리자 탭 사이에서도 구분되게 한다. 영역은 `href`의 nav 그룹에서 유도한다.
+ * 페이지 metadata용 문서 제목. 공용 `AdminShell`이 탭 제목을 상단 바와 같은 "영역 - 페이지"로
+ * 맞추므로 여기서도 같은 글을 준다. 다르면 화면이 준비될 때 탭 제목이 바뀐다.
  */
 export function adminDocumentTitle(href: string, page: string): string {
-  return `${formatAreaTitle(adminAreaFor(href), page)} | ${DOCUMENT_TITLE_SUFFIX}`;
+  return formatAreaTitle(adminAreaFor(href), page);
+}
+
+/**
+ * 상단 바 제목과 다른 탭 제목을 쓰는 하위 화면. 여러 탭에서 구분되게 장소 ID나 화면 이름을 넣는다.
+ * 페이지 metadata와 셸(`documentTitle`)이 같은 값을 쓴다. 나머지 화면은 `undefined`다.
+ */
+export function adminSubpageDocumentTitle(pathname: string): string | undefined {
+  const feature = /^\/features\/([^/]+)$/.exec(pathname);
+  if (feature) return adminDocumentTitle(pathname, `Feature 상세 ${decodePathSegment(feature[1])}`);
+  if (pathname === `${MAP_COLLECTIONS_HREF}/load`) return adminDocumentTitle(pathname, "수집 부하");
+  if (pathname.startsWith(`${MAP_COLLECTIONS_HREF}/`)) return adminDocumentTitle(pathname, "수집 설명");
+  return undefined;
+}
+
+function decodePathSegment(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }

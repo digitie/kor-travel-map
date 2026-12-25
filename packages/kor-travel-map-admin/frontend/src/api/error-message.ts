@@ -1,4 +1,5 @@
 import { DEFAULT_STATUS_MESSAGES, errorFactsFromBody } from "@kor-travel/ui/human-error";
+import { splitRequestId, withRequestId } from "@kor-travel/ui/request-id";
 
 /**
  * 실패한 응답을 화면에 보일 한 문장으로 바꾼다. 서버가 쓴 설명이 없으면 상태별 공용 문구를 쓰고,
@@ -14,15 +15,10 @@ export function responseErrorMessage(response: Response, body: string, note = ""
     serverMessage?.trim() ||
     DEFAULT_STATUS_MESSAGES[response.status]?.title ||
     "요청을 처리하지 못했습니다.";
-  const id = requestId || bodyRequestId(body);
-  return `${text}${note} (${id ? `요청 번호 ${id}` : `HTTP ${response.status}`})`;
+  return `${text}${note} (${requestId ? `요청 번호 ${requestId}` : `HTTP ${response.status}`})`;
 }
 
-function bodyRequestId(body: string): string | null {
-  try {
-    const id = (JSON.parse(body) as { request_id?: unknown } | null)?.request_id;
-    return typeof id === "string" && id ? id : null;
-  } catch {
-    return null;
-  }
+/** 화면이 정한 실패 문구에 받은 오류의 요청 번호를 붙인다. 응답을 받지 못한 오류면 문구만 준다. */
+export function failureMessage(message: string, error: unknown): string {
+  return withRequestId(message, error instanceof Error ? splitRequestId(error.message).requestId : null);
 }

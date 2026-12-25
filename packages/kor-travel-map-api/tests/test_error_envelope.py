@@ -194,7 +194,9 @@ def test_request_validation_error_uses_error_envelope() -> None:
     assert body["detail"] == "요청 값이 올바르지 않습니다."
     assert body["errors"]
     for error in body["errors"]:
-        assert set(error) == {"loc", "msg", "type"}
+        assert set(error) == {"field", "message", "loc", "msg", "type"}
+        assert error["message"] == error["msg"]
+        assert error["field"] == ".".join(str(part) for part in error["loc"])
     assert body["request_id"]
 
 

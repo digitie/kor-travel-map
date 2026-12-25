@@ -1,4 +1,6 @@
-"""460: ``facility_info.visitor_info``는 원천 소유다 — override가 덮거나 굳히지 않는다(ADR-126).
+"""``facility_info``의 원천 소유 키는 override가 덮거나 굳히지 않는다(ADR-126, 460·490).
+
+``visitor_info``(460)와 교통 조회 키 ``transport_ref``(490)가 같은 규칙을 따른다.
 
 실제 owned PG에서 두 루틴을 부른다(synthetic source — provider SDK 증거가 아니다).
 
@@ -44,6 +46,8 @@ pytestmark = pytest.mark.integration
 _ACTOR = "admin:460-test"
 _V1 = {"source": "tourapi", "attribution": "한국관광공사", "usage_hours": "09:00~18:00"}
 _V2 = {"source": "tourapi", "attribution": "한국관광공사", "usage_hours": "10:00~17:00"}
+_REF1 = {"kind": "airport", "iata_code": "GMP"}
+_REF2 = {"kind": "airport", "iata_code": "ICN"}
 
 
 async def _facility(session: AsyncSession, seed: dict[str, object]) -> object:
@@ -93,32 +97,38 @@ async def _author_bypassing_python(
     )
 
 
-async def test_override_neither_freezes_nor_overwrites_visitor_info(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize(
+    ("key", "v1", "v2"),
+    [("visitor_info", _V1, _V2), ("transport_ref", _REF1, _REF2)],
+)
+async def test_override_neither_freezes_nor_overwrites_provider_keys(  # type: ignore[no-untyped-def]
+    scalar_engines, key, v1, v2
+) -> None:
     admin, runtime = scalar_engines
     seed = await _seed(admin, "place")
     async with AsyncSession(runtime) as session, session.begin():
         await _gate(session)
-        await _patch(session, seed, {"place.facility_info": {"note": "원천1", "visitor_info": _V1}})
+        await _patch(session, seed, {"place.facility_info": {"note": "원천1", key: v1}})
         # 운영자가 facility_info를 고친다(방문 안내 없이) — 현재 방문 안내는 그대로 남는다.
         await _author(session, seed, {"note": "운영자"})
-        assert await _facility(session, seed) == {"note": "운영자", "visitor_info": _V1}
+        assert await _facility(session, seed) == {"note": "운영자", key: v1}
 
     async with AsyncSession(runtime) as session, session.begin():
         await _gate(session)
         # 원천이 바뀌면 override가 있어도 방문 안내만 원천 값으로 바뀐다(굳지 않는다).
-        await _patch(session, seed, {"place.facility_info": {"note": "원천2", "visitor_info": _V2}})
-        assert await _facility(session, seed) == {"note": "운영자", "visitor_info": _V2}
+        await _patch(session, seed, {"place.facility_info": {"note": "원천2", key: v2}})
+        assert await _facility(session, seed) == {"note": "운영자", key: v2}
         # 원천이 방문 안내를 빼면 지운다.
         await _patch(session, seed, {"place.facility_info": {"note": "원천3"}})
         assert await _facility(session, seed) == {"note": "운영자"}
 
     async with AsyncSession(runtime) as session, session.begin():
         await _gate(session)
-        await _patch(session, seed, {"place.facility_info": {"note": "원천4", "visitor_info": _V1}})
+        await _patch(session, seed, {"place.facility_info": {"note": "원천4", key: v1}})
         # Python 경계를 우회해 DB에 방문 안내를 보내도 운영자 값은 버려지고 현재 값이 남는다.
-        await _author_bypassing_python(session, seed, {"note": "운영자2", "visitor_info": _V2})
-        assert await _facility(session, seed) == {"note": "운영자2", "visitor_info": _V1}
-        # override 원장(감사·Overrides 표)에도 운영자 visitor_info가 남지 않는다.
+        await _author_bypassing_python(session, seed, {"note": "운영자2", key: v2})
+        assert await _facility(session, seed) == {"note": "운영자2", key: v1}
+        # override 원장(감사·Overrides 표)에도 운영자가 보낸 그 키가 남지 않는다.
         assert await session.scalar(
             text(
                 "SELECT override_value FROM ops.feature_overrides "
@@ -134,7 +144,7 @@ async def test_override_neither_freezes_nor_overwrites_visitor_info(scalar_engin
             ),
             seed,
         )
-        assert stored == {"note": "원천4", "visitor_info": _V1}
+        assert stored == {"note": "원천4", key: v1}
 
     async with AsyncSession(runtime) as session, session.begin():
         await _gate(session)
@@ -150,7 +160,7 @@ async def test_override_neither_freezes_nor_overwrites_visitor_info(scalar_engin
             command_id=command,
             field_paths=["place.facility_info"],
         )
-        assert await _facility(session, seed) == {"note": "원천4", "visitor_info": _V1}
+        assert await _facility(session, seed) == {"note": "원천4", key: v1}
 
 
 async def test_patch_without_override_still_writes_whole_column(scalar_engines) -> None:  # type: ignore[no-untyped-def]
@@ -168,8 +178,9 @@ _PROXY = "visitor-460-local-proxy-credential-0000000000000"
 
 
 @pytest.mark.parametrize("route", ["field-overrides", "patch"])
-async def test_admin_routes_reject_operator_visitor_info_with_422(  # type: ignore[no-untyped-def]
-    scalar_engines, route
+@pytest.mark.parametrize(("key", "value"), [("visitor_info", _V2), ("transport_ref", _REF2)])
+async def test_admin_routes_reject_provider_owned_keys_with_422(  # type: ignore[no-untyped-def]
+    scalar_engines, route, key, value
 ) -> None:
     """공개 관리자 라우트 둘(POST …/field-overrides·PATCH) 모두 422이고 원장·값이 그대로다."""
     admin, runtime = scalar_engines
@@ -199,7 +210,7 @@ async def test_admin_routes_reject_operator_visitor_info_with_422(  # type: igno
         "Idempotency-Key": str(uuid4()),
         "If-Match": revision_etag(revision),
     }
-    facility = {"note": "운영자", "visitor_info": _V2}
+    facility = {"note": "운영자", key: value}
     url = "/v1/admin/features/" + str(seed["feature"])
     if route == "patch":
         method, body = "PATCH", {"reason": "visitor-460", "detail": {"facility_info": facility}}
@@ -212,7 +223,7 @@ async def test_admin_routes_reject_operator_visitor_info_with_422(  # type: igno
     ) as client:
         response = await client.request(method, url, headers=headers, json=body)
     assert response.status_code == 422, response.text
-    assert "facility_info.visitor_info" in response.text
+    assert f"facility_info.{key}" in response.text
     async with AsyncSession(admin) as session:
         assert await _facility(session, seed) == {"note": "원천", "visitor_info": _V1}
         assert await session.scalar(

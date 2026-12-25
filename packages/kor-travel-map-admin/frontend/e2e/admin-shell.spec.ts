@@ -114,7 +114,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       // 앱 설명 문구(예전 rail 워드마크 옆 "admin")는 어디에도 없다.
       await expect(page.getByText("admin", { exact: true })).toHaveCount(0);
 
-      await expect(page).toHaveTitle("모니터링 - 로그·요청 타임라인 | kor-travel-map");
+      await expect(page).toHaveTitle("모니터링 - 로그·요청 타임라인");
       await expectAdminShellWidth(page, { width: viewport.width });
     });
   }
@@ -153,7 +153,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       expect(ssrHeadings((await response?.text()) ?? "")).toEqual([title]);
       const heading = page.getByRole("heading", { level: 1 });
       await expect(heading).toHaveText(title);
-      await expect(page).toHaveTitle(`${title} | kor-travel-map`);
+      await expect(page).toHaveTitle(title);
       await waitForAnimations(page);
       expect(
         await page.evaluate(
@@ -427,6 +427,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
 
   test("mobile: 상단 바 버튼은 터치 표적 44px 이상, 데스크톱 밀도는 그대로", async ({
     page,
+    hasTouch,
   }) => {
     await page.setViewportSize(MOBILE);
     await page.goto("/ops/logs?tab=system");
@@ -456,11 +457,11 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     // 상단 바는 여전히 한 줄(48px 안팎)이다.
     expect((await header.boundingBox())?.height).toBeLessThanOrEqual(56);
 
-    // 데스크톱은 기존 밀도(공통 Button 기본 h-8 = 32px)를 유지한다.
+    // 데스크톱은 기존 밀도(공통 Button 기본 h-8 = 32px)를 유지한다. 넓어도 손가락으로 쓰면 44px다.
     await page.setViewportSize(DESKTOP);
     await expect
       .poll(async () => (await refresh.boundingBox())?.height)
-      .toBe(32);
+      .toBe(hasTouch ? 44 : 32);
   });
 });
 

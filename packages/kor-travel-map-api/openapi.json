@@ -23492,6 +23492,11 @@
               }
             ]
           },
+          "overlap_pending": {
+            "default": false,
+            "title": "Overlap Pending",
+            "type": "boolean"
+          },
           "problem": {
             "anyOf": [
               {
@@ -23517,6 +23522,11 @@
               }
             ],
             "title": "Recent Together"
+          },
+          "recent_together_pending": {
+            "default": false,
+            "title": "Recent Together Pending",
+            "type": "boolean"
           },
           "recommended": {
             "$ref": "#/components/schemas/OpsRecommendedCron"
@@ -23683,6 +23693,21 @@
             ],
             "title": "Before"
           },
+          "overlap": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overlap"
+          },
           "reason": {
             "anyOf": [
               {
@@ -23789,6 +23814,11 @@
               }
             ],
             "title": "Recommended Crowded Runs"
+          },
+          "recommended_pending": {
+            "default": false,
+            "title": "Recommended Pending",
+            "type": "boolean"
           },
           "usual": {
             "items": {
@@ -24173,6 +24203,16 @@
               }
             ],
             "title": "Day Reason"
+          },
+          "overlap": {
+            "default": "done",
+            "enum": [
+              "done",
+              "pending",
+              "failed"
+            ],
+            "title": "Overlap",
+            "type": "string"
           },
           "revision": {
             "title": "Revision",
@@ -35252,7 +35292,7 @@
       },
       "ProblemDetailError": {
         "additionalProperties": true,
-        "description": "RFC7807 problem 본문 ``errors`` 항목 (필드 단위 오류).\n\n§1.5 산문 계약은 ``{field, message}``를 정의하지만, 검증 실패(422)는 pydantic\n원본 오류(``loc``/``msg``/``type`` 등)를 그대로 싣는다. 두 형태를 모두 허용하도록\n추가 키를 열어 둔다(``extra='allow'``).",
+        "description": "RFC7807 problem 본문 ``errors`` 항목 (필드 단위 오류).\n\n``field``와 ``message``가 규약의 이름이다. 요청 검증 실패(422)는 이전 소비자를 위해\n``loc``/``msg``/``type``도 함께 싣는다(``extra='allow'``).",
         "properties": {
           "field": {
             "anyOf": [
@@ -37355,6 +37395,24 @@
         "title": "PublicMapMarkerLayerResponse",
         "type": "object"
       },
+      "PublicReadinessResponse": {
+        "additionalProperties": false,
+        "description": "``GET /readyz`` 응답. 200과 503의 모양이 같다.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReadinessData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "PublicReadinessResponse",
+        "type": "object"
+      },
       "PublicVersionResponse": {
         "additionalProperties": false,
         "description": "``GET /version`` 응답.",
@@ -37603,6 +37661,29 @@
           "lines"
         ],
         "title": "RailStationTransportRef",
+        "type": "object"
+      },
+      "ReadinessData": {
+        "additionalProperties": false,
+        "properties": {
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "service"
+        ],
+        "title": "ReadinessData",
         "type": "object"
       },
       "RequestActionList": {
@@ -39725,7 +39806,7 @@
   "paths": {
     "/health": {
       "get": {
-        "description": "liveness — 의존 없이 항상 ``status='ok'`` 200. deep readiness는 후속.",
+        "description": "liveness — 의존 없이 항상 ``status='ok'`` 200. 준비 확인은 ``/readyz``.",
         "operationId": "get_public_health_health_get",
         "responses": {
           "200": {
@@ -39750,6 +39831,48 @@
           }
         },
         "summary": "public liveness probe",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "DB에 연결되고 PostGIS가 있으면 200, 아니면 503. 실패한 까닭은 싣지 않는다.",
+        "operationId": "get_public_readiness_readyz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicReadinessResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "준비되지 않음"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "summary": "public readiness probe",
         "tags": [
           "public"
         ]
@@ -45593,6 +45716,54 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422).",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "total_score",
+                    "distance_m",
+                    "status",
+                    "feature_a_name",
+                    "feature_b_name",
+                    "created_at"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422).",
+              "title": "Sort"
+            }
+          },
+          {
+            "description": "정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다.",
+              "title": "Order"
             }
           }
         ],
@@ -56128,6 +56299,42 @@
             }
           },
           {
+            "description": "원천 이름(정확 일치)",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "원천 이름(정확 일치)",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "원천 자료 이름(정확 일치)",
+            "in": "query",
+            "name": "dataset_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "원천 자료 이름(정확 일치)",
+              "title": "Dataset Key"
+            }
+          },
+          {
             "in": "query",
             "name": "feature_id",
             "required": false,
@@ -56169,6 +56376,52 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422).",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "detected_at",
+                    "severity",
+                    "status",
+                    "violation_type"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422).",
+              "title": "Sort"
+            }
+          },
+          {
+            "description": "정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다.",
+              "title": "Order"
             }
           },
           {
@@ -56289,6 +56542,52 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422).",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "started_at",
+                    "finished_at",
+                    "severity_max",
+                    "case_count"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422).",
+              "title": "Sort"
+            }
+          },
+          {
+            "description": "정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다.",
+              "title": "Order"
             }
           },
           {
@@ -57587,6 +57886,54 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422).",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "total_score",
+                    "distance_m",
+                    "status",
+                    "feature_a_name",
+                    "feature_b_name",
+                    "created_at"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422).",
+              "title": "Sort"
+            }
+          },
+          {
+            "description": "정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다.",
+              "title": "Order"
             }
           },
           {
@@ -59505,7 +59852,7 @@
     },
     "/v1/ops/pipeline/executions": {
       "get": {
-        "description": "import job hierarchy를 job별 nearest request anchor branch와 standalone partition으로 접어 root만 반환한다. keyset total order는 `(created_at DESC, id DESC, kind DESC)`이며 Dagster run은 각 root/대표 job의 `dagster_run_id`로만 연결한다. `sync_scope`는 `provider_dataset_id`를 함께 요구하며 dataset 기본 state의 logical scope alias를 적용한다. `load_batch_id`와 `parent_job_id`는 root의 전체 component membership에 대해 cursor/LIMIT 전에 적용한다.",
+        "description": "import job hierarchy를 job별 nearest request anchor branch와 standalone partition으로 접어 root만 반환한다. keyset total order는 `(created_at DESC, id DESC, kind DESC)`이고 `sort`를 주면 그 칸의 차례다. Dagster run은 각 root/대표 job의 `dagster_run_id`로만 연결한다. `sync_scope`는 `provider_dataset_id`를 함께 요구하며 dataset 기본 state의 logical scope alias를 적용한다. `load_batch_id`와 `parent_job_id`는 root의 전체 component membership에 대해 cursor/LIMIT 전에 적용한다.",
         "operationId": "list_executions_v1_ops_pipeline_executions_get",
         "parameters": [
           {
@@ -59700,6 +60047,53 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422).",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "created_at",
+                    "finished_at",
+                    "status",
+                    "progress",
+                    "current_stage"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422).",
+              "title": "Sort"
+            }
+          },
+          {
+            "description": "정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다.",
+              "title": "Order"
             }
           },
           {
@@ -65757,13 +66151,41 @@
         "operationId": "lease_feature_reference_reconciliation_event_route_v1_service_feature_reference_reconciliations_get",
         "parameters": [
           {
+            "description": "lease를 얻는 worker의 ID.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Reconciliation-Worker-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "lease를 얻는 worker의 ID.",
+              "title": "X-Kor-Travel-Map-Reconciliation-Worker-Id"
+            }
+          },
+          {
+            "description": "`X-Kor-Travel-Map-Reconciliation-Worker-Id`의 이전 이름. 둘 다 보내면 값이 같아야 한다.",
             "in": "header",
             "name": "X-Reconciliation-Worker-Id",
-            "required": true,
+            "required": false,
             "schema": {
-              "format": "uuid",
-              "title": "X-Reconciliation-Worker-Id",
-              "type": "string"
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`X-Kor-Travel-Map-Reconciliation-Worker-Id`의 이전 이름. 둘 다 보내면 값이 같아야 한다.",
+              "title": "X-Reconciliation-Worker-Id"
             }
           }
         ],

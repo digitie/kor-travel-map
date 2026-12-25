@@ -400,8 +400,8 @@ test.describe("admin/features list depth", () => {
     // false → 헤더에 sort 버튼/aria-sort가 렌더되지 않는다. 따라서
     // 정렬 동기화는 dropdown + order 버튼 ↔ list query param으로만 검증한다.
     const sortSelect = page.getByLabel("feature sort");
-    const ascButton = page.getByRole("button", { name: "asc" });
-    const descButton = page.getByRole("button", { name: "desc" });
+    const ascButton = page.getByRole("button", { name: "오름차순" });
+    const descButton = page.getByRole("button", { name: "내림차순" });
 
     // 공통 UI 0.2.9부터 토글 눌림은 `aria-pressed` 하나가 정본이고 variant는 outline으로
     // 고정이다(앱 쪽 default↔outline 전환은 5811aa203에서 지웠다). 클래스명과 무관하게
@@ -517,7 +517,7 @@ test.describe("admin/features list depth", () => {
     await page.goto("/admin/features");
 
     await expect(page.getByText("feature가 없습니다.")).toBeVisible();
-    await expect(page.getByText("0 rows")).toBeVisible();
+    await expect(page.getByText("0개 · 1쪽")).toBeVisible();
     await expect(page.getByText("table에서 feature를 선택하면")).toBeVisible();
     await expect(page.getByRole("button", { name: "다음" })).toBeDisabled();
     await expect(
@@ -588,10 +588,10 @@ test.describe("admin/features list depth", () => {
       name: /Mock retired feature/,
     });
     await expect(
-      retiredRow.getByRole("button", { name: "retire" }),
+      retiredRow.getByRole("button", { name: "종료" }),
     ).toBeDisabled();
 
-    await activeRow.getByRole("button", { name: "retire" }).click();
+    await activeRow.getByRole("button", { name: "종료" }).click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "종료" })
@@ -624,7 +624,7 @@ test.describe("admin/features list depth", () => {
     await expect(row).toBeVisible();
 
     const expectedHref = `/features/${encodeURIComponent(featureId)}`;
-    await expect(row.getByRole("link", { name: "detail" })).toHaveAttribute(
+    await expect(row.getByRole("link", { name: "상세" })).toHaveAttribute(
       "href",
       expectedHref,
     );

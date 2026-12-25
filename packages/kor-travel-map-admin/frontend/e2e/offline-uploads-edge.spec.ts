@@ -250,7 +250,7 @@ test.describe("admin/offline-uploads edge depth", () => {
 
   // -------------------------------------------------------------------------
   // 1) Job-level validation_failed surface (NOT an isError transport failure).
-  //    smoke는 HAPPY path(1 valid / 0 error → validated)만 검증한다. 여기서는
+  //    smoke는 HAPPY path(1행 통과 / 0행 오류 → validated)만 검증한다. 여기서는
   //    validate POST가 error_rows=2 + issues[]를 돌려주는 실패 잡을 검증한다.
   // -------------------------------------------------------------------------
   test("validation_failed job surfaces error badge + issues table (not the destructive alert)", async ({
@@ -380,9 +380,9 @@ test.describe("admin/offline-uploads edge depth", () => {
 
     await page.getByTestId("offline-upload-validate").click();
 
-    // 결과 배지: error_rows>0 → destructive variant + '1 valid / 2 error' 텍스트.
+    // 결과 배지: error_rows>0 → destructive variant + '1행 통과 / 2행 오류' 텍스트.
     // (variant attr가 아니라 보이는 텍스트로 단언 — house gotcha.)
-    await expect(page.getByText("1 valid / 2 error")).toBeVisible();
+    await expect(page.getByText("1행 통과 / 2행 오류")).toBeVisible();
 
     // 기본 uploaded 필터에서는 validation_failed 행이 숨는다. 실패 상태를 명시해
     // 목록의 round-trip 배지와 상세 validation 결과를 같은 상태에서 검증한다.
@@ -421,8 +421,8 @@ test.describe("admin/offline-uploads edge depth", () => {
     ).toBeVisible();
 
     // NEGATIVE: 잡 실패는 isError가 아니므로 transport 실패용 destructive Alert
-    // 'validation 처리 실패'는 절대 뜨면 안 된다 (두 에러 표면 구분).
-    await expect(page.getByText("validation 처리 실패")).toHaveCount(0);
+    // '검증을 처리하지 못했습니다'는 절대 뜨면 안 된다 (두 에러 표면 구분).
+    await expect(page.getByText("검증을 처리하지 못했습니다")).toHaveCount(0);
   });
 
   // -------------------------------------------------------------------------
@@ -478,7 +478,7 @@ test.describe("admin/offline-uploads edge depth", () => {
 
     // create가 성공하지 않았으므로 행이 없고 빈 메시지가 보인다.
     await expect(page.getByTestId("offline-upload-row")).toHaveCount(0);
-    await expect(page.getByText("offline upload가 없습니다.")).toBeVisible();
+    await expect(page.getByText("올린 파일이 없습니다.")).toBeVisible();
   });
 
   // -------------------------------------------------------------------------
@@ -563,9 +563,9 @@ test.describe("admin/offline-uploads edge depth", () => {
     await row.click();
 
     // ValidationPanel: 비-tabular gate. heading 'CSV/TSV validation' + JSON gate 문단.
-    await expect(page.getByText("CSV/TSV validation")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "CSV/TSV 검증" })).toBeVisible();
     await expect(
-      page.getByText(/JSON\/JSONL FeatureBundle load gate를 따릅니다\./),
+      page.getByText(/형식이라 열 연결과 검증 단계가 없습니다\./),
     ).toBeVisible();
 
     // column-mapping 입력/validate 버튼은 비-tabular 분기에서 렌더되지 않는다.
@@ -594,9 +594,9 @@ test.describe("admin/offline-uploads edge depth", () => {
 
     await expect(row.getByText("jsonl", { exact: true })).toBeVisible();
     await row.click();
-    await expect(page.getByText("CSV/TSV validation")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "CSV/TSV 검증" })).toBeVisible();
     await expect(
-      page.getByText(/JSON\/JSONL FeatureBundle load gate를 따릅니다\./),
+      page.getByText(/형식이라 열 연결과 검증 단계가 없습니다\./),
     ).toBeVisible();
     await expect(page.getByTestId("offline-upload-validate")).toHaveCount(0);
   });
@@ -730,7 +730,7 @@ test.describe("admin/offline-uploads edge depth", () => {
     // 단일 행 + 'N rows' 배지(1 rows).
     const uploadRow = page.getByTestId("offline-upload-row");
     await expect(uploadRow).toBeVisible();
-    await expect(page.getByText("1 rows")).toBeVisible();
+    await expect(page.getByText("1건", { exact: true })).toBeVisible();
     // active(loading) status의 사용자 가시 라벨이 보인다. bare getByText는 status
     // 필터 <select>의 숨은 <option value="loading">와도 매칭되므로 row scope으로
     // 좁혀 행의 StatusBadge만 단언한다(option은 hidden → toBeVisible 실패).
@@ -752,14 +752,14 @@ test.describe("admin/offline-uploads edge depth", () => {
       .toBeLessThanOrEqual(settled + 1);
 
     // status filter wiring: validation_failed 선택 → 다음 GET이 ?status=validation_failed,
-    // mock이 걸러 빈 목록 → 'offline upload가 없습니다.'
+    // mock이 걸러 빈 목록 → '올린 파일이 없습니다.'
     await page
       .getByLabel("offline upload status")
       .selectOption("validation_failed");
     await expect
       .poll(() => lastStatusParam)
       .toBe("validation_failed");
-    await expect(page.getByText("offline upload가 없습니다.")).toBeVisible();
+    await expect(page.getByText("올린 파일이 없습니다.")).toBeVisible();
   });
 
   // -------------------------------------------------------------------------

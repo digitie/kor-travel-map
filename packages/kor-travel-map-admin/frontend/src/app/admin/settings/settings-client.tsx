@@ -7,6 +7,7 @@ import { AdminPasswordSection, SettingsWorkspace, AuthEventSection, SettingsBoun
 import { RefreshCwIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { failureMessage } from "@/api/error-message";
 import {
   changePublicApiKey,
   issuePublicApiKey,
@@ -167,7 +168,7 @@ function PublicApiKeySection({ apiKeys, canEdit, isCurrentAdmin, requireCurrentA
   return (
     <ExternalKeysScreen
       canEdit={canEdit}
-      error={failed ? "발급한 키의 목록을 불러오지 못했습니다." : null}
+      error={failed ? failureMessage("발급한 키의 목록을 불러오지 못했습니다.", apiKeys.error) : null}
       keys={apiKeys.data?.data.items}
       loading={!failed && !apiKeys.data}
       places={SERVER_ONLY}
@@ -190,7 +191,7 @@ function AuditUnavailable({ identity, sessionKey }: {
       sessionKey={sessionKey}
       state={identity.isPending ? "loading" : "denied"}
       loadingMessage="로그인 기록을 불러오는 중입니다."
-      deniedMessage={identity.isError ? "관리 권한을 확인하지 못했습니다." : "로그인 기록은 관리자만 볼 수 있습니다."}
+      deniedMessage={identity.isError ? failureMessage("관리 권한을 확인하지 못했습니다.", identity.error) : "로그인 기록은 관리자만 볼 수 있습니다."}
     />
   );
 }
@@ -209,7 +210,7 @@ function LoginAudit({ sessionKey, authEvents }: {
       sessionKey={sessionKey}
       state={authEvents.isError ? "error" : authEvents.isLoading ? "loading" : "ready"}
       loadingMessage="로그인 기록을 불러오는 중입니다."
-      errorMessage="로그인 기록을 불러오지 못했습니다."
+      errorMessage={failureMessage("로그인 기록을 불러오지 못했습니다.", authEvents.error)}
       onRetry={() => void authEvents.refetch()}
     >
       <AuthEventSection

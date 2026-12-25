@@ -8,13 +8,14 @@
  */
 
 import { resolveMarkerLabel } from "./maki";
-import { DEFAULT_MARKER_COLOR, resolveMarkerColor } from "./palette";
 
 export interface CreateMarkerElementOptions {
   /** Feature.marker_icon (maki name). 미지의 name이면 첫 글자가 라벨로 표시. */
   markerIcon?: string | null;
-  /** Feature.marker_color ("P-01"~"P-16" 코드 또는 hex `#rrggbb`). */
-  markerColor?: string | null;
+  /** 배지의 배경색(CSS 색). 색 번호를 색으로 바꾸는 일은 부르는 쪽이 한다. */
+  color: string;
+  /** 배지 안 글자의 색(CSS 색). */
+  labelColor: string;
   /** 마커 지름(px). 기본 24. */
   size?: number;
   /** `:hover`/`:click` 처리. maplibre marker는 내부에서 popup 등 다른 layer를 띄울 때
@@ -30,14 +31,13 @@ export interface CreateMarkerElementOptions {
  * maplibre.Marker용 HTMLElement 생성. 동그란 색상 배지에 maki 글리프(또는 첫
  * 글자) 라벨이 들어간다.
  *
- *     const el = createMarkerElement({ markerIcon: "park", markerColor: "P-03" });
+ *     const el = createMarkerElement({ markerIcon: "park", color: "#43A047", labelColor: "#000000" });
  *     new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map);
  */
 export function createMarkerElement(
-  options: CreateMarkerElementOptions = {},
+  options: CreateMarkerElementOptions,
 ): HTMLDivElement {
   const size = options.size ?? 24;
-  const color = resolveMarkerColor(options.markerColor) || DEFAULT_MARKER_COLOR;
   const label = resolveMarkerLabel(options.markerIcon);
 
   const el = document.createElement("div");
@@ -48,10 +48,10 @@ export function createMarkerElement(
     width: `${size}px`,
     height: `${size}px`,
     borderRadius: "50%",
-    background: color,
+    background: options.color,
     border: "2px solid white",
     boxShadow: "0 1px 4px rgba(0,0,0,0.3)",
-    color: "white",
+    color: options.labelColor,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",

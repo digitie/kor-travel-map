@@ -95,8 +95,18 @@ function PriceList({
   );
 }
 
-type Props = { place: Place; busy: boolean; submit: (change: Change) => void };
-function Photos({ place, busy, submit }: Props) {
+type Submit = (change: Change) => void;
+function Photos({
+  place,
+  blocked,
+  removingId,
+  submit,
+}: {
+  place: Place;
+  blocked: boolean;
+  removingId: string | null;
+  submit: Submit;
+}) {
   if (!place.photos.length)
     return (
       <p className="text-sm text-muted-foreground">
@@ -136,7 +146,8 @@ function Photos({ place, busy, submit }: Props) {
           </figcaption>
           <AdminOnly>
             <Button
-              disabled={busy}
+              disabled={blocked}
+              loading={removingId === photo.photo_id}
               variant="outline"
               size="sm"
               type="button"
@@ -155,11 +166,18 @@ function Photos({ place, busy, submit }: Props) {
 
 export function Editor({
   place,
-  busy,
+  pending,
   submit,
   editing,
   onEdit,
-}: Props & { editing: boolean; onEdit: () => void }) {
+}: {
+  place: Place;
+  /** 처리 중인 요청. 그 요청을 보낸 단추만 진행 표시를 하고 나머지는 막는다. */
+  pending: Change | null | undefined;
+  submit: Submit;
+  editing: boolean;
+  onEdit: () => void;
+}) {
   const [draft, setDraft] = useState<Result>(() =>
     structuredClone(place.result),
   );
@@ -168,7 +186,8 @@ export function Editor({
     onEdit();
     setDraft({ ...draft, ...value });
   };
-  const waiting = place.status === "queued" || place.status === "running";
+  const locked =
+    pending != null || place.status === "queued" || place.status === "running";
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -181,7 +200,8 @@ export function Editor({
         <Button
           type="button"
           variant="outline"
-          disabled={busy || waiting || editing}
+          disabled={locked || editing}
+          loading={pending?.action === "refresh"}
           onClick={() => submit({ place, action: "refresh" })}
         >
           다시 조사
@@ -192,14 +212,20 @@ export function Editor({
           조사를 완료하지 못했습니다. 이전 결과가 있으면 그대로 표시합니다.
         </p>
       )}
-      <Photos place={place} busy={busy || waiting || editing} submit={submit} />
+      <Photos
+        place={place}
+        blocked={locked || editing}
+        removingId={pending?.action === "remove" ? pending.id : null}
+        submit={submit}
+      />
       <form
+        className="space-y-4 text-sm"
         action={() => {
-          if (!hoursError && !busy && !waiting)
+          if (!hoursError && !locked)
             submit({ action: "save", place, result: draft });
         }}
       >
-        <fieldset disabled={busy || waiting} className="space-y-4 text-sm">
+        <fieldset disabled={locked} className="space-y-4 text-sm">
           <label className="block space-y-1">
             영업 상태
             <NativeSelect
@@ -280,23 +306,51 @@ export function Editor({
             urls={draft.sources}
             onChange={(value) => put({ sources: value })}
           />
-          <div className="flex justify-between gap-3">
-            <AdminOnly>
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={editing}
-                onClick={() => submit({ action: "delete", place })}
-              >
-                조사 결과 삭제
-              </Button>
-            </AdminOnly>
-            <Button className="ml-auto" type="submit" disabled={!!hoursError}>
-              수정 저장
-            </Button>
-          </div>
         </fieldset>
+        {/* fieldset 밖에 둔다 — 안에 있으면 저장하는 동안 누른 단추까지 막혀 초점을 잃는다. */}
+        <EditorActions
+          canDelete={!locked && !editing}
+          canSave={!locked && !hoursError}
+          pending={pending?.action}
+          onDelete={() => submit({ action: "delete", place })}
+        />
       </form>
+    </div>
+  );
+}
+
+function EditorActions({
+  canDelete,
+  canSave,
+  pending,
+  onDelete,
+}: {
+  canDelete: boolean;
+  canSave: boolean;
+  pending: Change["action"] | undefined;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="flex justify-between gap-3">
+      <AdminOnly>
+        <Button
+          type="button"
+          variant="destructive"
+          disabled={!canDelete}
+          loading={pending === "delete"}
+          onClick={onDelete}
+        >
+          조사 결과 삭제
+        </Button>
+      </AdminOnly>
+      <Button
+        className="ml-auto"
+        type="submit"
+        disabled={!canSave}
+        loading={pending === "save"}
+      >
+        수정 저장
+      </Button>
     </div>
   );
 }

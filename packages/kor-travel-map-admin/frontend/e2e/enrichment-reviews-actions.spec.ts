@@ -400,7 +400,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     const row = page.getByRole("row", { name: /Datagokr Detail Festival/ });
     await expect(row).toBeVisible();
 
-    await row.click();
+    await row.getByText("Datagokr Detail Festival", { exact: true }).click();
 
     const dialog = page.getByRole("dialog", {
       name: "보강 상세 비교",
@@ -416,7 +416,7 @@ test.describe("admin/enrichment-reviews actions", () => {
       "visitkorea",
     );
 
-    await dialog.getByRole("button", { name: "accept" }).click();
+    await dialog.getByRole("button", { name: "승인" }).click();
 
     await expect.poll(() => requests.patch).toBe(1);
     expect(requests.patchBodies[0]).toMatchObject({
@@ -446,7 +446,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     const row = page.getByRole("row", { name: /Accept Target POI/ });
     await expect(row).toBeVisible();
 
-    await row.getByRole("button", { name: "accept" }).click();
+    await row.getByRole("button", { name: "승인" }).click();
 
     await expect.poll(() => requests.patch).toBe(1);
     // decision_reason은 버튼 라벨('accept')이 아니라 EnrichmentDecision 값('accepted').
@@ -461,9 +461,9 @@ test.describe("admin/enrichment-reviews actions", () => {
 
     // refetch 후 accepted 행이 유지되고 actions cell이 '완료'로 바뀐다.
     await expect(row.getByText("완료")).toBeVisible();
-    await expect(row.getByRole("button", { name: "accept" })).toHaveCount(0);
-    await expect(row.getByRole("button", { name: "reject" })).toHaveCount(0);
-    await expect(row.getByRole("button", { name: "ignore" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "승인" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "거절" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "무시" })).toHaveCount(0);
   });
 
   test("reject and ignore send correct decision payloads", async ({ page }) => {
@@ -492,7 +492,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     await expect(rejectRow).toBeVisible();
     await expect(ignoreRow).toBeVisible();
 
-    await rejectRow.getByRole("button", { name: "reject" }).click();
+    await rejectRow.getByRole("button", { name: "거절" }).click();
     await expect.poll(() => requests.patch).toBe(1);
     expect(requests.patchBodies[0]).toMatchObject({
       decision: "rejected",
@@ -503,7 +503,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     // 모든 결정 버튼이 decision.isPending 동안 disabled라 transient-disable race를 피한다.
     await expect(rejectRow.getByText("완료")).toBeVisible();
 
-    await ignoreRow.getByRole("button", { name: "ignore" }).click();
+    await ignoreRow.getByRole("button", { name: "무시" }).click();
     await expect.poll(() => requests.patch).toBe(2);
     expect(requests.patchBodies[1]).toMatchObject({
       decision: "ignored",
@@ -548,7 +548,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     await expect(page.getByLabel("첫 페이지")).toHaveCount(2);
     await expect(page.getByLabel("다음 페이지")).toHaveCount(2);
     await expect(
-      page.getByText(/page 1\s*·\s*총 51건\s*·\s*이 페이지 1개/),
+      page.getByText(/1쪽\s*·\s*총 51건\s*·\s*이 페이지 1개/),
     ).toHaveCount(2);
     await expect(page.getByRole("row", { name: /Page1 Review/ })).toBeVisible();
     await expect(page.getByLabel("첫 페이지").first()).toBeDisabled();
@@ -560,7 +560,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     await expect.poll(() => listCursors.some((c) => c !== null)).toBe(true);
 
     await expect(
-      page.getByText(/page 2\s*·\s*총 51건\s*·\s*이 페이지 1개/),
+      page.getByText(/2쪽\s*·\s*총 51건\s*·\s*이 페이지 1개/),
     ).toHaveCount(2);
     await expect(page.getByRole("row", { name: /Page2 Review/ })).toBeVisible();
     await expect(page.getByLabel("다음 페이지").first()).toBeDisabled();
@@ -569,7 +569,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     // 첫 페이지 복귀(cursor 제거). staleTime(15s) 캐시로 재요청이 없을 수 있어 UI로만 단언.
     await page.getByLabel("첫 페이지").first().click();
     await expect(
-      page.getByText(/page 1\s*·\s*총 51건\s*·\s*이 페이지 1개/),
+      page.getByText(/1쪽\s*·\s*총 51건\s*·\s*이 페이지 1개/),
     ).toHaveCount(2);
     await expect(page.getByRole("row", { name: /Page1 Review/ })).toBeVisible();
   });
@@ -651,7 +651,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     await expect(row).toBeVisible();
     await expect(row.getByRole("button", { name: "지도" })).toHaveCount(0);
 
-    await row.click();
+    await row.getByText("Datagokr Map Festival", { exact: true }).click();
 
     const dialog = page.getByRole("dialog", {
       name: "보강 상세 비교",
@@ -719,7 +719,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     await expect(page.getByLabel("첫 페이지").first()).toBeDisabled();
     await expect(page.getByLabel("다음 페이지").first()).toBeDisabled();
     await expect(
-      page.getByText(/page 1\s*·\s*총 0건\s*·\s*이 페이지 0개/),
+      page.getByText(/1쪽\s*·\s*총 0건\s*·\s*이 페이지 0개/),
     ).toHaveCount(2);
   });
 

@@ -172,3 +172,15 @@ Back/Forward·programmatic history. 데이터셋은 그리드·검색·상태·�
 - Map의 `actor`는 해시가 아니라 계정 이름이다. 그래서 `actor_name`을 따로 저장하지 않는다.
 - Dagster 실행 상태 `SUSPENDED`는 받아 온 상태를 가를 때만 끝나지 않은 실행으로 센다. 조회 조건에 넣으면 이 값을 모르는 옛 host가 조회 전체를 거절한다.
 - API가 뜰 때 `console.warm()`을 뒤에서 한 번 부른다. 끝나기를 기다리지 않고, 실패하면 화면을 열 때 다시 읽는다.
+
+## 공용 UI 1.14.0과 Python 1.16.0 (2026-12-25)
+
+- 수집 목록과 주기 창은 겹침 계산을 기다리지 않고 먼저 답한다. 서버와 화면이 짝이므로 함께 올리고 함께 되돌린다.
+- 요청 번호는 응답 본문의 `request_id`를 먼저 쓰고, 없으면 `X-Request-ID` 헤더를 쓴다.
+- 짧은 정책 검사는 `ci.yml`의 `policy` job 하나가 공용 커밋 하나로 돌린다. 무엇을 볼지는 `kor-travel-common.policy.toml`에 적는다.
+- 배포한 migration의 해시는 `alembic/deployed.sha256`에 있다. 배포한 뒤에만 줄을 더하고, 이미 있는 줄은 고치지 않는다.
+- 탭 제목은 공용 `AdminShell`이 정하는 "영역 - 페이지"다. 화면의 metadata도 같은 글을 준다. 장소 상세, 수집 부하, 수집 설명은 탭에서 구분되게
+  `adminSubpageDocumentTitle`이 정한 제목을 metadata와 셸에 함께 준다.
+- 요청 번호 복사 단추(`ErrorText`, `RequestIdNote`)와 `useSingleRun`은 이번에 쓰지 않았다. 화면마다 있는 같은 일의 코드를 옮길 때 채택한다.
+- 마커 색 번호(`P-01`~`P-16`)의 색, 글자색, 이름은 공용 `MARKER_PALETTE`를 쓴다. PinVi와 같은 색이다. 저장된 번호와 API는 바뀌지 않는다. 번호를 색으로 바꾸는
+  일은 `src/lib/marker-color.ts` 한 곳에서 하고, `map-marker-react`는 받은 색으로 그리기만 한다.

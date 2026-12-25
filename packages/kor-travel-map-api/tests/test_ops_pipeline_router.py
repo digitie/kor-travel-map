@@ -1444,6 +1444,29 @@ def test_executions_list_invalid_cursor_maps_to_422(
 
 
 @pytest.mark.unit
+def test_executions_list_sort_is_passed_and_kept_in_the_canonical_url(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[Any, Any]] = []
+
+    async def _fake_list(_session: Any, **kwargs: Any) -> PipelineExecutionPage:
+        seen.append((kwargs["sort"], kwargs["order"]))
+        return PipelineExecutionPage(items=(), next_cursor=None)
+
+    monkeypatch.setattr(pipeline_mod, "list_pipeline_executions", _fake_list)
+    base = "/v1/ops/pipeline/executions?kind=import_job&status=failed"
+
+    for suffix in ("", "&sort=finished_at", "&sort=finished_at&order=asc"):
+        response = client.get(f"{base}{suffix}&page_size=5")
+        assert response.status_code == 200
+        assert response.json()["data"]["canonical_url"] == f"{base}{suffix}"
+
+    assert seen == [(None, None), ("finished_at", None), ("finished_at", "asc")]
+    assert client.get(f"{base}&sort=payload").status_code == 422
+    assert client.get(f"{base}&sort=status&order=up").status_code == 422
+
+
+@pytest.mark.unit
 def test_executions_list_scope_requires_provider_dataset_id(client: TestClient) -> None:
     response = client.get(
         "/v1/ops/pipeline/executions",

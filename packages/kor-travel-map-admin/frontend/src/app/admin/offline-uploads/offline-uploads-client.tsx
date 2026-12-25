@@ -26,6 +26,7 @@ import {
   useValidateOfflineUploadMutation,
 } from "@/api/offlineUploads";
 import { type OpsDatasetGridRow, useOpsDatasetCatalog } from "@/api/datasets";
+import { useConfirm } from "@/components/confirm-dialog";
 import { AdminOnly } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
@@ -115,8 +116,8 @@ const optionalMappingFields: Array<keyof OfflineUploadColumnMapping> = [
   "default_place_kind",
 ];
 
-const LOAD_BLOCKED_REASON = "CSV/TSV는 validation 완료 후 load 가능";
-const DELETE_BLOCKED_REASON = "validation/load 진행 중에는 삭제 불가";
+const LOAD_BLOCKED_REASON = "CSV/TSV는 검증을 마친 뒤 적재할 수 있습니다";
+const DELETE_BLOCKED_REASON = "검증이나 적재가 진행 중이면 삭제할 수 없습니다";
 const MAPPING_INCOMPLETE_REASON =
   "필수 매핑(name · lon · lat)을 채우면 활성화됩니다.";
 
@@ -202,7 +203,7 @@ function UploadDetail({ upload }: { upload: OfflineUploadRecord | null }) {
       <SectionCard headingLevel={2} title="상세">
         <EmptyState
           title="선택된 업로드가 없습니다"
-          description="목록에서 업로드를 선택하면 저장 key, checksum, validation/load job 상태를 확인할 수 있습니다."
+          description="목록에서 업로드를 선택하면 저장 위치, 체크섬, 검증과 적재 작업의 상태를 확인할 수 있습니다."
         />
       </SectionCard>
     );
@@ -215,12 +216,12 @@ function UploadDetail({ upload }: { upload: OfflineUploadRecord | null }) {
     },
     { label: "스코프", value: upload.sync_scope, mono: true },
     {
-      label: "storage",
+      label: "저장 위치",
       value: `${upload.storage_backend}:${upload.storage_key}`,
       mono: true,
       copyable: true,
     },
-    { label: "size", value: formatBytes(upload.byte_size), numeric: true },
+    { label: "크기", value: formatBytes(upload.byte_size), numeric: true },
     {
       label: "sha256",
       value: upload.checksum_sha256,
@@ -229,19 +230,19 @@ function UploadDetail({ upload }: { upload: OfflineUploadRecord | null }) {
     },
     { label: "형식", value: upload.detected_format ?? null, mono: true },
     {
-      label: "validation job",
+      label: "검증 작업",
       value: upload.validation_job_id ? (
         <EntityLink id={upload.validation_job_id} kind="importJob" />
       ) : null,
     },
     {
-      label: "load job",
+      label: "적재 작업",
       value: upload.load_job_id ? (
         <EntityLink id={upload.load_job_id} kind="importJob" />
       ) : null,
     },
     {
-      label: "updated",
+      label: "수정",
       value: formatDateTime(upload.updated_at),
       numeric: true,
     },
@@ -445,10 +446,10 @@ function ValidationPanel({
 
   if (selected === null) {
     return (
-      <SectionCard headingLevel={2} title="CSV/TSV validation">
+      <SectionCard headingLevel={2} title="CSV/TSV 검증">
         <EmptyState
           title="선택된 업로드가 없습니다"
-          description="CSV/TSV 업로드를 선택하면 column mapping과 validation 결과를 확인할 수 있습니다."
+          description="CSV/TSV 업로드를 선택하면 열 연결과 검증 결과를 확인할 수 있습니다."
         />
       </SectionCard>
     );
@@ -457,12 +458,12 @@ function ValidationPanel({
   if (!isTabular) {
     return (
       <SectionCard
-        description={`이 업로드는 ${uploadFormat(selected).toUpperCase() || "unknown"} 형식이라 JSON/JSONL FeatureBundle load gate를 따릅니다.`}
+        description={`이 업로드는 ${uploadFormat(selected).toUpperCase() || "unknown"} 형식이라 열 연결과 검증 단계가 없습니다.`}
         headingLevel={2}
-        title="CSV/TSV validation"
+        title="CSV/TSV 검증"
       >
         <p className="text-xs text-text-secondary">
-          column mapping 없이 목록의 load 버튼으로 바로 적재할 수 있습니다.
+          목록의 적재 단추로 바로 적재할 수 있습니다.
         </p>
       </SectionCard>
     );
@@ -479,7 +480,7 @@ function ValidationPanel({
       <div className="flex flex-col gap-2 border-t border-border pt-4">
         <p className="text-2xs text-text-secondary tabular-nums">
           <span className="font-medium">검증 결과</span> ·{" "}
-          {validationResult.meta.valid_rows} valid ·{" "}
+          {validationResult.meta.valid_rows}행 통과 ·{" "}
           <span
             className={
               validationResult.meta.error_rows > 0
@@ -487,7 +488,7 @@ function ValidationPanel({
                 : undefined
             }
           >
-            {validationResult.meta.error_rows} error
+            {validationResult.meta.error_rows}행 오류
           </span>{" "}
           · <span>{issues.length} issues</span>
         </p>
@@ -504,7 +505,7 @@ function ValidationPanel({
           containerClassName="max-h-72 overflow-auto"
           data={issues}
           emptyState={{
-            title: "validation issue가 없습니다.",
+            title: "검증 문제가 없습니다.",
             description: "표본 행이 모두 통과했습니다.",
           }}
           getRowId={(issue, index) =>
@@ -526,7 +527,7 @@ function ValidationPanel({
   function resolveValidationErrorLines() {
     return [
       preview.error ? `preview: ${preview.error.message}` : null,
-      validation.error ? `validation 조회: ${validation.error.message}` : null,
+      validation.error ? `검증 결과 조회: ${validation.error.message}` : null,
       validateUpload.error
         ? `검증 실행: ${validateUpload.error.message}`
         : null,
@@ -546,8 +547,8 @@ function ValidationPanel({
                   : "text-success",
               )}
             >
-              {validationResult.meta.valid_rows} valid /{" "}
-              {validationResult.meta.error_rows} error
+              {validationResult.meta.valid_rows}행 통과 /{" "}
+              {validationResult.meta.error_rows}행 오류
             </span>
           ) : (
             <span className="text-xs text-text-tertiary">검증 전</span>
@@ -563,7 +564,7 @@ function ValidationPanel({
           </span>
         }
         headingLevel={2}
-        title="CSV/TSV validation"
+        title="CSV/TSV 검증"
       >
         <div className="flex flex-col gap-3">
           <span className="text-2xs font-medium text-text-secondary">
@@ -632,7 +633,7 @@ function ValidationPanel({
 
         {validationErrorLines.length > 0 ? (
           <Alert variant="destructive">
-            <AlertTitle>validation 처리 실패</AlertTitle>
+            <AlertTitle>검증을 처리하지 못했습니다</AlertTitle>
             <AlertDescription>
               {validationErrorLines.map((line) => (
                 <p key={line}>{line}</p>
@@ -789,10 +790,10 @@ function UploadFormPanel({
           <FormField
             hint={
               scopeOptions.length > 1
-                ? `이 dataset은 canonical scope가 여러 개입니다 — 직접 고르세요: ${scopeOptions.join(", ")}`
+                ? `이 dataset은 sync scope가 여러 개입니다 — 직접 고르세요: ${scopeOptions.join(", ")}`
                 : scopeOptions.length === 1
-                  ? `이 dataset의 canonical scope: ${scopeOptions[0]}`
-                  : "provider dataset을 먼저 고르면 canonical scope가 채워집니다."
+                  ? `이 dataset의 sync scope: ${scopeOptions[0]}`
+                  : "provider dataset을 먼저 고르면 sync scope가 채워집니다."
             }
             label="sync scope"
             list="offline-upload-sync-scope-options"
@@ -869,6 +870,7 @@ function useOfflineUploadListController() {
   const selectedUpload = useOfflineUpload(selectedUploadId);
   const launchLoad = useLaunchOfflineUploadLoadMutation();
   const deleteUpload = useDeleteOfflineUploadMutation();
+  const confirm = useConfirm();
 
   const selected =
     selectedUpload.data?.data ??
@@ -880,7 +882,7 @@ function useOfflineUploadListController() {
   const uploadItems = uploads.data?.data.items ?? [];
 
   // 셀 내부 mutation pending(.isPending)에 의존하는 disabled를 반영하기 위해
-  // launchLoad/deleteUpload pending과 selectedUploadId를 deps로 메모이즈한다.
+  // launchLoad/deleteUpload pending을 deps로 메모이즈한다.
   const uploadColumns = useMemo<ColumnDef<OfflineUploadRecord, unknown>[]>(
     () => [
       {
@@ -896,11 +898,13 @@ function useOfflineUploadListController() {
       {
         accessorKey: "status",
         header: "상태",
+        enableSorting: false,
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
         id: "format",
         header: "형식",
+        enableSorting: false,
         accessorFn: (row) => uploadFormat(row),
         cell: ({ row }) => (
           <span className="font-mono text-xs">
@@ -910,7 +914,7 @@ function useOfflineUploadListController() {
       },
       {
         id: "provider_dataset",
-        header: "provider dataset",
+        header: "제공자 데이터셋",
         enableSorting: false,
         cell: ({ row }) => (
           <>
@@ -937,12 +941,14 @@ function useOfflineUploadListController() {
       {
         accessorKey: "byte_size",
         header: "크기",
+        enableSorting: false,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => formatBytes(row.original.byte_size),
       },
       {
         accessorKey: "updated_at",
         header: "수정",
+        enableSorting: false,
         cell: ({ row }) => (
           <span className="text-text-secondary">
             {formatDateTime(row.original.updated_at)}
@@ -969,7 +975,7 @@ function useOfflineUploadListController() {
                 disabled={launchLoad.isPending || !loadEnabled}
                 disabledReason={
                   launchLoad.isPending
-                    ? "다른 load를 실행하는 중입니다"
+                    ? "다른 파일을 적재하는 중입니다"
                     : LOAD_BLOCKED_REASON
                 }
                 loading={loading}
@@ -983,7 +989,7 @@ function useOfflineUploadListController() {
                 }}
               >
                 <PlayIcon data-icon="inline-start" />
-                load
+                적재
               </Button>
               <AdminOnly>
                 <Button
@@ -1001,13 +1007,22 @@ function useOfflineUploadListController() {
                   variant="destructive"
                   onClick={(event) => {
                     event.stopPropagation();
-                    deleteUpload.mutate(upload.upload_id, {
-                      onSuccess: () => {
-                        if (selectedUploadId === upload.upload_id) {
-                          setSelectedUploadId(null);
-                        }
-                      },
-                    });
+                    void (async () => {
+                      const ok = await confirm({
+                        title: "올린 파일을 삭제할까요?",
+                        description: `${upload.original_filename} 파일과 업로드 기록을 지웁니다. 되돌릴 수 없습니다.`,
+                        confirmLabel: "삭제",
+                        destructive: true,
+                      });
+                      if (!ok) return;
+                      deleteUpload.mutate(upload.upload_id, {
+                        onSuccess: () => {
+                          setSelectedUploadId((current) =>
+                            current === upload.upload_id ? null : current,
+                          );
+                        },
+                      });
+                    })();
                   }}
                 >
                   <Trash2Icon data-icon="inline-start" />
@@ -1019,7 +1034,7 @@ function useOfflineUploadListController() {
         },
       },
     ],
-    [launchLoad, deleteUpload, selectedUploadId],
+    [confirm, launchLoad, deleteUpload],
   );
 
   return {
@@ -1085,7 +1100,7 @@ export function OfflineUploadsClient() {
         <div className="flex flex-col gap-6">
           {errorLines.length > 0 ? (
             <Alert variant="destructive">
-              <AlertTitle>offline upload 처리 실패</AlertTitle>
+              <AlertTitle>업로드를 처리하지 못했습니다</AlertTitle>
               <AlertDescription>
                 {errorLines.map((line) => (
                   <p key={line}>{line}</p>
@@ -1160,7 +1175,7 @@ export function OfflineUploadsClient() {
               className="text-xs text-text-secondary"
               role="status"
             >
-              Dagster load 실행됨 ·{" "}
+              Dagster 적재를 실행했습니다 ·{" "}
               <span className="font-mono">
                 {shortId(launchLoad.data.meta.dagster_run_id, 18)}
               </span>{" "}
@@ -1173,8 +1188,7 @@ export function OfflineUploadsClient() {
               <span className="tabular-nums">
                 {formatCount(uploads.data ? uploadItems.length : null, {
                   loading: uploads.isLoading,
-                })}{" "}
-                rows
+                })}건
               </span>
             }
             title="업로드 목록"
@@ -1183,14 +1197,13 @@ export function OfflineUploadsClient() {
               columns={uploadColumns}
               data={uploadItems}
               emptyState={{
-                title: "offline upload가 없습니다.",
+                title: "올린 파일이 없습니다.",
                 description:
                   "상태 필터를 전체로 바꾸거나 우측 폼에서 파일을 올려 보세요.",
               }}
               getRowId={(row) => row.upload_id}
               isLoading={uploads.isLoading}
               isRowActive={(upload) => upload.upload_id === selectedUploadId}
-              manualSorting={false}
               onRowClick={(upload) => setSelectedUploadId(upload.upload_id)}
               rowTestId={() => "offline-upload-row"}
             />

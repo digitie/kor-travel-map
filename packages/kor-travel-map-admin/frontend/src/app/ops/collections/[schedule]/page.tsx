@@ -1,10 +1,10 @@
 import { notFound } from "next/navigation";
 
-import { adminDocumentTitle, MAP_COLLECTIONS_HREF } from "@/lib/admin-nav";
+import { adminSubpageDocumentTitle, MAP_COLLECTIONS_HREF } from "@/lib/admin-nav";
 
 import { CollectionsClient } from "../collections-client";
 
-export const metadata = { title: adminDocumentTitle(MAP_COLLECTIONS_HREF, "수집 설명") };
+export const metadata = { title: adminSubpageDocumentTitle(`${MAP_COLLECTIONS_HREF}/detail`) };
 
 export default async function CollectionPage({ params }: {
   params: Promise<{ schedule: string }>;

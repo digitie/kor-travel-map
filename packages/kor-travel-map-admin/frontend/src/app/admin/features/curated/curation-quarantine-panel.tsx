@@ -206,10 +206,10 @@ export function useCurationQuarantineController() {
     const movingAll = selectedItemIds.length === 0;
     const moveCount = movingAll ? preview.items.length : selectedItemIds.length;
     const confirmed = await confirm({
-      title: "격리 항목 이동",
+      title: "격리 항목을 이동할까요?",
       description: movingAll
-        ? `격리 항목 전체 ${moveCount}개를 target collection으로 이동할까요? 충돌이 하나라도 있으면 전체가 거부됩니다.`
-        : `선택한 격리 항목 ${moveCount}개를 target collection으로 이동할까요? 충돌이 하나라도 있으면 전체가 거부됩니다.`,
+        ? `격리 항목 전체 ${moveCount}개를 target collection으로 이동합니다. 충돌이 하나라도 있으면 전체가 거부됩니다.`
+        : `선택한 격리 항목 ${moveCount}개를 target collection으로 이동합니다. 충돌이 하나라도 있으면 전체가 거부됩니다.`,
       confirmLabel: "이동",
     });
     if (!confirmed) return;
@@ -253,8 +253,8 @@ export function useCurationQuarantineController() {
     }
     setLocalError(null);
     const confirmed = await confirm({
-      title: "별도 collection 확정",
-      description: `이 격리 collection을 “${collectionKey}” 별도 collection으로 확정할까요? 0065 격리 marker가 제거됩니다.`,
+      title: "별도 collection으로 확정할까요?",
+      description: `이 격리 collection을 “${collectionKey}” 별도 collection으로 확정합니다. 0065 격리 marker가 제거됩니다.`,
       confirmLabel: "확정",
     });
     if (!confirmed) return;
@@ -676,7 +676,7 @@ function QuarantineItemsTable({
         },
         {
           id: "column4",
-          header: "conflict preview",
+          header: "충돌 미리보기",
           enableSorting: false,
           meta: { cellClassName: "whitespace-normal" },
           cell: ({ row: tableRow }) => {

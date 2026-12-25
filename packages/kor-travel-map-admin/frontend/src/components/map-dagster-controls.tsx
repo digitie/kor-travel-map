@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useMemo } from "react";
 
+import { failureMessage } from "@/api/error-message";
 import { mapOps } from "@/api/map-ops";
 import { mapAllowedActions, type MapAccess } from "@/api/map-ops-actions";
 import { MAP_COLLECTIONS_HREF, MAP_OPS_ROUTES, mapFailureHref, mapRunHref } from "@/lib/admin-nav";
@@ -45,7 +46,7 @@ function Run({ runId, access }: { runId: string; access: MapAccess }) {
     <RunDetail
       {...controls} data={detail.data?.data ?? null} meta={detail.data?.meta}
       links={links}
-      loading={detail.loading} error={detail.failed ? "실행 상세를 불러오지 못했습니다." : undefined}
+      loading={detail.loading} error={detail.failed ? failureMessage("실행 상세를 불러오지 못했습니다.", detail.error) : undefined}
       onRetry={detail.retry}
     />
   );
@@ -90,7 +91,7 @@ function Board({ access, selectedKey, onSelect }: { access: MapAccess } & BoardS
       <ScheduleBoard
         {...controls} items={board.data?.items ?? null} meta={board.data?.meta}
         links={SCHEDULE_LINKS}
-        loading={board.loading} error={board.failed ? "스케줄·센서를 불러오지 못했습니다." : undefined}
+        loading={board.loading} error={board.failed ? failureMessage("스케줄·센서를 불러오지 못했습니다.", board.error) : undefined}
         onRetry={board.retry}
         selectedKey={selectedKey} onSelect={onSelect}
       />

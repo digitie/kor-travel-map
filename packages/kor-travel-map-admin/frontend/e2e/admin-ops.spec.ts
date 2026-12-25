@@ -696,9 +696,9 @@ test.describe("admin/ops pages", () => {
     await expect(page.getByLabel("feature sort")).toBeVisible();
     await expect(page.getByLabel("feature page size")).toBeVisible();
     for (const column of [
-      "feature",
+      "Feature 이름",
       "종류/상태",
-      "provider",
+      "제공자",
       "이슈",
       "좌표/주소",
       "수정",
@@ -721,16 +721,16 @@ test.describe("admin/ops pages", () => {
     await expect(page.getByLabel("이슈 상태 필터")).toBeVisible();
     await expect(page.getByLabel("이슈 심각도 필터")).toBeVisible();
     await expect(page.getByLabel("issue page size")).toBeVisible();
-    await expect(page.getByLabel("issue type")).toBeVisible();
+    await expect(page.getByLabel("이슈 유형", { exact: true })).toBeVisible();
     await expect(page.getByLabel("issue provider dataset ID")).toBeVisible();
     await expect(page.getByLabel("bbox")).toBeVisible();
     for (const column of [
       "이슈",
       "심각도",
       "상태",
-      "provider",
+      "제공자",
       "메시지",
-      "feature",
+      "Feature 이름",
       "감지",
       "작업",
     ]) {
@@ -742,7 +742,7 @@ test.describe("admin/ops pages", () => {
     // override(주소/좌표 보정) 대상 type으로 필터를 먼저 적용해 행을 고정한다.
     // (`missing_address`: docs/debug-ui-admin-workflows.md §issue type 표 —
     // "manual address 입력"으로 처리하는 정본 type.)
-    await page.getByLabel("issue type").fill("missing_address");
+    await page.getByLabel("이슈 유형", { exact: true }).fill("missing_address");
 
     const emptyRow = page.getByRole("row", { name: /issue가 없습니다/ });
     const addressIssueRow = page
@@ -778,9 +778,9 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "정합성 점검" }),
     ).toBeVisible();
-    await expect(page.getByText("Open issues")).toBeVisible();
-    await expect(page.getByText("Reports")).toBeVisible();
-    await expect(page.getByText("Integrity issues")).toBeVisible();
+    await expect(page.getByText("열린 이슈")).toBeVisible();
+    await expect(page.getByText("점검 보고서")).toBeVisible();
+    await expect(page.getByText("정합성 이슈", { exact: true })).toBeVisible();
     await expect(page.getByLabel("issue status")).toBeVisible();
   });
 
@@ -854,7 +854,7 @@ test.describe("admin/ops pages", () => {
     const apiLogTable = page.getByRole("table", { name: "인바운드 요청" });
     await expect(apiLogTable.getByText("GET /v1/ops/logs")).toBeVisible();
 
-    await page.getByLabel("요청 ID", { exact: true }).fill("11111111-2222-4333-8444-555555555555");
+    await page.getByLabel("요청 번호", { exact: true }).fill("11111111-2222-4333-8444-555555555555");
     await page.getByRole("button", { name: "타임라인 보기" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "요청 타임라인" })).toBeVisible();
     await expect(page.getByText("mocked timeline log")).toBeVisible();
@@ -976,7 +976,7 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "POI 캐시 대상" }),
     ).toBeVisible();
-    await expect(page.getByText("Target upsert")).toBeVisible();
+    await expect(page.getByText("대상 추가·수정")).toBeVisible();
     for (const label of [
       "외부 시스템",
       "대상 키",
@@ -988,7 +988,7 @@ test.describe("admin/ops pages", () => {
       await expect(page.getByLabel(label)).toBeVisible();
     }
     await expect(page.getByLabel("대상 범위")).toBeVisible();
-    await expect(page.getByText("Nearby features")).toBeVisible();
+    await expect(page.getByText("주변 Feature", { exact: true })).toBeVisible();
   });
 
   test("/v1/admin/poi-cache-targets mutation flow", async ({ page }) => {
@@ -1066,7 +1066,7 @@ test.describe("admin/ops pages", () => {
       "업로드",
       "상태",
       "형식",
-      "provider dataset",
+      "제공자 데이터셋",
       "파일",
       "크기",
       "수정",
@@ -1102,7 +1102,7 @@ test.describe("admin/ops pages", () => {
 
     await page.getByTestId("offline-upload-validate").click();
     await expect.poll(() => requests.validate).toBe(1);
-    await expect(page.getByText("1 valid / 0 error")).toBeVisible();
+    await expect(page.getByText("1행 통과 / 0행 오류")).toBeVisible();
 
     await page.getByLabel("offline upload status").selectOption("validated");
     const loadButton = page.getByTestId("offline-upload-load");
@@ -1112,7 +1112,7 @@ test.describe("admin/ops pages", () => {
     await expect.poll(() => requests.load).toBe(1);
     const launchAlert = page
       .getByRole("status")
-      .filter({ hasText: "Dagster load 실행됨" });
+      .filter({ hasText: "Dagster 적재를 실행했습니다" });
     await expect(launchAlert).toBeVisible();
     await expect(launchAlert).toContainText("시작됨");
 
@@ -1142,9 +1142,20 @@ test.describe("admin/ops pages", () => {
 
     // 좀비 업로드 정리: row 삭제 → 목록에서 사라지고 같은 파일 재업로드 가능
     await page.getByTestId("offline-upload-delete").click();
+    const dialog = page.getByRole("alertdialog", { name: "올린 파일을 삭제할까요?" });
+    await expect(dialog).toContainText("offline.csv");
+    await expect(dialog).toContainText("되돌릴 수 없습니다");
+    // 취소하면 지우지 않는다.
+    await dialog.getByRole("button", { name: "취소" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("offline-upload-row")).toBeVisible();
+    expect(requests.delete).toBe(0);
+
+    await page.getByTestId("offline-upload-delete").click();
+    await dialog.getByRole("button", { name: "삭제", exact: true }).click();
     await expect.poll(() => requests.delete).toBe(1);
     await expect(page.getByText("업로드 삭제됨")).toBeVisible();
-    await expect(page.getByText("offline upload가 없습니다.")).toBeVisible();
+    await expect(page.getByText("올린 파일이 없습니다.")).toBeVisible();
 
     await page.getByTestId("offline-upload-file-input").setInputFiles({
       buffer: Buffer.from("name,lon,lat\nSeoul Test POI,126.978,37.5665\n"),

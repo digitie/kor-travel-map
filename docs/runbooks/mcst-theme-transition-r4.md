@@ -47,7 +47,9 @@ batch 안에서 Feature 하나라도 `error`면 그 batch를 **통째로 되감�
 고친 뒤 같은 명령을 다시 돌린다 — commit된 batch는 건너뛰고(`(plan_sha256, batch_size, batch_index)`),
 크기를 바꿔 돌려도 이미 전환된 Feature는 건너뛴다(`feature_id` UNIQUE → `already_done`).
 
-전환되는 Feature를 가리키는 열린(`pending`) `ops.dedup_review_queue` 행은 `ignored`로 닫힌다(사유에 ADR-121).
+전환되는 Feature를 가리키는 열린 `ops.dedup_review_queue` 행은 `ignored`로 닫힌다(사유에 ADR-121).
+대기(`pending`)와 중복 표시(`accepted`)가 모두 해당한다. 병합되는 Feature의 관광사진
+(`feature.place_gallery_images`)은 대상으로 옮기고, 대상에 이미 있는 사진은 한 장만 남긴다.
 병합 대상(master·생존자)은 active·published·valid여야 한다 — 아니면 `stale_target`으로 건너뛴다.
 
 계획과 실행 사이에 Feature가 바뀌면 그 Feature는 `stale_revision`·`stale_target`으로, 병합 전제가 깨지면
@@ -57,6 +59,12 @@ batch 안에서 Feature 하나라도 `error`면 그 batch를 **통째로 되감�
 
 리허설도 사건 sequence 번호를 소비한다(`nextval`은 되감기지 않는다). 사건 번호에 빈 칸이 생기는 것은
 정상이다 — PinVi 커서는 존재하는 사건만 따른다.
+
+수동 추가 장소와의 중복 판정 사건(`ops.manual_provider_dedup_cases`)이 원천 연결을 증거로 붙잡은 Feature는
+병합할 수 없다. 계획이 미리 찾아 빼고 보고서 `held_by_dedup_case`에 이름과 대상을 싣는다 — 4단계에서 이
+목록을 본다. 사건은 `ktm_feature_service` 로그인만 읽을 수 있으므로 계획(4)도 실행기와 같은 DSN으로 돌린다.
+값이 `null`이면 확인하지 못한 것이다. 계획 뒤에 생긴 사건은 실행기가 그 Feature만 `conflict`
+(`manual_provider_dedup_case`)로 건너뛰고 batch의 나머지는 계속한다.
 
 ### 2.1 정밀도 게이트 미달 쌍 제외(`--exclude`)
 
@@ -103,6 +111,10 @@ ktmctl mcst-theme-transition plan.json \
   --exclude barrier_free_places:collapse --exclude world_restaurants:collapse \
   --execute --confirm-plan-sha256 <plan.json의 plan_sha256> --batch-size 200
 ```
+
+표본에서 틀렸거나 애매하다고 본 장소는 `--exclude-feature-ids <파일>`로 뺀다. 한 줄에 `feature_id` 하나를
+적는다(`#` 뒤는 주석). 전환 목록에 아예 들어가지 않으므로 실행기에는 다시 줄 것이 없다. 보고서
+`excluded_features`에 원래 판정이 남고, 활성 문체부 장소가 아닌 id가 있으면 거부한다. 뺀 장소로 합쳐지는 장소가 남아도 거부하므로, 알려 준 장소를 함께 뺀다. 이 파일은 저장소에 넣지 않는다.
 
 ### 2.2 동결·해제 도구(`scripts/n150/dagster-freeze.py`)
 
@@ -151,15 +163,41 @@ python3 ~/dagster-freeze.py unfreeze --snapshot "$HOME/r4-freeze.json"        # 
 
 - **전체**: 3의 백업으로 map DB를 복원한다(그 뒤의 쓰기는 잃는다 — 동결 중이므로 전환뿐이다). PinVi가
   그 사이 M05 사건을 ACK했다면 PinVi 참조도 함께 되돌려야 한다 — PinVi 소비자가 꺼져 있으면(기본) 없다.
-- **부분**: `ops.mcst_theme_transition_items.before_state`에 퇴역 전 상태·link(역할 포함)·curation item
-  행 전체·퇴역 전 active override, 병합 대상의 병합 전 link·curation item이, `evidence`에 옮긴/버린 link
-  수·닫은 검토 행 id가 있다. 순서가 중요하다: ① link를 패자에게 되돌리고 역할을 `before_state.links`·
-  `target_links`대로 복원 → ② 그 link를 근거로 관리자 재활성화(재활성화는 현재 원천 근거를 요구한다 —
-  link가 없으면 실패한다) → ③ curation item을 되돌린다 → ④ 닫은 검토 행을 필요하면 `pending`으로. 개별 Feature를 되살리려면 관리자 재활성화(lifecycle override 해제 → active)와 link 재지정을 손으로
-  한다. 사건은 지우지 않는다 — 되살린 Feature를 가리키는 새 사건이 필요하면 별도 결정이다.
+- **부분**: `ktmctl mcst-theme-transition-undo`가 장부로 되돌린다. 기본은 리허설이다(전부를 한
+  transaction에서 돌리고 되감는다 — 그동안 장소 쓰기가 멈춘다). DSN은 실행기와 같은
+  `ktm_feature_service`다. 2단계의 동결 안에서 돌린다.
+
+  ```sh
+  ktmctl mcst-theme-transition-undo <plan_sha256>                    # 전체 리허설
+  ktmctl mcst-theme-transition-undo <plan_sha256> --execute          # 나중 batch부터, batch마다 commit
+  ktmctl mcst-theme-transition-undo <plan_sha256> --last-batches 3 --execute
+  ktmctl mcst-theme-transition-undo <plan_sha256> --feature-id <퇴역한 id> --execute
+  ```
+
+  - 장부의 `before_state`·`evidence`로 link와 역할, 상태, 큐레이션 항목, 관광사진, 닫은 검토 행을
+    되돌린다. 중간에 끊기면 다시 돌린다 — 이미 되돌린 Feature는 `not_retired`로 건너뛴다.
+  - `changed`는 전환 뒤에 다른 변경이 있던 Feature다. 쓰지 않고 남기니 관리 화면에서 직접 본다.
+    `later_item`은 같은 대상에 나중에 합친 Feature를 먼저 되돌려야 한다는 뜻이다. `conflict`는 합친 뒤에 생긴
+    중복 판정 사건이 옮긴 link를 붙잡아 되돌리지 못한 Feature다. 합쳐진 채로 남고 나머지는 계속 되돌린다. 어느 하나라도 있으면
+    종료 코드가 1이다.
+  - 행 버전·수정 시각과 이력은 전환 전으로 돌아가지 않는다. PinVi 사건도 지우지 않는다. 소비자가 꺼져
+    있어도 사건은 남아, 나중에 켜면 되살린 Feature의 참조까지 옮긴다 — 켜기 전에 따로 정한다.
+  - 장부는 Feature마다 한 줄이라, 되돌린 Feature는 같은 도구로 다시 전환할 수 없다(`already_done`). 처음부터
+    다시 하려면 백업을 복원한다.
 
 ## 4. PinVi
 
+- Map은 내린 장소에 새 장소를 알려 주지 않는다. PinVi에 저장된 참조는 짝 파일로 옮긴다.
+
+  ```sh
+  ktmctl mcst-theme-transition-pairs <plan_sha256> --out pairs.json
+  ```
+
+  형식은 `kor-travel-map.feature-merge-pairs.v1`이다. 옛 UUID 순서로 정렬하고 `pair_count`와
+  `pairs_sha256`(`옛<TAB>새<LF>`를 이은 글자열의 SHA-256)을 싣는다. 옛 장소 여럿이 새 장소 하나로 갈 수 있다.
+  되돌린 짝이나 새 장소가 내려간 짝이 하나라도 있으면 만들지 않는다. 파일은 저장소에 넣지 않는다.
+- 합칠 때: 전환 실행 → 짝 파일 → PinVi 옮기기. 전환과 옮기기 사이에는 저장된 장소가 종료로 보이므로 이어서 한다.
+- 되돌릴 때: 전환 되돌리기 → PinVi 되돌리기(PinVi가 옮긴 기록으로). 새 장소는 계속 활성이라 그 사이에도 보인다.
 - 사건은 `ops.feature_reference_reconciliation_events`에 `origin_kind = 'mcst_theme_transition'`으로 쌓인다.
   payload 모양은 manual dedup 사건과 같고 `case_id`·`resolution_id`에 batch·item id가 들어간다.
 - PinVi 운영 M05 소비자는 기본 꺼짐이다. 꺼져 있는 동안 퇴역 id를 참조하는 PinVi 행(R2 실측

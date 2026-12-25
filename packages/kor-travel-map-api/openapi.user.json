@@ -3261,7 +3261,7 @@
       },
       "ProblemDetailError": {
         "additionalProperties": true,
-        "description": "RFC7807 problem 본문 ``errors`` 항목 (필드 단위 오류).\n\n§1.5 산문 계약은 ``{field, message}``를 정의하지만, 검증 실패(422)는 pydantic\n원본 오류(``loc``/``msg``/``type`` 등)를 그대로 싣는다. 두 형태를 모두 허용하도록\n추가 키를 열어 둔다(``extra='allow'``).",
+        "description": "RFC7807 problem 본문 ``errors`` 항목 (필드 단위 오류).\n\n``field``와 ``message``가 규약의 이름이다. 요청 검증 실패(422)는 이전 소비자를 위해\n``loc``/``msg``/``type``도 함께 싣는다(``extra='allow'``).",
         "properties": {
           "field": {
             "anyOf": [
@@ -4250,6 +4250,24 @@
         "title": "PublicMapMarkerLayerResponse",
         "type": "object"
       },
+      "PublicReadinessResponse": {
+        "additionalProperties": false,
+        "description": "``GET /readyz`` 응답. 200과 503의 모양이 같다.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReadinessData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "PublicReadinessResponse",
+        "type": "object"
+      },
       "PublicVersionResponse": {
         "additionalProperties": false,
         "description": "``GET /version`` 응답.",
@@ -4498,6 +4516,29 @@
           "lines"
         ],
         "title": "RailStationTransportRef",
+        "type": "object"
+      },
+      "ReadinessData": {
+        "additionalProperties": false,
+        "properties": {
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "service"
+        ],
+        "title": "ReadinessData",
         "type": "object"
       },
       "RestAreaTransportRef": {
@@ -5154,7 +5195,7 @@
   "paths": {
     "/health": {
       "get": {
-        "description": "liveness — 의존 없이 항상 ``status='ok'`` 200. deep readiness는 후속.",
+        "description": "liveness — 의존 없이 항상 ``status='ok'`` 200. 준비 확인은 ``/readyz``.",
         "operationId": "get_public_health_health_get",
         "responses": {
           "200": {
@@ -5179,6 +5220,48 @@
           }
         },
         "summary": "public liveness probe",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "DB에 연결되고 PostGIS가 있으면 200, 아니면 503. 실패한 까닭은 싣지 않는다.",
+        "operationId": "get_public_readiness_readyz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicReadinessResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "준비되지 않음"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "summary": "public readiness probe",
         "tags": [
           "public"
         ]

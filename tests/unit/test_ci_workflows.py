@@ -449,45 +449,46 @@ def test_dagster_job_installs_the_remaining_provider_pins(dist: str) -> None:
     assert steps.index(_PROVIDER_INSTALL_STEP) < dagster_tests
 
 
-#: common 재사용 workflow로 옮긴 저장소 도구(common `docs/runbooks/repo-tooling.md`).
-#: job → (재사용 workflow, 설정 입력 이름, 설정 파일).
-_COMMON_TOOLING_JOBS = {
-    "fragments": ("fragments-check.yml", "config", "docs/fragments.toml"),
-    "task-ledger": ("task-ledger-check.yml", "config", "docs/task-ledger.toml"),
-    "alembic": ("alembic-check.yml", "config", "alembic-lint.toml"),
-    "redaction": ("redaction-check.yml", "patterns-file", ".prod-redaction-patterns"),
-}
-
-
 @pytest.mark.unit
-def test_repo_tooling_runs_through_pinned_common_workflows() -> None:
-    """조각·원장·alembic·가림 검사가 같은 불변 common commit의 재사용 workflow로 돈다.
+def test_policy_job_runs_every_common_check_at_one_commit() -> None:
+    """공통 검사는 `policy` job 하나가 같은 불변 common commit으로 돌린다.
 
-    `uses:@<SHA>`(workflow 정의)와 `common-ref`(검사기 도구)가 갈리면 한 job이 서로 다른 두 판의
-    common을 섞어 쓴다. 설정 파일이 없으면 재사용 workflow가 실패하므로 존재도 함께 본다.
+    무엇을 볼지는 정책 파일이 정한다. 항목이 빠지면 그 검사가 조용히 사라지므로 여기서 센다.
     """
 
-    workflow = yaml.safe_load(_read(".github/workflows/common-repo-tooling.yml"))
-    triggers = workflow.get("on") or workflow.get(True)
-    assert set(triggers) == {"workflow_call", "workflow_dispatch"}
-    jobs = workflow["jobs"]
-    assert set(jobs) == set(_COMMON_TOOLING_JOBS)
-    shas: set[str] = set()
-    for job_id, (reusable, key, config) in _COMMON_TOOLING_JOBS.items():
-        job = jobs[job_id]
-        match = re.fullmatch(
-            rf"digitie/kor-travel-common/\.github/workflows/{re.escape(reusable)}@([0-9a-f]{{40}})",
-            job["uses"],
-        )
-        assert match is not None, job_id
-        assert job["with"]["common-ref"] == match.group(1), job_id
-        assert job["with"][key] == config, job_id
-        assert (ROOT / config).is_file(), config
-        shas.add(match.group(1))
-    assert len(shas) == 1, f"common-repo-tooling.yml이 서로 다른 common commit을 섞는다: {shas}"
-    # 종전 도구는 docs/만 보았다 — 전체 트리 전환은 기존 위반을 정리한 별도 PR(repo-tooling.md §3).
-    assert jobs["redaction"]["with"]["scope"] == "docs"
-    assert jobs["alembic"]["with"]["require-path-literals"] is True
+    text = _read(".github/workflows/ci.yml")
+    jobs = yaml.safe_load(text)["jobs"]
+    match = re.fullmatch(
+        r"digitie/kor-travel-common/\.github/workflows/policy-check\.yml@([0-9a-f]{40})",
+        jobs["policy"]["uses"],
+    )
+    assert match is not None
+    assert "with" not in jobs["policy"]
+    assert "policy" in jobs["gate"]["needs"]
+    pinned = set(re.findall(r"kor-travel-common/[\w./-]+@([0-9a-f]{40})", text))
+    pinned |= set(re.findall(r"repository: digitie/kor-travel-common\n\s+ref: (\S+)", text))
+    assert pinned == {match.group(1)}
+
+    policy = tomllib.loads(_read("kor-travel-common.policy.toml"))
+    assert policy["gate"] == {"workflow": ".github/workflows/ci.yml"}
+    assert len(policy["adoption"]["lock"]) == 2
+    assert policy["adoption"]["palette"]
+    assert policy["adoption"]["ux"]
+    assert [item["package"] for item in policy["frontend"]] == [
+        "packages/kor-travel-map-admin/frontend/package.json"
+    ]
+    assert policy["migrations"] == {
+        "config": "alembic-lint.toml",
+        "require-path-literals": True,
+    }
+    assert policy["fragments"]["config"] == "docs/fragments.toml"
+    assert policy["ledger"]["config"] == "docs/task-ledger.toml"
+    # 종전 도구는 docs/만 보았다. 전체 트리 전환은 기존 위반을 정리한 별도 PR에서 한다.
+    assert policy["redaction"] == {"scope": "docs"}
+    assert policy["alerts"]["config"] == "deploy/prometheus/lint.toml"
+    [deployed] = policy["deployed"]
+    assert deployed["suffixes"] == [".py", ".sql"]
+    assert (ROOT / deployed["list"]).is_file()
 
 
 @pytest.mark.unit
@@ -563,7 +564,10 @@ def test_one_gate_waits_for_every_job_and_hides_no_skip() -> None:
         assert jobs[name]["if"] == f"needs.changes.outputs.{output} == 'true'"
 
     # PR에서 도는 workflow는 모두 ci.yml이 부른다. 불린 workflow의 조건은 gate에 보이지 않는다.
-    called = {job["uses"].rsplit("/", 1)[1] for job in jobs.values() if "uses" in job}
+    # 공용 저장소의 workflow는 `policy` 하나뿐이고, 그 안의 조건은 common이 지킨다.
+    uses = {name: job["uses"] for name, job in jobs.items() if "uses" in job}
+    assert {name for name, ref in uses.items() if not ref.startswith("./")} == {"policy"}
+    called = {ref.rsplit("/", 1)[1] for ref in uses.values() if ref.startswith("./")}
     others = {path.name for path in (ROOT / ".github/workflows").glob("*.yml")}
     assert called == others - {"ci.yml", "postgis-only.yml"}
     for name in called:

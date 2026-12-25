@@ -5,15 +5,15 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "9a6d4f7a717820a9f325e3ab9eed35dc7fc283cc0436369e71f2cda29b71c328"
+      "sha256": "2e1ea7131ef32426ef1c38bbca63e1c15130339c455a949ab816b2406882cc39"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "5ced0387e864387de68879ab7526caf45f5274ed8ad249d059f6dbdec808c1c0"
+      "sha256": "ac9c4bbbcc04ac6ee871d30bbc18eab25ff6554c447e2324ef7090b075bcb8fe"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
-      "sha256": "25ee217002164665dd16e8918b58663d6a3254420c2f7d20b29d641bb46c7f35"
+      "sha256": "b82322919a9fde40b9c7837926f3604e5ca2b909d125b103f3953115aea60874"
     }
   },
   "revisions": [
@@ -391,6 +391,11 @@
       "date": "2026-12-23",
       "task": "Map #1728, 수집 화면과 접근 키",
       "change": "admin만 바뀌었다. `/v1/ops/collections` 조회 5개와 접근 키의 `PATCH`·사용량 조회를 더했다. 주기를 바꾸던 `PATCH /v1/ops/pipeline/schedules/{schedule_name}`은 없앴고, 주기는 수집 화면의 동작으로만 바꾼다. 외부 서비스 키와 접근 키의 요청·응답 스키마를 공용 모양으로 바꿨다."
+    },
+    {
+      "date": "2026-12-25",
+      "task": "Map #1738, 운영 목록의 정렬과 공용 1.16.0",
+      "change": "admin만 바뀌었다. 중복 검토, 정합성 문제, 정합성 신고, 수집 작업 목록의 `sort`·`order`와 정합성 문제의 `provider`·`dataset_key` 필터를 더했다. 수집 목록과 주기 창의 응답에는 겹침을 아직 세는 중인지 알리는 칸(`overlap_pending`, `recent_together_pending`, `recommended_pending`, `overlap`)이 생겼다."
     }
   ],
   "surfaces": {

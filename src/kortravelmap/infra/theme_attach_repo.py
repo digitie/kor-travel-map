@@ -95,6 +95,7 @@ class ThemeAttachSpec:
     provider: str
     dataset_key: str
     master_category_prefixes: tuple[str, ...] | None
+    excluded_master_category_prefixes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -586,6 +587,8 @@ async def _decide_rows(
             row.bundle.feature.name,
             pool,
             master_category_prefixes=spec.master_category_prefixes,
+            excluded_master_category_prefixes=spec.excluded_master_category_prefixes,
+            own_category=row.bundle.feature.category or "",
         )
         row.evidence = dict(decision.evidence)
         if decision.state == "matched":
@@ -791,7 +794,7 @@ async def load_theme_attach_bundles(
 _PLAN_FEATURES_SQL = text(
     """
 SELECT CAST(f.feature_id AS text) AS feature_id, pd.dataset_key, f.name, f.created_at,
-       f.row_revision,
+       f.row_revision, f.category,
        (f.publication_state = 'published' AND f.quality_state = 'valid') AS is_public,
        sr.raw_data ->> 'CATEGORY2' AS category2
   FROM feature.features AS f
@@ -893,6 +896,7 @@ class PlanDatasetConfig:
     attribute_list: bool
     pet_business: frozenset[str] = frozenset()
     """이 dataset에서 ``retire``할 ``CATEGORY2`` 값(반려동물 목록만)."""
+    excluded_master_category_prefixes: tuple[str, ...] = ()
 
 
 async def fetch_mcst_plan_features(
@@ -948,7 +952,9 @@ async def fetch_mcst_plan_features(
                 master_category_prefixes=config.master_category_prefixes,
                 candidates=tuple(pairs.get(feature_id, ())),
                 row_revision=int(first["row_revision"]),
+                category=str(first["category"] or ""),
                 public=bool(first["is_public"]),
+                excluded_master_category_prefixes=config.excluded_master_category_prefixes,
             )
         )
     return out

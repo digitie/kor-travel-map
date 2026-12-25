@@ -71,6 +71,7 @@ def test_user_openapi_spec_filters_internal_routes_and_prunes_schemas() -> None:
         "/v1/providers",
         "/v1/providers/{provider}/last-sync",
         "/health",
+        "/readyz",
         "/version",
         "/v1/features",
         "/v1/features/in-bounds",
@@ -1024,10 +1025,16 @@ def test_all_profiles_keep_file_format_and_report_each_drift(
     ]
     assert script.main(args) == 0
     for output in (admin, user, service):
-        expected = '{\n  "a": "' + output.stem + '",\n  "z": "지도"\n}'
+        expected = '{\n  "a": "' + output.stem + '",\n  "z": "지도"\n}\n'
         assert output.read_bytes() == expected.encode()
-    user.write_bytes(b"  " + user.read_bytes() + b"\n")
     assert script.main([*args, "--check"]) == 0
+    # 파일 끝 개행은 정확히 하나다. 고정해 쓰는 앱이 바이트로 비교한다.
+    exact = user.read_bytes()
+    for changed in (exact[:-1], exact + b"\n"):
+        user.write_bytes(changed)
+        assert script.main([*args, "--check"]) == 1
+    assert f"OpenAPI drift detected in {user}" in capsys.readouterr().err
+    user.write_bytes(exact)
 
     admin.unlink()
     service.write_bytes(b"{}")

@@ -436,7 +436,7 @@ def _build_spec(profile: OpenApiProfile) -> dict[str, Any]:
 def export(output: Path, *, profile: OpenApiProfile = "admin") -> dict[str, Any]:
     """Generate the selected OpenAPI spec and write it to `output`."""
     spec = _build_spec(profile)
-    write_openapi(output, render_openapi(spec, trailing_newline=False))
+    write_openapi(output, render_openapi(spec))
     return spec
 
 
@@ -444,8 +444,7 @@ def check(output: Path, *, profile: OpenApiProfile = "admin") -> int:
     """Compare selected OpenAPI spec against `output`. Exit 1 if drift."""
     return check_openapi(
         output,
-        lambda: render_openapi(_build_spec(profile), trailing_newline=False),
-        ignore_outer_whitespace=True,
+        lambda: render_openapi(_build_spec(profile)),
         missing_message=f"missing: {output}\nhint: run without --check to generate first.",
         stale_message=(
             f"OpenAPI drift detected in {output}.\n"

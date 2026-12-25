@@ -312,7 +312,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         // <select>의 숨은 <option>은 영어 원문이므로 row scope으로 좁혀 한글 badge만 단언한다.
         await expect(row.getByText("업로드됨")).toBeVisible(T);
         await expect(row.getByText("jsonl", { exact: true })).toBeVisible(T);
-        await expect(page.getByText("1 rows")).toBeVisible(T);
+        await expect(page.getByText("1건", { exact: true })).toBeVisible(T);
       });
 
       await test.step("row를 선택하면 detail 패널이 같은 업로드(checksum)를 반영한다", async () => {
@@ -334,6 +334,10 @@ test.describe("/admin/offline-uploads live write workflow", () => {
           offlineUploadPath(uploadId as string),
         );
         await row.getByTestId("offline-upload-delete").click();
+        await page
+          .getByRole("alertdialog", { name: "올린 파일을 삭제할까요?" })
+          .getByRole("button", { name: "삭제", exact: true })
+          .click();
         const deleteResponse = await readDeleteResponse(await responsePromise);
         expect(deleteResponse.data.upload_id).toBe(uploadId as string);
         deleted = true;
@@ -350,7 +354,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
 
         // UI reflection: provider 필터가 여전히 걸려 있어 목록이 비고 empty 메시지가 뜬다.
         await expect(page.getByTestId("offline-upload-row")).toHaveCount(0, T);
-        await expect(page.getByText("offline upload가 없습니다.")).toBeVisible(T);
+        await expect(page.getByText("올린 파일이 없습니다.")).toBeVisible(T);
       });
     } finally {
       // UI 삭제가 확정되지 않았으면(중간 실패 포함) PROVIDER 전수 sweep으로 정리한다.
@@ -414,7 +418,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         await page.getByLabel("provider filter").fill(PROVIDER_MULTI);
         const rows = page.getByTestId("offline-upload-row");
         await expect(rows).toHaveCount(3, T);
-        await expect(page.getByText("3 rows")).toBeVisible(T);
+        await expect(page.getByText("3건", { exact: true })).toBeVisible(T);
         await expect(rows.nth(0)).toContainText(uploadFilename("multi-3"));
         await expect(rows.nth(2)).toContainText(uploadFilename("multi-1"));
       });
@@ -462,7 +466,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         await page.getByLabel("provider filter").fill(PROVIDER_STATUS);
         // 기본 status=uploaded → 우리 업로드 1건이 status badge(한글 '업로드됨')와 함께 보인다.
         await expect(page.getByTestId("offline-upload-row")).toHaveCount(1, T);
-        await expect(page.getByText("1 rows")).toBeVisible(T);
+        await expect(page.getByText("1건", { exact: true })).toBeVisible(T);
         await expect(
           page.getByTestId("offline-upload-row").getByText("업로드됨"),
         ).toBeVisible(T);
@@ -470,8 +474,8 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         // loaded로 바꾸면 backend가 0건을 돌려줘 목록이 비고 empty 메시지가 뜬다.
         await page.getByLabel("offline upload status").selectOption("loaded");
         await expect(page.getByTestId("offline-upload-row")).toHaveCount(0, T);
-        await expect(page.getByText("0 rows")).toBeVisible(T);
-        await expect(page.getByText("offline upload가 없습니다.")).toBeVisible(T);
+        await expect(page.getByText("0건", { exact: true })).toBeVisible(T);
+        await expect(page.getByText("올린 파일이 없습니다.")).toBeVisible(T);
 
         // 다시 uploaded로 바꾸면 동일 업로드가 복귀한다.
         await page.getByLabel("offline upload status").selectOption("uploaded");
@@ -574,15 +578,16 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         const row = page.getByTestId("offline-upload-row");
         await expect(row).toHaveCount(1, T);
 
-        // 현재 컴포넌트는 window.confirm 없이 바로 mutate 하므로 dialog가 뜨지 않는다.
-        // 미래에 확인 dialog가 추가되어도 막히지 않도록 방어적으로 accept 핸들러만 건다.
-        page.once("dialog", (dialog) => void dialog.accept());
         const responsePromise = waitForApiResponse(
           page,
           "DELETE",
           offlineUploadPath(firstUploadId as string),
         );
         await row.getByTestId("offline-upload-delete").click();
+        await page
+          .getByRole("alertdialog", { name: "올린 파일을 삭제할까요?" })
+          .getByRole("button", { name: "삭제", exact: true })
+          .click();
         const deleteResponse = await readDeleteResponse(await responsePromise);
         expect(deleteResponse.data.upload_id).toBe(firstUploadId as string);
         await expect(page.getByText("업로드 삭제됨")).toBeVisible(T);
@@ -595,7 +600,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
           }, T)
           .toBe(404);
         await expect(page.getByTestId("offline-upload-row")).toHaveCount(0, T);
-        await expect(page.getByText("offline upload가 없습니다.")).toBeVisible(T);
+        await expect(page.getByText("올린 파일이 없습니다.")).toBeVisible(T);
       });
 
       await test.step("삭제로 멱등 가드가 풀려 같은 내용을 새 upload_id로 다시 만들 수 있다", async () => {

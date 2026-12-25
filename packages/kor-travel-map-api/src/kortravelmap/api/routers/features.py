@@ -80,6 +80,7 @@ from kortravelmap.providers.tourapi_photo_gallery import gallery_place_image, wi
 from kortravelmap.providers.visitkorea import festival_visitor_info
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -2482,8 +2483,8 @@ async def get_feature_price_snapshot(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_public_read_snapshot_session)],
     feature_id: str,
-    observed_at: Annotated[datetime, Query(description="재현할 price 관측 cutoff.")],
-    known_at: Annotated[datetime, Query(description="그 시점에 알려진 response cutoff.")],
+    observed_at: Annotated[AwareDatetime, Query(description="재현할 price 관측 cutoff.")],
+    known_at: Annotated[AwareDatetime, Query(description="그 시점에 알려진 response cutoff.")],
     history_limit: Annotated[
         int,
         Query(ge=1, le=500, description="snapshot history 반환 개수."),

@@ -367,7 +367,10 @@ async def test_admin_feature_display_values_are_read_for_page_rows_only(
     # 원천 계보 다섯 표는 목록이 아예 읽지 않는다 — 대표 원천은 쓰기 시점에 유지된 표에서 온다
     # (ADR-125). 그 표는 꾸밈 단계에만 붙는다(키 단계에 없다는 것은 SQL 모양 단위 시험이 본다).
     lineage = {"source_links", "source_entities", "source_entity_heads", "source_records"}
-    assert not [n for n in nodes if n.get("Relation Name") in lineage], plan
+    # 시설 필터의 CTE는 계획에 있지만 필터가 없으면 돌지 않는다.
+    assert not [
+        n for n in nodes if n.get("Relation Name") in lineage and n["Actual Loops"] > 0
+    ], plan
     assert any(n.get("Relation Name") == "feature_primary_sources" for n in nodes), plan
     # 이슈 본문 집계(jsonb_agg)도 페이지 행에만 — 키 단계의 건수 LATERAL은 issue_count 정렬일
     # 때만 feature마다 돈다.

@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 
 import type { components } from "../../src/api/types";
+import { featureKindLabel } from "../../src/lib/feature-kind-label";
 import { DEFAULT_FEATURE_MAP_KINDS } from "../../src/state/map";
 import { MAP_VIEWS } from "./_fixtures";
 
@@ -686,10 +687,10 @@ test.describe("/features live — map input round-trip (read-only)", () => {
 
     const filter = page.getByTestId("kind-filter");
     const defaultChips = DEFAULT_KINDS.map((kind) =>
-      filter.getByRole("button", { name: kind, exact: true }),
+      filter.getByRole("button", { name: featureKindLabel(kind), exact: true }),
     );
     const placeChip = filter.getByRole("button", {
-      name: "place",
+      name: "장소",
       exact: true,
     });
     const reset = filter.getByRole("button", { name: "초기화" });
@@ -853,10 +854,10 @@ test.describe("/features live — map input round-trip (read-only)", () => {
     const target = await firstPlaceCoordinate(page);
     const filter = page.getByTestId("kind-filter");
     const defaultChips = DEFAULT_KINDS.map((kind) =>
-      filter.getByRole("button", { name: kind, exact: true }),
+      filter.getByRole("button", { name: featureKindLabel(kind), exact: true }),
     );
     const placeChip = filter.getByRole("button", {
-      name: "place",
+      name: "장소",
       exact: true,
     });
 
@@ -1024,7 +1025,7 @@ test.describe("/features live — map input round-trip (read-only)", () => {
     try {
       const filter = page.getByTestId("kind-filter");
       const placeChip = filter.getByRole("button", {
-        name: "place",
+        name: "장소",
         exact: true,
       });
       const placeClustersPromise = page.waitForResponse(

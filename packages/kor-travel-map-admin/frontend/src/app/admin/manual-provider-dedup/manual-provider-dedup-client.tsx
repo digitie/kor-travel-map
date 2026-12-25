@@ -16,6 +16,7 @@
 import { TypedConfirmField, typedConfirmMatches } from "@kor-travel/ui/typed-confirm-field";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
+import { failureMessage } from "@/api/error-message";
 import {
   formatUnackedAge,
   isDestructiveDecision,
@@ -28,6 +29,7 @@ import {
   type ManualProviderDedupStatus,
 } from "@/api/manualProviderDedup";
 import { useIsAdmin } from "@/components/admin-only";
+import { Button } from "@/components/ui/button";
 
 const DECISION_LABELS: Record<ManualProviderDedupDecision, string> = {
   kept: "유지 — 중복이 아니다",
@@ -110,7 +112,9 @@ export function ManualProviderDedupClient() {
       </label>
 
       {cases.isPending ? <p>불러오는 중…</p> : null}
-      {cases.isError ? <p role="alert">목록을 불러오지 못했다.</p> : null}
+      {cases.isError ? (
+        <p role="alert">{failureMessage("목록을 불러오지 못했다.", cases.error)}</p>
+      ) : null}
       {!cases.isPending && items.length === 0 ? (
         <p>이 상태의 후보가 없다.</p>
       ) : null}
@@ -216,7 +220,7 @@ function CaseDecisionPanel({
     return <p>후보를 불러오는 중…</p>;
   }
   if (detail.isError || !data) {
-    return <p role="alert">후보를 불러오지 못했다.</p>;
+    return <p role="alert">{failureMessage("후보를 불러오지 못했다.", detail.error)}</p>;
   }
 
   // 되돌릴 수 없는 판정은 관리자만 한다. API도 같은 등급으로 막는다.
@@ -286,9 +290,10 @@ function CaseDecisionPanel({
           />
         ) : null}
 
-        <button
+        <Button
           type="button"
-          disabled={blocked || submit.isPending}
+          disabled={blocked}
+          loading={submit.isPending}
           onClick={() => {
             submit.mutate({
               decision,
@@ -305,7 +310,7 @@ function CaseDecisionPanel({
           }}
         >
           판정 제출
-        </button>
+        </Button>
       </fieldset>
     );
   }
@@ -349,7 +354,7 @@ function CaseDecisionPanel({
 
       {alreadyResolved ? <p>이미 판정된 후보다.</p> : null}
       {submit.isError ? (
-        <p role="alert">{submitFailureMessage(submit.error)}</p>
+        <p role="alert">{failureMessage(submitFailureMessage(submit.error), submit.error)}</p>
       ) : null}
       {resolved ? (
         // 판정이 무엇을 만들었는지 보여 준다 — 받아 놓고 버리면 사용자는 그 판정이
@@ -359,7 +364,7 @@ function CaseDecisionPanel({
           <dl>
             <dt>결과</dt>
             <dd>{resolved.outcome}</dd>
-            <dt>resolution</dt>
+            <dt>판정 ID</dt>
             <dd>
               <code>{resolved.resolution_id}</code>
             </dd>

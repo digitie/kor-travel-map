@@ -13,9 +13,29 @@ export interface paths {
         };
         /**
          * public liveness probe
-         * @description liveness — 의존 없이 항상 ``status='ok'`` 200. deep readiness는 후속.
+         * @description liveness — 의존 없이 항상 ``status='ok'`` 200. 준비 확인은 ``/readyz``.
          */
         get: operations["get_public_health_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/readyz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * public readiness probe
+         * @description DB에 연결되고 PostGIS가 있으면 200, 아니면 503. 실패한 까닭은 싣지 않는다.
+         */
+        get: operations["get_public_readiness_readyz_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2910,7 +2930,7 @@ export interface paths {
         };
         /**
          * root 실행 타임라인
-         * @description import job hierarchy를 job별 nearest request anchor branch와 standalone partition으로 접어 root만 반환한다. keyset total order는 `(created_at DESC, id DESC, kind DESC)`이며 Dagster run은 각 root/대표 job의 `dagster_run_id`로만 연결한다. `sync_scope`는 `provider_dataset_id`를 함께 요구하며 dataset 기본 state의 logical scope alias를 적용한다. `load_batch_id`와 `parent_job_id`는 root의 전체 component membership에 대해 cursor/LIMIT 전에 적용한다.
+         * @description import job hierarchy를 job별 nearest request anchor branch와 standalone partition으로 접어 root만 반환한다. keyset total order는 `(created_at DESC, id DESC, kind DESC)`이고 `sort`를 주면 그 칸의 차례다. Dagster run은 각 root/대표 job의 `dagster_run_id`로만 연결한다. `sync_scope`는 `provider_dataset_id`를 함께 요구하며 dataset 기본 state의 logical scope alias를 적용한다. `load_batch_id`와 `parent_job_id`는 root의 전체 component membership에 대해 cursor/LIMIT 전에 적용한다.
          */
         get: operations["list_executions_v1_ops_pipeline_executions_get"];
         put?: never;
@@ -12725,12 +12745,22 @@ export interface components {
             /** Next Run Missing */
             next_run_missing?: ("not_registered" | "unread") | null;
             often?: components["schemas"]["OpsCollectionOften"] | null;
+            /**
+             * Overlap Pending
+             * @default false
+             */
+            overlap_pending: boolean;
             /** Problem */
             problem: string | null;
             /** Provides */
             provides: string;
             /** Recent Together */
             recent_together: number | null;
+            /**
+             * Recent Together Pending
+             * @default false
+             */
+            recent_together_pending: boolean;
             recommended: components["schemas"]["OpsRecommendedCron"];
             /** Revision */
             revision: number;
@@ -12769,6 +12799,8 @@ export interface components {
             at: string;
             /** Before */
             before: string | null;
+            /** Overlap */
+            overlap?: ("pending" | "failed") | null;
             /** Reason */
             reason: string | null;
         };
@@ -12801,6 +12833,11 @@ export interface components {
             loop_runs?: components["schemas"]["OpsLoopRun"][];
             /** Recommended Crowded Runs */
             recommended_crowded_runs: number | null;
+            /**
+             * Recommended Pending
+             * @default false
+             */
+            recommended_pending: boolean;
             /** Usual */
             usual: components["schemas"]["OpsCollectionUsual"][];
         };
@@ -12913,6 +12950,12 @@ export interface components {
             daily_share: number | null;
             /** Day Reason */
             day_reason?: ("crowded" | "not_today") | null;
+            /**
+             * Overlap
+             * @default done
+             * @enum {string}
+             */
+            overlap: "done" | "pending" | "failed";
             /** Revision */
             revision: number;
             timeline: components["schemas"]["OpsCollectionTimeline"] | null;
@@ -16632,9 +16675,8 @@ export interface components {
          * ProblemDetailError
          * @description RFC7807 problem 본문 ``errors`` 항목 (필드 단위 오류).
          *
-         *     §1.5 산문 계약은 ``{field, message}``를 정의하지만, 검증 실패(422)는 pydantic
-         *     원본 오류(``loc``/``msg``/``type`` 등)를 그대로 싣는다. 두 형태를 모두 허용하도록
-         *     추가 키를 열어 둔다(``extra='allow'``).
+         *     ``field``와 ``message``가 규약의 이름이다. 요청 검증 실패(422)는 이전 소비자를 위해
+         *     ``loc``/``msg``/``type``도 함께 싣는다(``extra='allow'``).
          */
         ProblemDetailError: {
             /**
@@ -17420,6 +17462,14 @@ export interface components {
             meta: components["schemas"]["Meta"];
         };
         /**
+         * PublicReadinessResponse
+         * @description ``GET /readyz`` 응답. 200과 503의 모양이 같다.
+         */
+        PublicReadinessResponse: {
+            data: components["schemas"]["ReadinessData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /**
          * PublicVersionResponse
          * @description ``GET /version`` 응답.
          */
@@ -17531,6 +17581,16 @@ export interface components {
              * @description 이 역에 묶인 transport 행 가운데 **좌표가 있는 행** 전부(`identity_key` 순, 중복 없음 — 좌표 없는 행은 역 묶음에 들지 않아 여기 없다). 시간표는 노선마다 따로이므로 소비자는 행마다 transport를 부르고 `operator_name`·`line_name`으로 구분해 표시한다.
              */
             lines: components["schemas"]["RailStationLineRef"][];
+        };
+        /** ReadinessData */
+        ReadinessData: {
+            /** Service */
+            service: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded";
         };
         /**
          * RequestActionList
@@ -18402,6 +18462,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicHealthResponse"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    get_public_readiness_readyz_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicReadinessResponse"];
+                };
+            };
+            /** @description 준비되지 않음 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
             /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
@@ -21507,6 +21605,10 @@ export interface operations {
                 q?: string | null;
                 page_size?: number;
                 cursor?: string | null;
+                /** @description 정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422). */
+                sort?: ("total_score" | "distance_m" | "status" | "feature_a_name" | "feature_b_name" | "created_at") | null;
+                /** @description 정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다. */
+                order?: ("asc" | "desc") | null;
             };
             header?: never;
             path?: never;
@@ -26776,9 +26878,17 @@ export interface operations {
                 severity?: ("info" | "warning" | "error" | "critical") | null;
                 violation_type?: string | null;
                 provider_dataset_id?: number | null;
+                /** @description 원천 이름(정확 일치) */
+                provider?: string | null;
+                /** @description 원천 자료 이름(정확 일치) */
+                dataset_key?: string | null;
                 feature_id?: string | null;
                 page_size?: number;
                 cursor?: string | null;
+                /** @description 정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422). */
+                sort?: ("detected_at" | "severity" | "status" | "violation_type") | null;
+                /** @description 정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다. */
+                order?: ("asc" | "desc") | null;
             };
             header?: {
                 /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
@@ -26824,6 +26934,10 @@ export interface operations {
                 severity_max?: ("OK" | "WARN" | "ERROR") | null;
                 page_size?: number;
                 cursor?: string | null;
+                /** @description 정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422). */
+                sort?: ("started_at" | "finished_at" | "severity_max" | "case_count") | null;
+                /** @description 정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다. */
+                order?: ("asc" | "desc") | null;
             };
             header?: {
                 /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
@@ -27535,6 +27649,10 @@ export interface operations {
                 q?: string | null;
                 page_size?: number;
                 cursor?: string | null;
+                /** @description 정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422). */
+                sort?: ("total_score" | "distance_m" | "status" | "feature_a_name" | "feature_b_name" | "created_at") | null;
+                /** @description 정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다. */
+                order?: ("asc" | "desc") | null;
             };
             header?: {
                 /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
@@ -28554,6 +28672,10 @@ export interface operations {
                 created_to?: string | null;
                 page_size?: number;
                 cursor?: string | null;
+                /** @description 정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422). */
+                sort?: ("created_at" | "finished_at" | "status" | "progress" | "current_stage") | null;
+                /** @description 정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다. */
+                order?: ("asc" | "desc") | null;
             };
             header?: {
                 /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
@@ -31659,8 +31781,11 @@ export interface operations {
     lease_feature_reference_reconciliation_event_route_v1_service_feature_reference_reconciliations_get: {
         parameters: {
             query?: never;
-            header: {
-                "X-Reconciliation-Worker-Id": string;
+            header?: {
+                /** @description lease를 얻는 worker의 ID. */
+                "X-Kor-Travel-Map-Reconciliation-Worker-Id"?: string | null;
+                /** @description `X-Kor-Travel-Map-Reconciliation-Worker-Id`의 이전 이름. 둘 다 보내면 값이 같아야 한다. */
+                "X-Reconciliation-Worker-Id"?: string | null;
             };
             path?: never;
             cookie?: never;

@@ -7,6 +7,7 @@ import {
 import { useOpsFailurePaging } from "@kor-travel/ui/ops-failure-paging";
 import { useMemo } from "react";
 
+import { failureMessage } from "@/api/error-message";
 import { mapOps } from "@/api/map-ops";
 import { mapAllowedActions, type MapAccess } from "@/api/map-ops-actions";
 import { useMapAccess, useMapControls } from "@/components/map-ops-controls";
@@ -37,7 +38,7 @@ function Inbox({ access }: { access: MapAccess }) {
       items={list.data?.items ?? null} meta={list.data?.meta}
       {...paging}
       links={links}
-      loading={list.loading} error={list.failed ? "실패 목록을 불러오지 못했습니다." : undefined}
+      loading={list.loading} error={list.failed ? failureMessage("실패 목록을 불러오지 못했습니다.", list.error) : undefined}
       onRetry={list.retry}
     />
   );
@@ -59,7 +60,7 @@ function Detail({ access, signature }: { access: MapAccess; signature: string })
         {...controls}
         data={detail.data?.data ?? null} meta={detail.data?.meta}
         links={links}
-        loading={detail.loading} error={detail.failed ? "실패 상세를 불러오지 못했습니다." : undefined}
+        loading={detail.loading} error={detail.failed ? failureMessage("실패 상세를 불러오지 못했습니다.", detail.error) : undefined}
         onRetry={detail.retry}
       />
     </>

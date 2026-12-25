@@ -407,7 +407,7 @@ test.describe("admin/features live — input → query param → data → UI rou
     // order=desc 토글 → order 파라미터가 desc로 나가고, 정렬 범위 반대 끝이라 첫 행이 달라진다.
     const desc = await captureList(
       page,
-      () => page.getByRole("button", { name: "desc" }).click(),
+      () => page.getByRole("button", { name: "내림차순" }).click(),
       (p) => p.get("order") === "desc" && p.get("sort") === "name",
     );
     expect(desc.params.get("order")).toBe("desc");
@@ -590,7 +590,7 @@ test.describe("admin/features live — input → query param → data → UI rou
       const action =
         step.control === "sort"
           ? () => page.getByLabel("feature sort").selectOption(step.sort)
-          : () => page.getByRole("button", { name: step.order }).click();
+          : () => page.getByRole("button", { name: step.order === "asc" ? "오름차순" : "내림차순" }).click();
       const result = await captureList(
         page,
         action,

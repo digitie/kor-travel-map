@@ -45,7 +45,7 @@ test.describe("/admin/backups live backup-only operations", () => {
   }) => {
     await gotoBackups(page);
 
-    await expect(page.getByLabel("backup id")).toBeVisible(T);
+    await expect(page.getByLabel("백업 ID")).toBeVisible(T);
     await expect(page.getByLabel("백업 command 실행")).not.toBeChecked();
     await expect(page.getByRole("button", { name: "Restore" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Swap" })).toHaveCount(0);
@@ -62,7 +62,7 @@ test.describe("/admin/backups live backup-only operations", () => {
   }, testInfo) => {
     await gotoBackups(page);
     const backupId = uniqueBackupId(testInfo.workerIndex);
-    await page.getByLabel("backup id").fill(backupId);
+    await page.getByLabel("백업 ID").fill(backupId);
 
     const responsePromise = page.waitForResponse(isBackupResponse, T);
     await page.getByRole("button", { name: "백업", exact: true }).click();

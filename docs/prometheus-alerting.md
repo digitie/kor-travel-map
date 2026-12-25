@@ -14,7 +14,7 @@
 
 `Api5xxRatio`는 최근 5분간 오류율 5% 초과, 초당 요청 0.05건 초과, 최근 10분간 오류 5건 이상이 모두 10분 이어지면 긴급 경보다. `Api5xxPresent`는 최근 5분간 오류가 있는 상태가 10분 이어지면 경고한다. 동적 경로의 첫 표본만으로는 증가량을 알 수 없다.
 
-`kor_travel_map_http_requests_total`의 `status_code`를 센다. `surface="system"`과 `/v1/ops/health-deep`을 제외한다. 지표 경로는 API가 계측하지 않는다. 공개 조회의 2초 대기 제한으로 생긴 503도 포함한다.
+`kor_travel_map_http_requests_total`의 `status_code`를 센다. `surface="system"`(`/health`, `/readyz`, `/version`)과 `/v1/ops/health-deep`을 제외한다. 지표 경로는 API가 계측하지 않는다. 공개 조회의 2초 대기 제한으로 생긴 503도 포함한다.
 
 - `DbPoolWaitSlow`는 5분간 풀 대기 1초 초과 비율이 1%를 넘고 10분간 해당 대기가 5건 이상인 상태가 10분 이어질 때 경고한다.
 - `DbPoolNearTimeout`은 최근 10분간 10초 초과 대기가 한 건이라도 있으면 즉시 경고한다. 관리·운영·쓰기 요청의 장기 대기와 긴 쿼리를 확인한다.
@@ -23,4 +23,4 @@
 
 ## 검증
 
-`.github/workflows/prometheus-rules.yml`이 Common의 재사용 워크플로를 호출한다. `deploy/prometheus/lint.toml`로 이름·라벨·시험 연결을 확인하고 `prom/prometheus:v2.53.1`의 `promtool check rules`와 `promtool test rules`로 판정을 검증한다. API 단위 시험은 인증된 수집 응답에서 규칙의 지표와 라벨을 대조한다. 로컬에 이미지가 없으면 단위 시험의 promtool 단계는 건너뛰지만 워크플로에서는 필수다.
+`ci.yml`의 `policy` job이 Common의 검사기를 돌린다. `deploy/prometheus/lint.toml`로 이름·라벨·시험 연결을 확인하고 `prom/prometheus:v2.53.1`의 `promtool check rules`와 `promtool test rules`로 판정을 검증한다. API 단위 시험은 인증된 수집 응답에서 규칙의 지표와 라벨을 대조한다. 로컬에 이미지가 없으면 단위 시험의 promtool 단계는 건너뛰지만 워크플로에서는 필수다.

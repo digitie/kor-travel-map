@@ -88,6 +88,7 @@ import {
   useMapStore,
   type FeatureViewMode,
 } from "@/state/map";
+import { featureKindLabel } from "@/lib/feature-kind-label";
 
 const VWORLD_KEY = process.env.NEXT_PUBLIC_VWORLD_API_KEY;
 const AREA_GEOMETRY_MIN_ZOOM = 14;
@@ -265,7 +266,7 @@ export function FeatureDetailPanel({
                 {feature.name}
               </h2>
               <div className="flex flex-wrap gap-1">
-                <Badge variant="neutral">{feature.kind}</Badge>
+                <Badge variant="neutral">{featureKindLabel(feature.kind)}</Badge>
                 <FeatureStateBadges
                   lifecycleState={feature.lifecycle_state}
                   publicationState={feature.publication_state}
@@ -492,7 +493,7 @@ function useFeaturesClientController() {
         header: "종류",
         // 빈 결과와 데이터 로딩 전후에도 정렬 방향을 일관되게 유지한다.
         sortDescFirst: false,
-        cell: ({ row }) => <Badge variant="neutral">{row.original.kind}</Badge>,
+        cell: ({ row }) => <Badge variant="neutral">{featureKindLabel(row.original.kind)}</Badge>,
       },
       {
         id: "state",
@@ -668,7 +669,7 @@ function FeatureMapToolbar({
             const Icon = FEATURE_KIND_ICONS[kind];
             return {
               value: kind,
-              label: kind,
+              label: featureKindLabel(kind),
               icon: <Icon aria-hidden="true" />,
             };
           })}
@@ -682,7 +683,7 @@ function FeatureMapToolbar({
             resetFeatureKinds();
           }}
           resetDisabled={isDefaultKindFilter}
-          resetTitle={`기본 종류(${DEFAULT_FEATURE_MAP_KINDS.join("·")})만 선택된 상태입니다`}
+          resetTitle={`기본 종류(${DEFAULT_FEATURE_MAP_KINDS.map(featureKindLabel).join("·")})만 선택된 상태입니다`}
         />
         <FilterField htmlFor="travel-filter" label="여행">
           <NativeSelect
@@ -878,6 +879,7 @@ function FeatureMapWorkspace({
   showAreaGeometry,
   status,
   tableSorting,
+  truncated,
   updateViewportFromMap,
   viewport,
 }: Pick<
@@ -896,10 +898,16 @@ function FeatureMapWorkspace({
   | "showAreaGeometry"
   | "status"
   | "tableSorting"
+  | "truncated"
   | "updateViewportFromMap"
   | "viewport"
 > & { clusterScope: string }) {
   const activeQuery = clusterMode ? clustersQuery : featuresQuery;
+  // 서버 상한에서 잘린 목록은 일부뿐이라 열 정렬을 끈다.
+  const unsortedColumns = useMemo(
+    () => featureColumns.map((column) => ({ ...column, enableSorting: false })),
+    [featureColumns],
+  );
   const mapItems = useMemo(() => featureItems.map((item) => {
     const group = travelGroup(item);
     if (!group) return item;
@@ -1007,8 +1015,8 @@ function FeatureMapWorkspace({
             />
           ) : (
             <DataTable
-              ariaLabel="이름순 feature"
-              columns={featureColumns}
+              ariaLabel={truncated ? "feature" : "이름순 feature"}
+              columns={truncated ? unsortedColumns : featureColumns}
               containerClassName={WORKSPACE_HEIGHT_CLASS}
               data={featureItems}
               emptyState={{
@@ -1025,7 +1033,7 @@ function FeatureMapWorkspace({
               manualSorting={false}
               onRowClick={(feature) => setSelectedFeatureId(feature.feature_id)}
               onSortingChange={setTableSorting}
-              sorting={tableSorting}
+              sorting={truncated ? [] : tableSorting}
               virtualized
             />
           )}
@@ -1126,6 +1134,7 @@ function FeaturesClientView({
           setTableSorting={setTableSorting}
           showAreaGeometry={showAreaGeometry}
           tableSorting={tableSorting}
+          truncated={truncated}
           updateViewportFromMap={updateViewportFromMap}
           viewport={viewport}
         />

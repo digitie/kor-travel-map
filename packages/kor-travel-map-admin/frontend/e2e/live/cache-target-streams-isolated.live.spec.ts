@@ -675,7 +675,7 @@ async function assertInitialUiState(
     page.getByText(config.expectedMerkleRoot, { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText(`${formatCount(config.expectedCount)} rows`),
+    page.getByText(`${formatCount(config.expectedCount)}행`),
   ).toBeVisible();
   await expect(
     page.getByText(config.expectedSnapshotId, { exact: true }),

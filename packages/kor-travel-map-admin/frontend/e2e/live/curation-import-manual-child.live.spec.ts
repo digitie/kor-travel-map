@@ -182,8 +182,8 @@ test.describe("M03 manual child 격리 live acceptance", () => {
         response.request().method() === "POST",
       { timeout: FLOW_TIMEOUT },
     );
-    page.once("dialog", (dialog) => void dialog.accept());
     await page.getByRole("button", { name: "전체 반영" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "전체 반영" }).click();
     const commit = await commitResponse;
     expect(commit.status()).toBe(200);
     const commitBody = (await commit.json()) as Envelope<{

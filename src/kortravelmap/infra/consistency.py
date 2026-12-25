@@ -387,6 +387,32 @@ CONSISTENCY_CASES: Final[tuple[CaseSpec, ...]] = (
         ),
         sql=PRIMARY_SOURCE_DRIFT_SQL,
     ),
+    CaseSpec(
+        code="F11",
+        severity="ERROR",
+        description="base에 대표가 아닌 연결 원천의 값이 남은 Feature (ADR-133)",
+        # primary가 하나뿐인 Feature는 대표도 하나라 어긋날 수 없다. primary가 둘 이상인 Feature만
+        # base의 PK로 읽는다. ``OFFSET 0``이 없으면 planner가 LATERAL을 풀고 base 표를 다 읽는다.
+        sql=(
+            "WITH multi_primary AS MATERIALIZED ("
+            "  SELECT feature_id FROM provider_sync.source_links "
+            "  WHERE source_role = 'primary' GROUP BY feature_id HAVING count(*) > 1"
+            ") "
+            "SELECT DISTINCT multi_primary.feature_id AS id "
+            "FROM multi_primary "
+            "JOIN feature.feature_primary_sources AS representative USING (feature_id) "
+            "CROSS JOIN LATERAL ("
+            "  SELECT value.source_entity_key "
+            "  FROM feature.feature_base_field_values AS value "
+            "  WHERE value.feature_id = multi_primary.feature_id "
+            "    AND value.source_entity_key <> representative.source_entity_key "
+            "  OFFSET 0"
+            ") AS base "
+            "JOIN provider_sync.source_links AS link "
+            "  ON link.feature_id = multi_primary.feature_id "
+            " AND link.source_entity_key = base.source_entity_key"
+        ),
+    ),
 )
 
 

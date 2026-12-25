@@ -14,6 +14,7 @@ import {
 import { useRef, useState, type FormEvent, type MouseEvent } from "react";
 
 import { ApiClientError } from "@/api/client";
+import { failureMessage, responseErrorMessage } from "@/api/error-message";
 import { useAdminCuratedSources, useAdminCuratedThemes } from "@/api/curated";
 import {
   CURATION_IMPORT_TEMPLATE_URL,
@@ -33,6 +34,7 @@ import {
 import { CurationQuarantinePanel } from "@/app/admin/features/curated/curation-quarantine-panel";
 import { AdminOnly } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
+import { useConfirm } from "@/components/confirm-dialog";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { CopyButton } from "@/components/copy-button";
 import { DetailList } from "@/components/detail-list";
@@ -125,6 +127,7 @@ function errorMessage(error: unknown): string {
 }
 
 function useCurationCollectionsClientController() {
+  const confirm = useConfirm();
   const collectionsQuery = useAdminCurationCollections({ page_size: 500 });
   const themesQuery = useAdminCuratedThemes({ limit: 500 });
   const sourcesQuery = useAdminCuratedSources({ limit: 500 });
@@ -290,15 +293,15 @@ function useCurationCollectionsClientController() {
       return;
     const removalWarning =
       importReport.data.removed > 0
-        ? `\nCSV에 없는 기존 항목 ${importReport.data.removed}개가 제거됩니다.`
-        : "";
-    if (
-      !window.confirm(
-        `${importReport.data.rows_total}개 행을 DB에 반영할까요?${removalWarning}`,
-      )
-    ) {
-      return;
-    }
+        ? `CSV에 없는 기존 항목 ${importReport.data.removed}개가 제거됩니다.`
+        : undefined;
+    const confirmed = await confirm({
+      title: `${importReport.data.rows_total}개 행을 DB에 반영할까요?`,
+      description: removalWarning,
+      confirmLabel: "전체 반영",
+      destructive: importReport.data.removed > 0,
+    });
+    if (!confirmed) return;
     setLocalError(null);
     setMessage(null);
     try {
@@ -314,7 +317,7 @@ function useCurationCollectionsClientController() {
       if (error instanceof ApiClientError && error.status === 412) {
         setImportReport(null);
         setLocalError(
-          "미리보기 이후 정본이 변경되었습니다. CSV와 provenance를 다시 미리보기하세요.",
+          "미리보기 이후 정본이 변경되었습니다. CSV와 출처 파일을 다시 미리보기하세요.",
         );
       }
     }
@@ -357,9 +360,13 @@ function useCurationCollectionsClientController() {
     commandEtag: string,
   ) => {
     if (!activeCollectionId) return;
-    if (!window.confirm(`“${placeName}” 큐레이션 항목을 보관 처리할까요?`)) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: `“${placeName}” 항목을 보관할까요?`,
+      description: "보관한 항목은 이 큐레이션에서 빠집니다.",
+      confirmLabel: "항목 보관",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setLocalError(null);
     setMessage(null);
     try {
@@ -388,7 +395,12 @@ function useCurationCollectionsClientController() {
           );
           return;
         }
-        throw new Error(`CSV 양식 다운로드 실패 (HTTP ${response.status})`);
+        throw new Error(
+          failureMessage(
+            "CSV 양식을 내려받지 못했습니다.",
+            new Error(responseErrorMessage(response, await response.text())),
+          ),
+        );
       }
       const blobUrl = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
@@ -531,7 +543,7 @@ function CurationCollectionCommands({
         />
         {provenanceFile ? (
           <p className="text-xs text-text-secondary">
-            선택한 provenance:{" "}
+            선택한 출처 파일:{" "}
             <span className="font-mono">{provenanceFile.name}</span>
           </p>
         ) : null}
@@ -908,7 +920,7 @@ function CurationCollectionSummary({
           >
             −
           </span>
-          metadata
+          부가 정보
         </summary>
         <div className="pt-1">
           <JsonViewer maxHeight="sm" value={detail.collection.metadata} />
@@ -1089,7 +1101,7 @@ function CurationCollectionTable({
             },
             {
               id: "column1",
-              header: "Feature",
+              header: "Feature 이름",
               enableSorting: false,
               meta: { cellClassName: "whitespace-normal" },
               cell: ({ row: tableRow }) => {
@@ -1163,7 +1175,7 @@ function CurationCollectionTable({
                           >
                             −
                           </span>
-                          metadata
+                          부가 정보
                         </summary>
                         <div className="mt-1 max-w-72">
                           <JsonViewer maxHeight="sm" value={item.metadata} />

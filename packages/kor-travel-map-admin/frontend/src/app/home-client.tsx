@@ -45,6 +45,7 @@ import { formatCount, formatDateTime, shortId } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { canonicalPipelineRootRowId } from "./home-row-id";
+import { WORK_ITEM_KIND_LABELS } from "@/api/map-ops-parity";
 
 /**
  * 홈 KPI의 e2e 훅 — 네 stat이 한 StatStrip을 공유하므로 값 단언은 반드시 소유 stat으로
@@ -217,24 +218,24 @@ function useHomePageClientController() {
       },
       {
         accessorKey: "kind",
-        header: "kind",
-        enableSorting: true,
+        header: "종류",
+        enableSorting: false,
         cell: ({ row }) => (
-          <span className="font-mono text-xs text-text-secondary">
-            {row.original.kind}
+          <span className="text-xs text-text-secondary">
+            {WORK_ITEM_KIND_LABELS[row.original.kind] ?? row.original.kind}
           </span>
         ),
       },
       {
         accessorKey: "status",
-        header: "status",
-        enableSorting: true,
+        header: "상태",
+        enableSorting: false,
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
         accessorKey: "progress",
-        header: "progress",
-        enableSorting: true,
+        header: "진행률",
+        enableSorting: false,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         // progress 없음은 e2e(home-nav.spec)가 "-" 텍스트로 단언하므로 그대로 둔다(스펙 갱신 시 NULL_GLYPH로).
         cell: ({ row }) => (
@@ -249,8 +250,8 @@ function useHomePageClientController() {
       },
       {
         id: "updated",
-        header: "updated",
-        enableSorting: true,
+        header: "최근 시각",
+        enableSorting: false,
         accessorFn: (row) =>
           row.finished_at ?? row.started_at ?? row.created_at,
         cell: ({ row }) => (
@@ -597,7 +598,6 @@ function HomePageClientView({
                 }}
                 getRowId={canonicalPipelineRootRowId}
                 isLoading={pipelineExecutions.isLoading}
-                manualSorting={false}
               />
             )}
           </SectionCard>
@@ -613,7 +613,7 @@ function HomePageClientView({
               >
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-medium text-text-primary">
-                    Backend
+                    백엔드
                   </span>
                   <StatusBadge status={backendStatus} />
                 </div>
@@ -643,11 +643,11 @@ function HomePageClientView({
                 </div>
                 <p className="text-2xs text-text-secondary tabular-nums">
                   <span>
-                    {formatCount(dagsterData?.recent_runs?.length)} recent runs
+                    최근 실행 {formatCount(dagsterData?.recent_runs?.length)}
                   </span>
                   {" · "}
                   <span>
-                    {formatCount(dagsterData?.schedule_count)} schedules
+                    스케줄 {formatCount(dagsterData?.schedule_count)}
                   </span>
                 </p>
                 <div>

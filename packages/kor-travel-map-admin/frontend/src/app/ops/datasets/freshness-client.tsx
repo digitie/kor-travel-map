@@ -26,6 +26,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 
+import { failureMessage } from "@/api/error-message";
 import { useOpsLiveInvalidation } from "@/api/live";
 import { mapAllowedActions, type MapAccess } from "@/api/map-ops-actions";
 import {
@@ -192,7 +193,7 @@ function Detail({
       onClose={onClose}
       onPolicySaved={refresh}
       loading={detail.isLoading}
-      error={detail.isError ? "데이터셋 상세를 불러오지 못했습니다." : null}
+      error={detail.isError ? failureMessage("데이터셋 상세를 불러오지 못했습니다.", detail.error) : null}
       onRetry={() => void detail.refetch()}
     />
   );
@@ -301,7 +302,7 @@ export function FreshnessClient() {
               links={LIST_LINKS}
               renderDryRunPlan={renderDryRunPlan}
               loading={list.isLoading}
-              error={list.isError ? "데이터셋 목록을 불러오지 못했습니다." : null}
+              error={list.isError ? failureMessage("데이터셋 목록을 불러오지 못했습니다.", list.error) : null}
               onRetry={() => void list.refetch()}
             />
           </div>

@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { travelPlaceLabel } from "@/lib/travel-map";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
+import { featureKindLabel } from "@/lib/feature-kind-label";
 
 type DetailRecord = Record<string, unknown>;
 
@@ -152,7 +153,7 @@ function EventDetailPanel({ feature }: { feature: FeatureKindDetail }) {
     startsOn && endsOn ? `${startsOn} – ${endsOn}` : startsOn ?? endsOn ?? null;
 
   return (
-    <PanelShell description="기간, 장소, 연락처 등 행사 메타" title="Event">
+    <PanelShell description="기간, 장소, 연락처 등 행사 메타" title="행사">
       <InfoRows
         rows={[
           ["기간", period],
@@ -189,7 +190,7 @@ function AreaContainedList({ items }: { items: FeatureSummary[] }) {
           >
             <span className="flex min-w-0 items-center justify-between gap-2">
               <span className="truncate font-medium">{item.name}</span>
-              <Badge variant="neutral">{item.kind}</Badge>
+              <Badge variant="neutral">{featureKindLabel(item.kind)}</Badge>
             </span>
             <span className="truncate font-mono text-2xs text-text-secondary slashed-zero">
               {shortId(item.feature_id, 18)}
@@ -224,7 +225,7 @@ function AreaDetailPanel({
     <PanelShell
       count={contained.data ? `${formatCount(items.length)}건` : undefined}
       description="면적과 공간 안의 feature"
-      title="Area"
+      title="구역"
     >
       <div className="flex flex-col gap-4">
         <InfoRows
@@ -263,7 +264,7 @@ function RouteDetailPanel({ feature }: { feature: FeatureKindDetail }) {
   const detail = feature.detail;
   const payload = objectValue(detail, "payload") ?? {};
   return (
-    <PanelShell description="구간, 거리, 난이도 등 route 메타" title="Route">
+    <PanelShell description="구간, 거리, 난이도 등 route 메타" title="경로">
       <InfoRows
         rows={[
           ["상위 길", textValue(payload, "route_name")],
@@ -331,7 +332,7 @@ function MoisPlaceDetailPanel({ feature }: { feature: FeatureKindDetail }) {
   const cultureSports = objectValue(facilityInfo, "culture_sports");
 
   return (
-    <PanelShell description="행정안전부 지방행정 인허가 상세" title="MOIS place">
+    <PanelShell description="행정안전부 지방행정 인허가 상세" title="인허가 장소">
       <div className="flex flex-col gap-4">
         <InfoRows
           rows={[
@@ -343,7 +344,7 @@ function MoisPlaceDetailPanel({ feature }: { feature: FeatureKindDetail }) {
             ["관리번호", textValue(payload, "mng_no"), { mono: true }],
             ["개방자치단체", textValue(payload, "opn_authority_code"), { mono: true }],
             ["place_kind", textValue(detail, "place_kind"), { mono: true }],
-            ["category", feature.category, { mono: true }],
+            ["카테고리", feature.category, { mono: true }],
             ["MOIS 분류", textValue(facilityInfo, "category")],
             ["service_slug", textValue(facilityInfo, "service_slug"), { mono: true }],
             ["세부업종", textValue(facilityInfo, "subtype_name")],
@@ -373,7 +374,7 @@ function NoticeDetailPanel({ feature }: { feature: FeatureKindDetail }) {
   const payload = objectValue(detail, "payload") ?? {};
 
   return (
-    <PanelShell description="공지 시간, 출처, 도로 돌발 메타" title="Notice">
+    <PanelShell description="공지 시간, 출처, 도로 돌발 메타" title="공지">
       <InfoRows
         rows={[
           ["종류", textValue(detail, "notice_type")],
@@ -395,12 +396,12 @@ function NoticeDetailPanel({ feature }: { feature: FeatureKindDetail }) {
 
 function GenericDetailPanel({ feature }: { feature: FeatureKindDetail }) {
   return (
-    <PanelShell description="kind 전용 상세 화면이 아직 없는 feature" title="Feature">
+    <PanelShell description="이 종류의 전용 상세 화면은 아직 없습니다." title="Feature 상세">
       <InfoRows
         rows={[
-          ["kind", feature.kind, { mono: true }],
-          ["category", feature.category, { mono: true }],
-          ["updated", formatDateTime(feature.updated_at ?? null)],
+          ["종류", featureKindLabel(feature.kind)],
+          ["카테고리", feature.category, { mono: true }],
+          ["수정", formatDateTime(feature.updated_at ?? null)],
         ]}
       />
     </PanelShell>

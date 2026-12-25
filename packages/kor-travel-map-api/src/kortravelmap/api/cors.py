@@ -72,8 +72,10 @@ PUBLIC_CORS_REQUEST_HEADERS: tuple[str, ...] = (
     "X-Kor-Travel-Map-Api-Key",
 )
 
-#: public conditional GET에서 browser JavaScript가 읽을 수 있는 response header.
-PUBLIC_CORS_EXPOSE_HEADERS: tuple[str, ...] = ("ETag",)
+#: browser JavaScript가 읽을 수 있는 response header. ``ETag``는 conditional GET에,
+#: ``Retry-After``는 429·503 뒤 다시 부를 때, ``X-Request-ID``는 오류를 문의할 때 요청을
+#: 찾는 데 쓴다(공용 규약 M4.1·S5).
+PUBLIC_CORS_EXPOSE_HEADERS: tuple[str, ...] = ("ETag", "Retry-After", "X-Request-ID")
 
 
 @dataclass(frozen=True, slots=True)

@@ -328,8 +328,8 @@ function FileDetailPanel({
         value: file.storage_backend,
         help: "filesystem(호스트 디스크) 또는 s3(오브젝트 스토리지).",
       },
-      { label: "Provider", value: file.provider ?? null },
-      { label: "Dataset", value: file.dataset_key ?? null, mono: true },
+      { label: "제공자", value: file.provider ?? null },
+      { label: "데이터셋", value: file.dataset_key ?? null, mono: true },
       {
         label: "등록 경로",
         value: file.registered_by,
@@ -529,11 +529,13 @@ function useFilesClientController() {
     setOffset(0);
   };
 
+  // 서버가 나눠 준 목록이라 받은 것만 다시 정렬하지 않는다. 차례는 "정렬" 선택이 서버에 보낸다.
   const columns = useMemo<ColumnDef<ManagedFile, unknown>[]>(
     () => [
       {
         accessorKey: "path",
         header: "파일",
+        enableSorting: false,
         cell: ({ row }) => (
           <StorageObjectName
             kind={row.original.is_directory ? "directory" : "file"}
@@ -544,38 +546,45 @@ function useFilesClientController() {
       {
         accessorKey: "kind",
         header: "종류",
+        enableSorting: false,
         cell: ({ row }) => KIND_LABELS[row.original.kind] ?? row.original.kind,
       },
       {
         accessorKey: "location",
         header: "위치",
+        enableSorting: false,
         cell: ({ row }) =>
           LOCATION_LABELS[row.original.location] ?? row.original.location,
       },
       {
         accessorKey: "status",
         header: "상태",
+        enableSorting: false,
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
         accessorKey: "provider",
-        header: "Provider",
+        header: "제공자",
+        enableSorting: false,
         cell: ({ row }) => row.original.provider ?? NULL_GLYPH,
       },
       {
         accessorKey: "byte_size",
         header: "크기",
+        enableSorting: false,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => formatBytes(row.original.byte_size),
       },
       {
         accessorKey: "downloaded_at",
         header: "다운로드",
+        enableSorting: false,
         cell: ({ row }) => formatDateTime(row.original.downloaded_at),
       },
       {
         accessorKey: "last_loaded_at",
         header: "마지막 로드",
+        enableSorting: false,
         cell: ({ row }) => formatDateTime(row.original.last_loaded_at),
       },
     ],
@@ -860,7 +869,6 @@ function FilesClientView({
                 data={items}
                 getRowId={(row) => String(row.file_id)}
                 isRowActive={(row) => row.file_id === selectedId}
-                manualSorting={false}
                 onRowClick={(row) => setSelectedId(row.file_id)}
               />
             </StorageObjectList>

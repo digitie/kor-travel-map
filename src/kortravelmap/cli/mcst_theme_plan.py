@@ -1,6 +1,6 @@
 """``ktmctl mcst-theme-plan`` — 기존 MCST Feature 전환 dry-run 계획(ADR-121 §8.1, 읽기 전용).
 
-운영 MCST active Feature 전부를 붙임 규칙 ``theme-attach-v1``로 판정해
+운영 MCST active Feature 전부를 붙임 규칙 ``theme-attach-v2``로 판정해
 ``retire``/``attach``/``collapse``/``keep``/``ambiguous`` 개수를 dataset별로 낸다. DB에는 아무것도
 쓰지 않는다 — ``SET TRANSACTION READ ONLY`` 안에서 읽고 끝난다.
 
@@ -12,14 +12,22 @@ PinVi 참조 수는 다른 DB라 여기서 세지 않는다. ``--ids-out``이 �
 목록·action을 계획에서 빼는 정식 경로다(계획 파일을 손으로 고치지 않는다). 제외된 행은 실행
 계획의 ``excluded_items``에 원래 action 그대로 기록되고(``plan_sha256``에 포함), ``--ids-out``·
 ``retiring_feature_count``에서 빠진다. 실행기는 같은 ``--exclude``를 다시 받아 대조한다.
+
+수동/provider 중복 판정 사건이 원천 연결을 증거로 붙잡은 Feature는 병합할 수 없다. 계획기가
+미리 찾아 계획에서 빼고 보고서 ``held_by_dedup_case``에 싣는다. 사건은 ``ktm_feature_service``
+로그인만 읽을 수 있어, 다른 로그인이면 이 값이 ``null``(확인 안 함)이고 실행기가
+그 행을 ``conflict``로 건너뛴다.
 """
 
 from __future__ import annotations
 
+import hashlib
 import random
 from collections import Counter, defaultdict
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Final
+from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +38,9 @@ from kortravelmap.core.theme_attach import (
     PlanFeature,
     plan_existing_features,
 )
+from kortravelmap.infra.feature_reference_reconciliation_repo import (
+    list_manual_provider_dedup_cases,
+)
 from kortravelmap.infra.mcst_theme_transition_repo import (
     TransitionExclusion,
     TransitionPlan,
@@ -37,6 +48,11 @@ from kortravelmap.infra.mcst_theme_transition_repo import (
     build_transition_plan,
     check_plan_exclusions,
     execute_transition_batch,
+    list_transition_pairs,
+)
+from kortravelmap.infra.mcst_theme_transition_undo_repo import (
+    list_transition_batches,
+    undo_transition_batch,
 )
 from kortravelmap.infra.theme_attach_repo import PlanDatasetConfig, fetch_mcst_plan_features
 from kortravelmap.providers.mcst import MCST_FILE_DATASETS, MCST_PET_BUSINESS_CATEGORIES
@@ -44,17 +60,23 @@ from kortravelmap.providers.mcst import MCST_FILE_DATASETS, MCST_PET_BUSINESS_CA
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
+    from kortravelmap.infra.feature_reference_reconciliation_repo import ManualProviderDedupCase
+
 __all__ = [
     "mcst_plan_dataset_configs",
+    "parse_excluded_feature_ids",
     "parse_exclusions",
     "plan_report",
     "run_mcst_theme_plan",
     "run_mcst_theme_transition",
+    "run_mcst_theme_transition_pairs",
+    "run_mcst_theme_transition_undo",
 ]
 
 _RETIRING_ACTIONS = frozenset({"retire", "attach", "collapse"})
 TRANSITION_LOGIN = "ktm_feature_service"
 """전환 실행 DSN의 로그인 — 사건 writer(448)가 이 session_user만 받는다."""
+_CASE_PAGE_SIZE = 100
 
 
 def mcst_plan_dataset_configs() -> dict[str, PlanDatasetConfig]:
@@ -63,6 +85,7 @@ def mcst_plan_dataset_configs() -> dict[str, PlanDatasetConfig]:
     return {
         spec.dataset_key: PlanDatasetConfig(
             master_category_prefixes=spec.master_category_prefixes,
+            excluded_master_category_prefixes=spec.excluded_master_category_prefixes,
             attribute_list=spec.attribute_list,
             pet_business=(
                 MCST_PET_BUSINESS_CATEGORIES
@@ -72,6 +95,23 @@ def mcst_plan_dataset_configs() -> dict[str, PlanDatasetConfig]:
         )
         for spec in MCST_FILE_DATASETS.values()
     }
+
+
+def parse_excluded_feature_ids(content: str) -> frozenset[str]:
+    """``--exclude-feature-ids`` 파일 → canonical UUID. 한 줄에 하나, ``#`` 뒤는 주석이다."""
+
+    found: list[str] = []
+    for number, line in enumerate(content.splitlines(), start=1):
+        value = line.partition("#")[0].strip()
+        if not value:
+            continue
+        try:
+            found.append(str(UUID(value)))
+        except ValueError:
+            raise ValueError(f"제외할 장소 파일의 {number}번째 줄이 UUID가 아니다") from None
+    if not found:
+        raise ValueError("제외할 장소 파일에 UUID가 없다")
+    return frozenset(found)
 
 
 def _dataset_aliases() -> dict[str, str]:
@@ -129,6 +169,32 @@ def _target_view(by_id: dict[str, PlanFeature], entry: PlanEntry) -> dict[str, A
     return {"target_name": survivor.name if survivor else None, "target_distance_m": None}
 
 
+async def _dedup_case_provider_ids(session: AsyncSession) -> frozenset[str] | None:
+    """중복 판정 사건(대기·종결 모두)이 원천 연결을 붙잡은 provider Feature. 못 읽으면 ``None``."""
+
+    if await session.scalar(text("SELECT session_user::text")) != TRANSITION_LOGIN:
+        return None
+    held: set[str] = set()
+    after: ManualProviderDedupCase | None = None
+    while True:
+        page = await list_manual_provider_dedup_cases(
+            session,
+            status=None,
+            after_created_at=after.created_at if after else None,
+            after_case_id=after.case_id if after else None,
+            limit=_CASE_PAGE_SIZE,
+        )
+        held.update(str(case.provider_feature["feature_id"]) for case in page)
+        if len(page) < _CASE_PAGE_SIZE:
+            return frozenset(held)
+        after = page[-1]
+
+
+def _is_held(entry: PlanEntry, held: frozenset[str]) -> bool:
+    # retire는 연결을 옮기지 않으므로 사건과 부딪치지 않는다.
+    return entry.action in ("attach", "collapse") and entry.feature_id in held
+
+
 def plan_report(
     features: list[PlanFeature],
     entries: list[PlanEntry],
@@ -136,12 +202,16 @@ def plan_report(
     samples: int,
     seed: int = 1121,
     exclusions: tuple[TransitionExclusion, ...] = (),
+    held: frozenset[str] | None = frozenset(),
+    excluded_feature_ids: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """계획 결과를 보고서(JSON 직렬화 가능)로 만든다.
 
     ``by_dataset``·``totals``·``samples``는 **판정** 그대로다(제외와 무관 — 표본 감사가 제외 전후로
     같은 숫자를 본다). 제외는 ``exclusions``(쌍마다 행 수)로 따로 싣고,
-    ``retiring_feature_count``는 제외를 뺀 **실제 퇴역 예정** 수다.
+    ``retiring_feature_count``는 제외와 붙잡힌 행을 뺀 **실제 퇴역 예정** 수다.
+    ``held_by_dedup_case``는 제외 뒤에도 남았을 행 가운데 사건이 붙잡은 것이다.
+    ``excluded_features``는 장소를 지정해 뺀 행과 그 판정이다.
     """
 
     by_id = {feature.feature_id: feature for feature in features}
@@ -183,22 +253,53 @@ def plan_report(
             }
             for dataset_key, action in exclusions
         ],
+        "held_by_dedup_case": None
+        if held is None
+        else [
+            {
+                "feature_id": entry.feature_id,
+                "dataset_key": entry.dataset_key,
+                "action": entry.action,
+                "name": by_id[entry.feature_id].name,
+                "target_feature_id": entry.target_feature_id,
+                **_target_view(by_id, entry),
+            }
+            for entry in sorted(entries, key=lambda entry: entry.feature_id)
+            if _is_held(entry, held) and (entry.dataset_key, entry.action) not in excluded
+        ],
         "retiring_feature_count": sum(
             1
             for entry in entries
             if entry.action in _RETIRING_ACTIONS
             and (entry.dataset_key, entry.action) not in excluded
+            and not _is_held(entry, held or frozenset())
+            and entry.feature_id not in excluded_feature_ids
         ),
+        "excluded_features": [
+            {
+                "feature_id": entry.feature_id,
+                "dataset_key": entry.dataset_key,
+                "action": entry.action,
+            }
+            for entry in sorted(entries, key=lambda entry: entry.feature_id)
+            if entry.feature_id in excluded_feature_ids
+        ],
     }
 
 
 async def run_mcst_theme_plan(
-    engine: AsyncEngine, *, samples: int, exclusions: tuple[TransitionExclusion, ...] = ()
+    engine: AsyncEngine,
+    *,
+    samples: int,
+    exclusions: tuple[TransitionExclusion, ...] = (),
+    excluded_feature_ids: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, Any], list[PlanEntry], TransitionPlan]:
     """읽기 전용 transaction에서 계획을 만든다. ``(보고서, 퇴역 예정 계획 행, 실행 계획)``.
 
     ``exclusions``(:func:`parse_exclusions`)는 DB를 읽은 뒤 메모리에서만 적용한다 — 읽기 전용
     transaction은 그대로다. 퇴역 예정 계획 행(``--ids-out``)에서도 빠진다.
+    ``excluded_feature_ids``(사람이 표본에서 뺀 장소)는 전환 목록에 아예 넣지 않는다.
+    MCST 장소가 아닌 id가 섞이거나, 뺀 장소로 합쳐지는 장소가 남으면 ``ValueError``다.
     """
 
     async with AsyncSession(engine) as session, session.begin():
@@ -206,26 +307,58 @@ async def run_mcst_theme_plan(
         features = await fetch_mcst_plan_features(
             session, datasets=mcst_plan_dataset_configs()
         )
+        held = await _dedup_case_provider_ids(session)
+    unknown = excluded_feature_ids - {feature.feature_id for feature in features}
+    if unknown:
+        raise ValueError(f"제외할 장소 가운데 활성 MCST 장소가 아닌 것: {sorted(unknown)}")
     entries = plan_existing_features(features)
     excluded = frozenset(exclusions)
+    movable = [
+        entry
+        for entry in entries
+        if not _is_held(entry, held or frozenset())
+        and entry.feature_id not in excluded_feature_ids
+    ]
     retiring = sorted(
         (
             entry
-            for entry in entries
+            for entry in movable
             if entry.action in _RETIRING_ACTIONS
             and (entry.dataset_key, entry.action) not in excluded
         ),
         key=lambda entry: entry.feature_id,
     )
+    into_excluded = sorted(
+        entry.feature_id
+        for entry in retiring
+        if entry.target_feature_id in excluded_feature_ids
+    )
+    if into_excluded:
+        raise ValueError(f"제외한 장소로 합쳐지는 장소가 있다. 함께 제외한다: {into_excluded}")
     transition = build_transition_plan(
-        entries,
+        movable,
         revisions={feature.feature_id: feature.row_revision for feature in features},
         rule_version=THEME_ATTACH_RULE_VERSION,
         exclusions=exclusions,
     )
-    report = plan_report(features, entries, samples=samples, exclusions=transition.exclusions)
+    report = plan_report(
+        features,
+        entries,
+        samples=samples,
+        exclusions=transition.exclusions,
+        held=held,
+        excluded_feature_ids=excluded_feature_ids,
+    )
     report["plan_sha256"] = transition.plan_sha256
     return report, retiring, transition
+
+
+async def _require_transition_login(engine: AsyncEngine) -> None:
+    async with AsyncSession(engine) as probe:
+        login = await probe.scalar(text("SELECT session_user::text"))
+    if login != TRANSITION_LOGIN:
+        # 사건 writer가 이 로그인만 받는다 — 다른 로그인이면 모든 Feature가 실패한다.
+        raise ValueError(f"DSN 로그인이 {TRANSITION_LOGIN}가 아니다: {login!r}")
 
 
 async def run_mcst_theme_transition(
@@ -251,11 +384,7 @@ async def run_mcst_theme_transition(
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
     check_plan_exclusions(plan, exclusions)
-    async with AsyncSession(engine) as probe:
-        login = await probe.scalar(text("SELECT session_user::text"))
-    if login != TRANSITION_LOGIN:
-        # 사건 writer가 이 로그인만 받는다 — 다른 로그인이면 모든 Feature가 실패한다.
-        raise ValueError(f"DSN 로그인이 {TRANSITION_LOGIN}가 아니다: {login!r}")
+    await _require_transition_login(engine)
     totals: Counter[str] = Counter()
     batches_done = 0
     batches_skipped = 0
@@ -337,4 +466,86 @@ async def run_mcst_theme_transition(
         "batches_already_committed": batches_skipped,
         "counts": dict(sorted(totals.items())),
         "errors": errors[:200],
+    }
+
+
+async def run_mcst_theme_transition_undo(
+    engine: AsyncEngine,
+    *,
+    plan_sha256: str,
+    execute: bool,
+    last_batches: int | None = None,
+    feature_ids: tuple[str, ...] | None = None,
+) -> dict[str, Any]:
+    """실행한 전환을 나중 batch부터 되돌린다.
+
+    ``execute``면 batch 하나가 transaction 하나다. ``error``가 하나라도 나면 그 batch를 되감고
+    멈춘다 — 앞서 되돌린 batch는 남고, 다시 돌리면 이어서 한다. 리허설은 뒤 batch를 되돌린 상태를
+    앞 batch가 봐야 하므로 전부를 한 transaction에서 돌리고 끝에 되감는다(그동안 쓰기 잠금을 쥔다).
+    """
+
+    if last_batches is not None and last_batches <= 0:
+        raise ValueError("last_batches must be positive")
+    await _require_transition_login(engine)
+    totals: Counter[str] = Counter()
+    skipped: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    batches_run = 0
+    async with AsyncSession(engine) as session:
+        batch_ids = await list_transition_batches(session, plan_sha256=plan_sha256)
+        await session.rollback()
+        if not batch_ids:
+            raise ValueError("이 계획으로 실행한 batch가 없다")
+        for batch_id in batch_ids[:last_batches]:
+            result = await undo_transition_batch(
+                session, batch_id=batch_id, feature_ids=feature_ids
+            )
+            failed = [asdict(item) for item in result.outcomes if item.status == "error"]
+            errors.extend(failed)
+            if execute and failed:
+                await session.rollback()
+                break
+            if execute:
+                await session.commit()
+            batches_run += 1
+            totals.update(result.counts())
+            skipped.extend(
+                asdict(item)
+                for item in result.outcomes
+                if item.status in {"changed", "later_item", "conflict"}
+            )
+        await session.rollback()
+    if feature_ids is not None and not errors and sum(totals.values()) != len(set(feature_ids)):
+        raise ValueError("장부에 없는 Feature가 있다(있는 것은 처리했다)")
+    return {
+        "mode": "execute" if execute else "rehearsal",
+        "plan_sha256": plan_sha256,
+        "batches_found": len(batch_ids),
+        "batches_run": batches_run,
+        "counts": dict(sorted(totals.items())),
+        "skipped_items": len(skipped),
+        "skipped": skipped[:200],
+        "errors": errors[:200],
+    }
+
+
+PAIRS_FORMAT: Final = "kor-travel-map.feature-merge-pairs.v1"
+
+
+async def run_mcst_theme_transition_pairs(
+    engine: AsyncEngine, *, plan_sha256: str
+) -> dict[str, Any]:
+    """합친 장소의 옛·새 UUID 짝. PinVi가 저장된 참조를 옮길 때 읽는다(읽기 전용)."""
+
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(text("SET TRANSACTION READ ONLY"))
+        pairs = await list_transition_pairs(session, plan_sha256=plan_sha256)
+    material = "".join(f"{old}\t{new}\n" for old, new in pairs)
+    return {
+        "format": PAIRS_FORMAT,
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "plan_sha256": plan_sha256,
+        "pair_count": len(pairs),
+        "pairs_sha256": hashlib.sha256(material.encode("utf-8")).hexdigest(),
+        "pairs": [{"old_feature_uuid": old, "new_feature_uuid": new} for old, new in pairs],
     }

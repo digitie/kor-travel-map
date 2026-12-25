@@ -1537,30 +1537,6 @@ proposed ADR-093에서 닫았고, exact checkpoint `2aa17c27`에 API·DB 전문 
 
 닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-reconcile-retry.md](archive/tasks-acceptance-t-reconcile-retry.md)로 옮겼다(2026-11-29, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
-## T-LOAD-LOCK-WAIT
-
-- 대상: `feature_repo.lock_feature_curation_write`(`feature-curation-write` xact advisory lock). Dagster client 엔진의
-  `lock_timeout=30000`이라 다른 적재의 쓰기 단계(분 단위) 뒤에서 30초 만에 55P03(2026-10-22: seoul_bookstores,
-  krforest_arboretums, standard_tourist_attractions, krforest_dulle_trails, visitkorea_enrichment).
-- 1안 해제 조건: (1) client 적재 transaction의 **첫** 획득 한 문장만 `lock_timeout`(필요하면 `statement_timeout`)을
-  설정값(기본 900초, env `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS`, 0=끔)으로 늘리고 직후 되돌린다.
-  (2) 잠금 의미·순서(ADR-111 §2), API 단건 writer(5초·503), reconcile sensor(ADR-112 예산), completion sweep은 그대로.
-  (3) 단위: 어디서·무엇을 거는지 문장 순서로. 통합(n150): holder가 40초 쥘 때 무장한 적재는 성공, 끈 적재는 30초에
-  55P03, 5초 writer는 5초에 55P03, 획득 뒤 다른 잠금은 엔진 상한. (4) 변이 검사.
-- 2안(ADR-113, 2026-10-22 착수): 쓰기 단계가 fence를 쥐는 시간 자체를 줄인다. 해제 조건: (1) `load_feature_bundle_batches`는
-  stream을 DB session 없이 끝까지 받아 임시 파일에 쌓은 뒤 쓰기 transaction 하나를 연다 — 받기 실패는 transaction을 열지
-  않는다. (2) 쓰기·seal은 종전과 같은 transaction·순서(한 DB image, 잠금 순서 ADR-111 §2, 새 잠금 없음). (3) 단위: 사건
-  순서(stream 끝 → session → 쓰기 → seal → commit). 통합(n150): 받기가 멈춘 동안 다른 연결이 fence를 2초 안에 잡고, 그
-  연결이 쥐는 동안 쓰기는 기다리고, 결과 seal = commit된 image의 seal, 큐 경로 결합 client도 받는 동안 fence가 비어 있다.
-  (4) 변이 검사(spool을 빼면 통합·단위가 빨개진다). (5) 적대 리뷰 설계 1회·코드 2회.
-- 3안(2026-12-04, 설계 `snapshot-load-spool-then-write.md` 개정 2026-12-04 — 결정 6 뒤집기): 단건 대기가 55P03으로 끝나면
-  받아 둔 입력으로 쓰기 transaction만 다시 연다. 해제 조건: [ ] (1) 무장한 대기 문장의 55P03만 다시 연다(표식), 큐 결합
-  client·대기 끔·다른 오류는 한 번. [ ] (2) 총 예산 설정값(기본 3,600초, env `…_LOCK_WAIT_TOTAL_SECONDS`)·마지막 대기 절삭·
-  jitter backoff. [ ] (3) 단위·통합(실제 PG: holder가 단건 대기보다 오래 쥐어도 예산 적재는 성공, 예산 0은 55P03)·변이.
-  [ ] (4) 적대 코드 리뷰 2회. [ ] (5) 배포 뒤 다음 등산로 대량 은퇴 run(또는 겹친 적재)에서 "다시 연다" 로그와 성공을 journal에 남긴다.
-- 닫기: 3안 머지·배포 뒤 1주 Dagster 적재 FAILURE 중 fence 대기(55P03 `feature-curation-write`) 원인 집계를 journal에 남긴다
-  (2026-12-01 journal의 조건).
-
 ## T-DAGSTER-CLIENT-LOGGERS
 
 - [ ] Manager의 Map Dagster `dagster.yaml` `python_logs.managed_python_loggers`에 `kortravelmap.client`·`kortravelmap.infra`
@@ -1738,6 +1714,12 @@ MCST `media_famous_place`와 국가유산이 같은 장소를 두 Feature로 낸
 
 ## T-CURATION-PUBLIC-REVISION
 
+먼저 정할 것 세 가지:
+
+1. 명단마다 마지막 내용의 해시와 버전을 둘 새 표와 migration.
+2. 명단, 항목, 장소를 고치는 적재와 관리자 수정이 끝난 뒤 버전을 맞추는 자리.
+3. 내용은 바뀌었는데 버전을 아직 맞추지 않은 사이에 PinVi가 읽으면 무엇으로 답할지.
+
 PinVi는 버전이 같은데 ETag가 다른 명단과, 가진 것보다 버전이 낮은 명단을 거절한다(`curation_collection_import.py`). 지금 버전은 명단 행의 `row_revision`이고, 두 여행
 명단만 항목의 `row_revision` 합을 더한다. 공개 내용에는 연결된 Feature의 이름, 주소, 좌표, 상태도 들어가므로 Feature만 바뀌면 해시만 달라진다. 지금부터 있던 문제다.
 
@@ -1749,17 +1731,6 @@ PinVi는 버전이 같은데 ETag가 다른 명단과, 가진 것보다 버전�
 - [ ] 옮길 때 버전이 줄지 않는다. 시작 값은 그때까지 낸 값 이상이다.
 - [ ] 동시 쓰기에서도 버전 하나에 해시가 하나다(동시성 시험).
 - [ ] PinVi가 지오코딩 갱신 뒤의 명단을 실제로 다시 가져온다.
-
-## T-CURATION-EXTERNAL-ID-DUP
-
-두 여행 명단의 수집은 `(collection_id, external_item_id, external_component_id)`가 같은 항목이 있으면 새로 넣지 않는다(`infra/travel_collections.py`). 관리자 항목 수정
-API는 `external_item_id`를 받는다. 값을 바꾸면 이 비교에 걸리지 않아 같은 원천의 항목이 하나 더 생긴다. 숨김 판정도 이 값을 쓰므로 바뀐 항목은 계속 보인다.
-
-방향은 둘이다. ① 수집이 넣은 항목은 이 값의 변경을 거부한다(권장, 이 값은 원천이 정한 식별자다). ② 수집이 같은 원천 개체를 가리키는 항목이 있으면 새로 넣지 않는다.
-
-- [ ] 통합 시험이 재현한다: 양조장 항목의 `external_item_id`를 관리자 명령으로 바꾸려 한 뒤 다시 수집해도 공개 항목은 하나다.
-- [ ] 100대 명산에도 같은 규칙을 적용한다.
-- [ ] 운영에 이미 둘로 갈라진 항목이 있는지 읽기 전용으로 세고, 있으면 정리한다.
 
 ## T-FUEL-REF-MISSING
 
@@ -1796,11 +1767,6 @@ ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도
 - [ ] 적재를 끝까지 돌려 34개 업종의 영업 중 장소 수가 원본의 영업 중 행 수와 맞는다. 다른 숙박 업종과 겹쳐
   흡수한 행과 주소를 풀지 못한 행은 빼고 센다.
 
-## T-GEO-FORWARD-RETRY
-
-- [ ] geo 자료 token이 바뀐 뒤의 적재가, 내용이 그대로여도 주소로 좌표를 찾지 못했던 행만 다시 묻는다.
-- [ ] 좌표를 찾은 행은 점이 생기고, 여전히 못 찾은 행은 같은 token에서 다시 묻지 않는다.
-
 ## T-MOIS-LODGING-FIRST
 
 2026-11-09 읽기 전용 감사: MOIS bulk가 42종 중 12종(영업중 98만 행 중 13만)만 적재했다 — 4시간 run이
@@ -1820,7 +1786,7 @@ ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도
 
 - [ ] 관광지 원천: TourAPI `areaBasedList`(또는 동급 원천)를 place로 싣거나 싣지 않기로 소유자가 정한다 — 산막이옛길·고군산군도·퍼플섬·태권도원·부산타워·광안대교·아부오름·얼음골/사천 케이블카·동래온천·국립세종도서관·한라산 성판악 탐방로는 지금 어느 원천에도 없다. (2026-11-10: 퍼플섬 "반월도·박지도"·"사천바다 케이블카"는 TourAPI 관광지(#1465)에 있다 — 444 별칭이 가리킨다.)
 - [x] 검색 별칭(444, 2026-11-10): 리움·리움미술관 → "삼성미술관 Leeum", 수성못 → "수성유원지", 김포공항 → "김포국제공항", 퍼플섬 → "반월도·박지도", 사천바다케이블카·사천케이블카 → "사천바다 케이블카".
-- [ ] 남은 별칭: 십리대숲·울산 십리대숲 → "태화강 국가정원십리대숲", 한라산 영실 → "한라산영실", 관음사 탐방로 → "관음사지구탐방지원센터"(prod 이름 재확인 후).
+- [x] 남은 별칭: 십리대숲·울산 십리대숲 → "태화강 국가정원십리대숲"(490). "한라산 영실"은 그 이름의 장소가 이미 있고, "관음사지구탐방지원센터"는 저장된 장소가 없어 넣지 않았다.
 - [ ] 분류 override 3건(성심당 본점·그랜드 워커힐 서울·명우네수구레국밥)을 회전 뒤 [runbook](runbooks/1459-category-overrides.md)대로 적용한다.
 - [ ] concierge YouTube 후보의 해수욕장 제안(91건)의 원인(LLM `category_code` vs run 기본값)을 concierge 저장소에서 확인하고 고친다. Map은 이름 근거 없는 해수욕장만 거른다.
 - [ ] 배포 뒤 축제·주차장·국가유산 place 재적재로 좌표가 채워지고, MCST 테마 4종 재적재로 #1447 분류가 반영됐는지 prod에서 확인한다.
@@ -1953,24 +1919,6 @@ kor-travel-common 저장소의 공통화 재조사 계획(2026-11-17, `docs/plan
   미만이다. 못 미치면 적재 job 끝의 VACUUM을 더하거나, 그 수치로 닫을지를 소유자가 정한다. 언제·어느 배포
   generation에서 쟀는지 적는다.
 
-## T-READ-09
-
-[읽기 기준선](reports/2026-11-19-read-baseline.md) §6.1의 발견이다. 해제 조건은 이 절이 소유한다(구현 PR이 세부를 더한다).
-기준선(2026-11-19, t1118e, harness `jit=off` 30회): "100km nearby"(서울시청 반경 100 km, `place`·`active`, 51행, 반경 안
-201,401행) 조용 p50 **5,199.5 ms** / p95 **5,369.3 ms**, 적재 중 5,515.6 / 7,572.1 ms. 공개 `GET /v1/features/nearby`는
-`radius_m` 100,000까지 받고 `T-READ-03`의 공개 읽기 마감은 4.5초다.
-
-- [ ] harness(`jit=off`) "100km nearby"의 조용한 창 p95가 공개 읽기 마감 4.5초보다 충분히 낮다 — **목표: p95 ≤ 100 ms**
-  (구현 PR이 정함). 전후 수치를 보고서에 적는다. 구현 전 prod 읽기 전용 EXPLAIN(2026-11-19, t1118e, `jit=off`, 다른
-  작업의 I/O가 있던 창): 새 SQL p50 **4.5 ms**(7회 4.2~6.2 ms) — KNN 순서 scan이 56행만 읽는다. 운영 회전 뒤 harness로
-  다시 잰다.
-- [x] 결과(행·순서·거리·cursor)가 종전 경로와 같다(통합 시험). 2026-11-19 구현 PR: `test_features_nearby_equivalence.py`가
-  종전 SQL을 그대로 옮긴 oracle과 새 경로를 좌표·by-target × 정렬 3종 × 필터(kind·category·provider·속성) × 반경 4종의
-  cursor page walk 전체로 비교한다(동률 좌표·이름·시각, primary link 2개, 끝난 notice, 없는/삭제된 target 포함). prod 읽기
-  전용 대조(100 km place 거리순 3 page·이름순·갱신순, 부산 30 km 200행 3 page, event, provider 필터)도 전부 같았다.
-  OpenAPI 세 파일은 바뀌지 않았다.
-- [ ] 운영 반영 뒤 언제·어느 배포 generation에서 쟀는지 journal에 적었다.
-
 ## T-READ-10
 
 [읽기 기준선](reports/2026-11-19-read-baseline.md) §6.2의 발견이다. 해제 조건은 이 절이 소유한다(구현 PR이 세부를 더한다).
@@ -2004,21 +1952,6 @@ transaction에서** 맞추고(지연 0), 집계는 그 표를 병렬(`Gather →
 
 닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-read-12.md](archive/tasks-acceptance-t-read-12.md)로 옮겼다(2026-11-29, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
-## T-READ-13
-
-2026-11-27 #1561 후속(소유자 승인 설계 변경, ADR-125). prod 읽기 전용 기준: 관리자 `sort=provider` 첫 페이지 2.7 s(hash
-127 MB), `sort=name` + 드문 `provider_dataset_id` 19~44 s. 구현(PR, alembic `459_feature_primary_sources`): 규칙 view +
-trigger 유지 사본 `feature.feature_primary_sources`, 목록·nearby·dedup 검토가 사본을 읽고, F10이 대조한다.
-
-- [x] 모든 쓰기 종류(연결 추가·역할·created_at 변경·삭제·Feature 사이 이동·같은 값 upsert·head 관측·Feature 생성·삭제·
-  data-modifying CTE·replica 역할·런타임 login)에서 commit 전 같은 transaction의 사본이 규칙 view와 같다(F10 SQL,
-  `tests/integration/test_feature_primary_sources_sync.py`).
-- [x] 같은 Feature의 다른 primary 연결을 두 transaction이 함께 바꿔도 끝 사본이 규칙과 같다(같은 파일, 두 순서).
-- [x] 관리자 목록 정렬×방향 page 합=전체·정렬 순서·표시=정렬 키, 목록이 원천 계보 표를 읽지 않는다
-  (`tests/integration/test_admin_feature_list_sort.py`). OpenAPI 세 파일이 바뀌지 않았다.
-- [ ] 운영 회전 뒤 F10 0건, 관리자 `sort=provider` 첫 페이지·깊은 cursor·드문 dataset + 이름 정렬이 각각 100 ms 미만임을
-  언제·어느 배포 generation에서 쟀는지 journal에 적었다.
-
 ## T-HIKE-COURSE-FOLLOWUP
 
 닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-hike-course-followup.md](archive/tasks-acceptance-t-hike-course-followup.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
@@ -2028,11 +1961,6 @@ trigger 유지 사본 `feature.feature_primary_sources`, 목록·nearby·dedup �
 - [ ] Kakao, NAVER, Google Places 키를 쓸 계획이 있는지 정한다.
 - [ ] 쓰지 않으면 설정 항목, compose, `.env.example`, `docs/external-apis.md`에서 함께 뺀다. 쓰기로 하면 읽는 코드를 넣고
   관리 화면의 키 목록에 더한다.
-
-## T-SEOUL-BOOKS-KEY
-
-- [ ] 공공데이터포털 키가 없거나 읽을 수 없어도 `datagokr_seoul_bookstores`가 돈다(`datagokr_file_data_records` resource).
-- [ ] 같은 resource를 쓰는 나머지 dataset은 공공데이터포털 키가 없으면 전처럼 멈춘다.
 
 ## T-VISITOR-INFO-FOLLOWUP
 
@@ -2046,7 +1974,7 @@ ADR-126 개정 2026-11-29(구현 PR — journal 같은 날). 코드·migration�
   센다. 0이 아니면 원천 갱신 패치가 오지 않은 행이다 — 소유자와 재패치(그 dataset 재적재) 여부를 정한다.
 - [ ] 소개문이 8,000자를 넘는 **축제 또는 이번 run에서 상세를 받은 관광지**에서 공개 상세 `truncated_fields`에
   `description`이 있다(축제는 읽기 투영이라 배포 즉시, 관광지는 다시 쓰인 행만).
-- [ ] (잔여 위험, 리뷰 2026-11-29) 서비스 목록 완전성 판정 빈틈을 닫는다 — `fetch_visitkorea_service_members`는
+- [x] (잔여 위험, 리뷰 2026-11-29) 서비스 목록 완전성 판정 빈틈을 닫는다 — `fetch_visitkorea_service_members`는
   `total_count` 0인데 부분 행이 오면 완전한 목록으로 받고, 제목순 순회 중 행이 삭제되면 쪽이 밀려 빠진 contentid를
   "목록 이탈"로 읽을 수 있다(이번 PR부터 그 op 저장값을 버린다). 선언 건수 0·부분 행이면 실패로, 순회 전후 건수가
   다르면 버림을 쉬는 가드와 시험.
@@ -2081,22 +2009,6 @@ ADR-126 개정 2026-11-30(소유자 결정 — TourAPI `KorPetTourService2` 미�
 - [ ] 배포 뒤 prod 읽기 전용(**Map API로** — PinVi는 provider 항목을 아직 건너뛰어 화면 변화가 없다): 다중 primary place
   하나에 `curl …/v1/features/{id}`로 `visitor_info_supplements`에 `source=provider` 항목이 나오고 대표 원천의 안내·대표와
   같은 dataset의 안내와 겹치지 않는다(해수욕장 병합 1건 — TourAPI 소개).
-
-## T-REPSRC-F11
-
-ADR-133 적대 리뷰(2026-11-30) 후속 — 등록만.
-
-- [ ] 정합성 job에 F11(ADR-133 "확인" 첫 질의 — base에 대표가 아닌 연결 원천 값이 남은 Feature 수)을 더하고 보고 행에
-  남긴다. 표본 feature_id를 함께 남긴다.
-- [ ] 다중 primary Feature만 보도록 범위를 좁혀 정합성 job 시간 안에 든다(실측).
-
-## T-REPSRC-QUEUE-AGE
-
-ADR-133 적대 리뷰(2026-11-30) 후속 — 등록만.
-
-- [ ] `feature.feature_base_reprojection_queue`의 가장 오래된 `queued_at`과 `attempts >= 5`(보류) 행 수를 주기적으로 읽어
-  상한을 넘으면 경보한다(운영 경보 경로는 기존 maintenance 경보와 같게).
-- [ ] 시험: 오래된 행·보류 행에서 경보, 빈 대기열에서 무경보.
 
 ## T-REPSRC-ADMIN-PROVENANCE
 
@@ -2213,32 +2125,6 @@ ADR-132 결정 6 후속(등록만).
   `docs/adr/README.md`의 축 규칙·세 질문으로 판단한다.
 - [ ] 구현 뒤 옛 평면 키를 읽던 소비자(관리자 화면·PinVi)가 없음을 확인하고 평면 키를 지운다.
 
-## T-STD-REVIEW-LOWS
-
-ADR-132 적대 리뷰 2인(2026-11-30, 둘 다 "머지 가능")의 잔여 Low — 등록만.
-
-- [ ] 은퇴 가드의 직전 활성 집합에서 이미 철회된(`withdrawn_at`) entity를 뺀다 — 철회된 entity가 다음 run에서 다시
-  "부재"로 잡혀 부재 비율을 부풀리지 않는다(시험: 철회 뒤 같은 snapshot 재적재가 가드를 통과).
-- [ ] 기관 부재 검사의 해제 경로를 비율 상한과 분리할지 정한다(지금은 `KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO=1.0`
-  때만 꺼진다 — 실패 문구는 #1588에서 이미 그렇게 말한다). 분리하면 env·문서·시험을 함께 고친다.
-- [ ] 같은 키 500 m 초과 분리(`::지번`)가 행 순서·index에 기대지 않게 한다 — 입력 순서를 바꿔도 같은 키가 나오는 시험.
-- [ ] 시군구 개칭(예: 행정구역 개편) 때 체험마을·공원 자연키가 바뀌어 re-key되는 범위를 재고, 개칭 표(옛 이름 → 새 이름)로
-  키를 고정할지 정한다.
-
-## T-WRITER-DRAIN-RESTORE
-
-소유자 결정 2026-11-27: 백로그에만 두고 지금은 고치지 않는다(관련 PR #1558, journal 2026-11-25·11-27).
-`packages/kor-travel-map-api/src/kortravelmap/api/writer_drain_service.py` `_restore_instigations`는 pause 때
-RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠다. 저장 상태 없이 코드 기본 RUNNING
-(`DECLARED_IN_CODE`)이던 것은 restore 뒤 저장된 RUNNING 행이 남아 코드 기본값 변경을 따르지 않고, sensor cursor
-복원도 보장하지 않는다(freeze 도구 `scripts/n150/dagster-freeze.py`는 이 경우 `reset*`을 쓴다).
-
-- [ ] 조회·스냅샷·digest에 instigator별 `defaultStatus`·`canReset`(sensor는 cursor)을 넣고, restore가 저장 상태가
-  없던 항목은 `resetSensor`/`resetSchedule`, 그 밖은 `start*`로 되돌린다(migration·receipt 계약
-  `ktm-cache-target-writer-drain/v1` 개정 포함).
-- [ ] restore 뒤 instigator마다 상태·저장 행 유무·sensor cursor가 pause 전과 같음을 시험이 보인다(코드 기본
-  RUNNING·명시 RUNNING 두 경우).
-
 ## T-DAGSTER-FREEZE-ROTATION-RESET
 
 근거: #1621 운영 리뷰(n150 읽기 전용) — Map instigator RUNNING 61개 전부 명시 저장(`canReset`), 그중 코드 기본 STOPPED
@@ -2266,40 +2152,6 @@ schedule 48개가 명시 RUNNING.
 - [ ] runbook `dedup-review-rescore.md` §4의 32행이 전부 pending이 아니다 — 북카페 쌍(같은 이름·수 m)은 병합, `다시서점`·
   `더샵갤러리`는 거절, 이름이 다른 쌍과 나머지 15건은 상세 비교 뒤 판정. 판정 결과(병합·거절·무시 수)를 journal에 남긴다.
 
-## T-F1-THEME-EMPTY-SNAPSHOT
-
-근거: #1591 적대 리뷰 N2 — `theme_attach_repo.py`의 snapshot 손실 가드(`_loses_too_much`)와 부재 행 정리. F1은
-`provider_sync.theme_attach_decisions`의 그 dataset 마지막 `decided_at`을 면제 경계로 쓰므로, 판정이 전부 지워지면
-경계가 `-infinity`가 되어 면제가 통째로 사라진다.
-
-- [x] apply 모드가 **빈** snapshot(또는 dataset 전체가 빠진 snapshot)을 받으면 link 수와 무관하게 판정·link를 지우지
-  않고 실패(또는 건너뜀 + 경고)한다. 실 DB 시험이 link 20개 미만 dataset에 빈 snapshot을 넣어도 판정 행이 남고 F1이
-  0으로 유지됨을 보인다.
-- [x] F1 면제 경계(`decided_at`, DB 시계)와 비교 대상(`source_entities.last_seen_at`)이 같은 시계에서 나오는지 확인하고,
-  앱 시계(`imported_at`)가 섞이면 DB `now()`로 맞춘다(같은 리뷰의 시계 지적). 결과를 data-model F1 절에 적는다.
-- 2026-12-04 `fix/theme-attach-empty-snapshot`: 빈 snapshot·판정 급감 거부(override run tag), `decided_at`을
-  `COALESCE(snapshot entity 최대 last_seen_at, now())`로(앱 시계 섞임 확인). 리뷰 반영: override는 dataset 단위 tag
-  `kor_travel_map.allow_theme_attach_loss`, 비율 0.2, override 사유를 run metadata에, runbook §5. 머지 때 항목을 닫는다.
-
-## T-F1-APPLY-WATERMARK
-
-근거: #1620 적대 리뷰(정확성). F1 MCST 면제 경계가 판정 행(`theme_attach_decisions.decided_at`)에 얹혀 있어 판정을
-지우는 모든 경로(override·운영자 정리)가 경계를 함께 지운다.
-
-- [ ] dataset별 apply 워터마크(`last_applied_at`, DB에 `source_entities.last_seen_at`과 같은 시계로)를 판정 행과
-  따로 저장하는 forward migration, apply가 성공 commit마다 갱신하고, F1 SQL이 그것을 경계로 읽는다.
-- [ ] 실 DB 시험: 판정을 전부 지운 뒤에도 워터마크 이전 관측 entity가 F1에서 면제되고, 워터마크 뒤 관측 entity는
-  면제되지 않는다. data-model F1 절을 고친다.
-- 2026-12-05 `feat/f1-apply-watermark`(PR #1637): alembic 473·apply 갱신·F1 SQL·통합 시험·data-model. 머지 때 닫는다.
-
-## T-MCST-FAILURE-ALERT
-
-근거: #1620 운영 리뷰 — 2026-11-02 `feature_place_mcst_culture_job` 실패가 8일 동안 눈에 띄지 않았다.
-
-- [ ] `feature_place_mcst_culture_job` 실패(dataset 부분 실패 `McstImportFailure` 포함)가 run failure sensor 또는
-  `ops.system_log` 행으로 남아 운영자 화면·경보에서 보인다. 시험이 손실 가드 거부 run이 그 기록을 남김을 보인다.
-- 2026-12-05 `feat/mcst-failure-alert`(PR #1638): sensor·운영 로그(run당 한 행)·알림 sink·시험. 머지 때 닫는다.
-
 ## T-F1-PRICE-ENTITY-INDEX
 
 - [ ] `feature.feature_price_values (source_entity_key)` 인덱스(forward migration, `CREATE INDEX CONCURRENTLY` 또는 값 표
@@ -2323,14 +2175,6 @@ schedule 48개가 명시 RUNNING.
 - [ ] Map PR-5: 공개 조회의 옛 `kind`·`category`가 선언된 채 422 `PARAMETER_REMOVED`이고 적중 counter가 있다(PinVi nearby·search
   이전 배포 뒤).
 - [ ] Map PR-7: 최소 1 릴리스 뒤 적중 14일 연속 0건을 근거로 옛 선언을 지운다. 각 단계 뒤 PinVi 기계적 재vendor.
-
-## T-TRANSPORT-REF-OWNED
-
-근거: ADR-135 §3, 설계 `docs/etl/transport-reference-places-etl.md` §transport 조회 키 "한계"(PR #1602 리뷰).
-
-- [ ] Python 경계(`author_admin_feature_field_overrides`·수동 생성)가 `facility_info.transport_ref`가 든 운영자 입력을 422로 거부한다.
-- [ ] forward migration이 `apply_provider_feature_field_patch`·`author_feature_field_overrides`에서 `transport_ref`를 460의
-  `visitor_info`와 같이 원천 소유로 다룬다(override가 있어도 원천 값, 운영자 값에서는 뗀다). 통합 시험이 둘을 고정한다.
 
 ## T-H1-HEALTH-CURL
 
@@ -2540,13 +2384,6 @@ operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설�
 - [ ] 좌표가 있는 행은 저장된 법정동과 좌표의 법정동이 다른 수를 함께 적는다.
 - [ ] 건수를 보고 고칠지 정한다. 고치면 좌표로 다시 구하고, 좌표도 없으면 비울지를 함께 정한다.
 
-## T-ADMIN-FEATURE-CODE-CHECK
-
-관리자 Feature 추가·수정(`AdminFeatureBaseMutation`)은 코드의 자릿수와 좌표 범위만 본다. 새 Feature 화면은 #1723에서 앞 후보의 값을 비우게 했지만, 다른 호출이나 사람이 잘못 넣은 값은 막지 못한다.
-
-- [ ] 시도·시군구·법정동 코드의 앞자리가 서로 맞지 않으면 422로 거절한다. geo에 묻지 않는다. 규칙은 `Address` DTO의 `_check_code_consistency`와 같게 한다. 수정 요청은 저장된 값과 합친 결과로 본다.
-- [ ] 좌표와 법정동코드가 어긋난 것은 거절하지 않는다. 경계 부근이거나 geo가 늦을 수 있다. 등록한 뒤 점검 목록(`ops.data_integrity_violations`)에 올린다.
-
 ## T-PARKING-IDENTITY
 
 - [ ] 배포 직전에 내용이 바뀐 주차장을 저장한 여행이 0건이다.
@@ -2567,17 +2404,29 @@ operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설�
 - [ ] 같은 식을 쓰는 조회의 결과와 순서가 그대로다: 지도 목록, 묶음, 가까운 장소(거리순·이름순), 이름 검색, 관리자 지도·묶음·목록.
 - [ ] 그 조회들이 속성 필터가 있을 때와 없을 때 모두 느려지지 않는다. 묶음 조회의 병렬 집계가 그대로인지 함께 본다.
 
+## T-ADMIN-ARIA-LABEL
+
+- [ ] 관리 화면의 입력 칸, 고르는 칸, 필터는 접근성 이름에 보이는 라벨이 그대로 들어 있다.
+- [ ] 시험은 보이는 라벨로 칸을 찾는다. 영어 접근성 이름으로 찾는 시험이 없다.
+
+## T-UPLOAD-VALIDATION-KOREAN
+
+- [ ] 검증 결과의 문제 수와 미리보기 이름이 한국어다. 화면 시험도 같은 글을 찾는다.
+
+## T-CONSISTENCY-STATUS-ALL
+
+- [ ] "전체"를 고르면 열린 이슈와 닫힌 이슈가 함께 나온다. 실제 API를 거치는 시험으로 확인한다.
+- [ ] `status`를 보내지 않는 다른 호출자의 결과가 바뀌면 명세와 changelog에 적는다.
+
+## T-LEAVE-GUARD-DOUBLE-BACK
+
+- [ ] 저장이 끝나기 전에 뒤로 가서 확인 창을 띄우고, 저장이 끝난 뒤 한 번 더 뒤로 가면 창이 닫히고 화면이 이동한다. 브라우저 시험으로 남긴다.
+- [ ] 저장하지 않은 내용이 있을 때의 확인은 그대로다.
+
 ## T-DEDUP-REVIEW-MOBILE
 
 - [ ] 390px에서 옆으로 밀지 않아도 두 후보의 이름과 작업 단추가 보인다. 공용 표의 기능이 필요하면 kor-travel-common에서 고친다.
 - [ ] 1440px의 열 구성과 행 선택은 그대로다.
-
-## T-E2E-TOUCH
-
-- [ ] `home.spec.ts`와 `features.spec.ts`에서 메뉴 링크를 찾는 시험 넷은 좁은 화면이면 "메뉴 열기"를 먼저 누른다.
-- [ ] `dedup-reviews-actions.spec.ts`의 1440px 선택 칸 시험은 마우스에서 24px, 터치에서 44px을 기대한다.
-- [ ] `enrichment-reviews-actions.spec.ts`의 행 누르기 시험은 링크가 아닌 칸을 누른다.
-- [ ] 폭 390px과 1100px의 터치 설정으로 두 번 돌려 모두 통과한다. 지금의 데스크톱 시험에서 확인하던 것은 줄이지 않는다.
 
 ## T-FOREST-RETIRE
 
@@ -2594,3 +2443,11 @@ operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설�
 - [ ] 공지를 새로 실을 원천이 있는지 정한다. 없으면 공지 snapshot 적재와 만료 정리 코드를 지운다.
 - [ ] 쓰는 spec이 없는 실행 manifest 장치(`max_runtime_seconds`, `execution_scopes`)와 관리 지도 응답의 `mountain_name`을 지운다.
 - [ ] 공개 API의 경로 요약 설명문에 남은 산림청·국립공원 예시를 고친다. 공개 명세가 바뀌므로 PinVi 재반영과 함께 한다.
+
+## T-STD-PARK-REP-NO-COORD
+
+해제: 관리번호와 이름이 같은 공원 묶음에서 좌표 있는 행이 대표가 되고, 이미 실린 장소의 식별 키가 바뀌지 않는 것을 시험으로 확인한다. 바꾸지 않기로 하면 까닭을 적고 닫는다.
+
+## T-REPSRC-QUEUE-NOTIFY
+
+해제: 알림으로 잇고 시험하거나, 잇지 않기로 한 까닭을 적고 닫는다.

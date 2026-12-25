@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import text
 
-from kortravelmap.infra import admin_feature_repo
+from kortravelmap.infra import admin_feature_repo, feature_repo
 from tests.integration.test_cluster_rollup_equivalence import _BBOXES, _seed
 
 if TYPE_CHECKING:
@@ -53,7 +53,8 @@ _LEGACY_COORD_WHERE = f"""
 def _legacy_admin_cluster_sql(code_col: str) -> str:
     filters = admin_feature_repo._admin_bbox_filters_sql("f")
     return f"""
-WITH geo_hits AS ({_LEGACY_GEO_HITS}),
+WITH {feature_repo.attribute_features_cte_sql()},
+geo_hits AS ({_LEGACY_GEO_HITS}),
 candidates AS (
   SELECT f.{code_col} AS cluster_key, f.coord AS marker_coord
   FROM feature.features AS f
@@ -86,7 +87,8 @@ def _legacy_admin_points_sql() -> str:
     """종전 개별 행 경로의 (feature_id, 대표점) — ``LIMIT``이 걸리지 않을 만큼 큰 한도로 쓴다."""
     filters = admin_feature_repo._admin_bbox_filters_sql("f")
     return f"""
-WITH geo_hits AS ({_LEGACY_GEO_HITS})
+WITH {feature_repo.attribute_features_cte_sql()},
+geo_hits AS ({_LEGACY_GEO_HITS})
 SELECT CAST(f.feature_id AS text) AS feature_id,
        x_extension.ST_X(f.coord) AS lon, x_extension.ST_Y(f.coord) AS lat
 FROM feature.features AS f

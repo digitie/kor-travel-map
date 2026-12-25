@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
-import { CAPABILITIES, fullMenuAccess } from "./menu-access";
+import { CAPABILITIES, fullMenuAccess, openMainMenu } from "./menu-access";
 import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 type ProblemDetail = components["schemas"]["ProblemDetail"];
@@ -53,7 +53,7 @@ test.describe("home page (/)", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "개요 - 홈" }),
     ).toBeVisible();
-    const navigation = page.getByRole("navigation");
+    const navigation = await openMainMenu(page);
     for (const linkName of [
       "Feature 지도",
       "파이프라인",
@@ -102,16 +102,18 @@ test.describe("home page (/)", () => {
     await page.goto("/");
     // rail 메뉴는 hydration과 capabilities 응답 뒤 운영 그룹을 다시 짜 링크 노드가 바뀐다. 권한 링크가
     // 보인 뒤(재배치 완료) 누른다 — 그 전에 누른 클릭은 부하가 크면 이동 없이 사라졌다.
+    let navigation = await openMainMenu(page);
     await expect(
-      page.getByRole("link", { name: "데이터셋 신선도", exact: true }),
+      navigation.getByRole("link", { name: "데이터셋 신선도", exact: true }),
     ).toBeVisible();
-    await page.getByRole("link", { name: "파이프라인", exact: true }).click();
+    await navigation.getByRole("link", { name: "파이프라인", exact: true }).click();
     await expect(page).toHaveURL(/\/ops\/pipeline$/);
     await expect(
       page.getByRole("heading", { level: 1, name: "파이프라인" }),
     ).toBeVisible();
 
-    await page.getByRole("link", { name: "데이터셋 신선도", exact: true }).click();
+    navigation = await openMainMenu(page);
+    await navigation.getByRole("link", { name: "데이터셋 신선도", exact: true }).click();
     await expect(page).toHaveURL(/\/ops\/datasets$/);
     await expect(
       page.getByRole("heading", { level: 1, name: "데이터셋 신선도" }),
