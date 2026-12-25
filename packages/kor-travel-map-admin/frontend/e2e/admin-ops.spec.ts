@@ -1142,6 +1142,17 @@ test.describe("admin/ops pages", () => {
 
     // 좀비 업로드 정리: row 삭제 → 목록에서 사라지고 같은 파일 재업로드 가능
     await page.getByTestId("offline-upload-delete").click();
+    const dialog = page.getByRole("alertdialog", { name: "올린 파일을 삭제할까요?" });
+    await expect(dialog).toContainText("offline.csv");
+    await expect(dialog).toContainText("되돌릴 수 없습니다");
+    // 취소하면 지우지 않는다.
+    await dialog.getByRole("button", { name: "취소" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("offline-upload-row")).toBeVisible();
+    expect(requests.delete).toBe(0);
+
+    await page.getByTestId("offline-upload-delete").click();
+    await dialog.getByRole("button", { name: "삭제", exact: true }).click();
     await expect.poll(() => requests.delete).toBe(1);
     await expect(page.getByText("업로드 삭제됨")).toBeVisible();
     await expect(page.getByText("offline upload가 없습니다.")).toBeVisible();

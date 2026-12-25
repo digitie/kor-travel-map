@@ -334,6 +334,10 @@ test.describe("/admin/offline-uploads live write workflow", () => {
           offlineUploadPath(uploadId as string),
         );
         await row.getByTestId("offline-upload-delete").click();
+        await page
+          .getByRole("alertdialog", { name: "올린 파일을 삭제할까요?" })
+          .getByRole("button", { name: "삭제", exact: true })
+          .click();
         const deleteResponse = await readDeleteResponse(await responsePromise);
         expect(deleteResponse.data.upload_id).toBe(uploadId as string);
         deleted = true;
@@ -574,15 +578,16 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         const row = page.getByTestId("offline-upload-row");
         await expect(row).toHaveCount(1, T);
 
-        // 현재 컴포넌트는 window.confirm 없이 바로 mutate 하므로 dialog가 뜨지 않는다.
-        // 미래에 확인 dialog가 추가되어도 막히지 않도록 방어적으로 accept 핸들러만 건다.
-        page.once("dialog", (dialog) => void dialog.accept());
         const responsePromise = waitForApiResponse(
           page,
           "DELETE",
           offlineUploadPath(firstUploadId as string),
         );
         await row.getByTestId("offline-upload-delete").click();
+        await page
+          .getByRole("alertdialog", { name: "올린 파일을 삭제할까요?" })
+          .getByRole("button", { name: "삭제", exact: true })
+          .click();
         const deleteResponse = await readDeleteResponse(await responsePromise);
         expect(deleteResponse.data.upload_id).toBe(firstUploadId as string);
         await expect(page.getByText("업로드 삭제됨")).toBeVisible(T);

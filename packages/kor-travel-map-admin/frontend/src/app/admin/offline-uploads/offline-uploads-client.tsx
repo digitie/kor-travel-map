@@ -26,6 +26,7 @@ import {
   useValidateOfflineUploadMutation,
 } from "@/api/offlineUploads";
 import { type OpsDatasetGridRow, useOpsDatasetCatalog } from "@/api/datasets";
+import { useConfirm } from "@/components/confirm-dialog";
 import { AdminOnly } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
@@ -869,6 +870,7 @@ function useOfflineUploadListController() {
   const selectedUpload = useOfflineUpload(selectedUploadId);
   const launchLoad = useLaunchOfflineUploadLoadMutation();
   const deleteUpload = useDeleteOfflineUploadMutation();
+  const confirm = useConfirm();
 
   const selected =
     selectedUpload.data?.data ??
@@ -880,7 +882,7 @@ function useOfflineUploadListController() {
   const uploadItems = uploads.data?.data.items ?? [];
 
   // 셀 내부 mutation pending(.isPending)에 의존하는 disabled를 반영하기 위해
-  // launchLoad/deleteUpload pending과 selectedUploadId를 deps로 메모이즈한다.
+  // launchLoad/deleteUpload pending을 deps로 메모이즈한다.
   const uploadColumns = useMemo<ColumnDef<OfflineUploadRecord, unknown>[]>(
     () => [
       {
@@ -1001,13 +1003,22 @@ function useOfflineUploadListController() {
                   variant="destructive"
                   onClick={(event) => {
                     event.stopPropagation();
-                    deleteUpload.mutate(upload.upload_id, {
-                      onSuccess: () => {
-                        if (selectedUploadId === upload.upload_id) {
-                          setSelectedUploadId(null);
-                        }
-                      },
-                    });
+                    void (async () => {
+                      const ok = await confirm({
+                        title: "올린 파일을 삭제할까요?",
+                        description: `${upload.original_filename} 파일과 업로드 기록을 지웁니다. 되돌릴 수 없습니다.`,
+                        confirmLabel: "삭제",
+                        destructive: true,
+                      });
+                      if (!ok) return;
+                      deleteUpload.mutate(upload.upload_id, {
+                        onSuccess: () => {
+                          setSelectedUploadId((current) =>
+                            current === upload.upload_id ? null : current,
+                          );
+                        },
+                      });
+                    })();
                   }}
                 >
                   <Trash2Icon data-icon="inline-start" />
@@ -1019,7 +1030,7 @@ function useOfflineUploadListController() {
         },
       },
     ],
-    [launchLoad, deleteUpload, selectedUploadId],
+    [confirm, launchLoad, deleteUpload],
   );
 
   return {

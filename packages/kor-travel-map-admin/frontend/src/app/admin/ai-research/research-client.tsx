@@ -257,7 +257,7 @@ export function ResearchClient() {
         </div>
       )}
       {page && page.total === 0 && !editing && (
-        <p className="py-12 text-center text-sm text-muted-foreground">
+        <p className="py-6 text-sm text-muted-foreground">
           조건에 맞는 조사 요청이 없습니다.
         </p>
       )}
