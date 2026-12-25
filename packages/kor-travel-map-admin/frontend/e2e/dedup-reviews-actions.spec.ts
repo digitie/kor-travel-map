@@ -1172,9 +1172,9 @@ test.describe("admin/dedup-reviews actions", () => {
   });
 
   // @kor-travel/ui 0.2.6(common #83): VirtualTable 선택 칸이 md(768px) 미만에서 44×44가 되어
-  // 체크박스 터치 영역(max-md:after:-inset-[15px])과 칸이 일치한다. 데스크톱 폭은 24px 그대로.
+  // 체크박스 터치 영역(max-md:after:-inset-[15px])과 칸이 일치한다. 넓은 화면은 마우스면 24px, 터치면 44px이다.
   for (const width of [390, 1440]) {
-    test(`row select cell touch target @${width}px`, async ({ page }) => {
+    test(`row select cell touch target @${width}px`, async ({ page, hasTouch }) => {
       await page.setViewportSize({ width, height: 900 });
       await mockDedupReviews(page, {
         byStatus: { pending: [makeDedupReview()] },
@@ -1183,8 +1183,8 @@ test.describe("admin/dedup-reviews actions", () => {
       await page.goto("/admin/features/dedup-reviews");
       const box = page.getByRole("checkbox", { name: "행 선택" }).first();
       await expect(box).toBeVisible();
-      // elementFromPoint는 viewport 밖이면 null — 측정 전에 화면 안으로 들인다.
-      await box.scrollIntoViewIfNeeded();
+      // elementFromPoint는 viewport 밖이면 null — 칸의 가장자리까지 보이게 화면 가운데로 옮긴다.
+      await box.evaluate((el) => el.scrollIntoView({ block: "center" }));
 
       const m = await box.evaluate((el) => {
         const cell = el.closest("td,[role=cell],[role=gridcell]");
@@ -1212,7 +1212,7 @@ test.describe("admin/dedup-reviews actions", () => {
         };
       });
 
-      if (width < 768) {
+      if (width < 768 || hasTouch) {
         expect(Math.round(m.cellW)).toBe(44);
         expect(Math.round(m.cellH)).toBeGreaterThanOrEqual(44);
         // 중심에서 상하좌우 21px(44px 칸의 가장자리 안쪽)이 모두 체크박스에 닿는다.

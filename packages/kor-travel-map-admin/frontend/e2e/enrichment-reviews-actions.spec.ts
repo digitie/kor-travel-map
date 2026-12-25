@@ -400,7 +400,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     const row = page.getByRole("row", { name: /Datagokr Detail Festival/ });
     await expect(row).toBeVisible();
 
-    await row.click();
+    await row.getByText("Datagokr Detail Festival", { exact: true }).click();
 
     const dialog = page.getByRole("dialog", {
       name: "보강 상세 비교",
@@ -651,7 +651,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     await expect(row).toBeVisible();
     await expect(row.getByRole("button", { name: "지도" })).toHaveCount(0);
 
-    await row.click();
+    await row.getByText("Datagokr Map Festival", { exact: true }).click();
 
     const dialog = page.getByRole("dialog", {
       name: "보강 상세 비교",

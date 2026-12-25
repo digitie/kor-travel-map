@@ -2,6 +2,7 @@ import { expect, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
+import { openMainMenu } from "./menu-access";
 import { mockOpsDatasetCatalog } from "./ops-dataset-catalog-mock";
 import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
@@ -126,7 +127,6 @@ test.describe("/features", () => {
       "aria-selected",
       "true",
     );
-    await expect(page.getByRole("link", { name: /홈/ })).toBeVisible();
     // exact in-bounds mock의 성공 상태까지 도달해야 한다.
     await expect(
       page.locator('[data-slot="badge"]').filter({
@@ -134,6 +134,8 @@ test.describe("/features", () => {
           /^(\d+개 지역 · [\d,]+건 집계(?: · 갱신 중)?|\d+건 표시(?: · 갱신 중)?)$/,
       }),
     ).toBeVisible();
+    const navigation = await openMainMenu(page);
+    await expect(navigation.getByRole("link", { name: /홈/ })).toBeVisible();
   });
 
   test("홈에서 → Feature 지도 링크로 이동", async ({ page }) => {
@@ -141,11 +143,9 @@ test.describe("/features", () => {
     // rail 메뉴는 hydration과 capabilities 응답 뒤 다시 짜여 링크 노드가 바뀐다. 그 사이에 누른
     // 클릭은 부하가 크면 이동 없이 사라졌다(CI mocked e2e 실측, home.spec과 같은 경합). 이동이
     // 일어날 때까지 클릭을 다시 시도한다(최대 10초) — 링크가 끝내 이동시키지 못하면 실패한다.
-    const featureMapLink = page
-      .getByRole("navigation")
-      .getByRole("link", { name: "Feature 지도", exact: true });
     await expect(async () => {
-      await featureMapLink.click();
+      const navigation = await openMainMenu(page);
+      await navigation.getByRole("link", { name: "Feature 지도", exact: true }).click();
       await expect(page).toHaveURL(/\/features$/, { timeout: 3_000 });
     }).toPass({ timeout: 10_000 });
     await expect(
