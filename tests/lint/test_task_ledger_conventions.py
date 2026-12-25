@@ -27,8 +27,8 @@ TASKS_DONE = REPO_ROOT / "docs" / "tasks-done.md"
 ACCEPTANCE = REPO_ROOT / "docs" / "tasks-acceptance.md"
 
 # 마커 규약(`[ ]`·`[~]`만, 활성 원장의 `[x]` 금지)·malformed 체크박스·조용한 삭제는
-# common `tools/task_ledger.py`(`lint`·`deletions`)가 `common-repo-tooling.yml`의
-# task-ledger job에서 본다(설정 `docs/task-ledger.toml`, common
+# common `tools/task_ledger.py`(`lint`·`deletions`)가 `ci.yml`의
+# policy job에서 본다(설정 `docs/task-ledger.toml`, common
 # `docs/runbooks/repo-tooling.md` §5). 이 파일은 그 도구에 없는 **Map 고유 규약**(열린 task의
 # 해제 조건 기록·entry 길이·원장 fence 짝)만 남긴다. CI unit job에는 common checkout이
 # 없으므로 아래 읽기는 이 파일 안에 둔다 — 규약 판정(malformed 거절 등)은 하지 않고 내용 줄과

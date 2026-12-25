@@ -23,4 +23,4 @@
 
 ## 검증
 
-`.github/workflows/prometheus-rules.yml`이 Common의 재사용 워크플로를 호출한다. `deploy/prometheus/lint.toml`로 이름·라벨·시험 연결을 확인하고 `prom/prometheus:v2.53.1`의 `promtool check rules`와 `promtool test rules`로 판정을 검증한다. API 단위 시험은 인증된 수집 응답에서 규칙의 지표와 라벨을 대조한다. 로컬에 이미지가 없으면 단위 시험의 promtool 단계는 건너뛰지만 워크플로에서는 필수다.
+`ci.yml`의 `policy` job이 Common의 검사기를 돌린다. `deploy/prometheus/lint.toml`로 이름·라벨·시험 연결을 확인하고 `prom/prometheus:v2.53.1`의 `promtool check rules`와 `promtool test rules`로 판정을 검증한다. API 단위 시험은 인증된 수집 응답에서 규칙의 지표와 라벨을 대조한다. 로컬에 이미지가 없으면 단위 시험의 promtool 단계는 건너뛰지만 워크플로에서는 필수다.

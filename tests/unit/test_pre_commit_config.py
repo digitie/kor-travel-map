@@ -32,7 +32,7 @@ def test_pre_commit_config_registers_sprint5_hooks() -> None:
     redaction_hook = next(
         hook for hook in hooks if hook["id"] == "kor-travel-map-prod-redaction"
     )
-    # CI redaction job(common-repo-tooling.yml)과 같은 정책 파일·scope를 staged blob에 건다.
+    # CI policy job(kor-travel-common.policy.toml)과 같은 정책 파일·scope를 staged blob에 건다.
     assert redaction_hook["entry"].startswith(
         "python ../kor-travel-common/tools/check_prod_redaction.py "
     )

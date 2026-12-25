@@ -108,7 +108,7 @@ journal **1046 KB**, resume **287 KB** — 단일 파일이 에이전트 read �
   2026-09-13에 제목 기준 분리가 삭제 게이트를 37번 빨갛게 만든 것이 이 규칙의 출처다
   (`T-VN-LEDGER-ARCHIVE` 조문 2). 이 도구와 삭제 게이트(`deletions`)는 2026-12-17에 Map 사본
   (`scripts/archive_task_ledger_section.py`·`check_task_ledger_deletions.py`·`task_ledger_lint.py`)에서
-  kor-travel-common으로 옮겼고 CI는 `common-repo-tooling.yml` task-ledger job이 돌린다.
+  kor-travel-common으로 옮겼고 CI는 `ci.yml`의 `policy` job이 돌린다.
 
 ## 9. journal·CHANGELOG 조각과 접기 (2026-12-05 도입)
 
@@ -170,7 +170,7 @@ journal의 복제가 됐고(같은 날 같은 내용이 두 번), 충돌의 절�
 
 ### 9.5 이행과 게이트
 
-- CI `common-repo-tooling.yml` fragments job(kor-travel-common `fragments-check.yml`)이 PR·merge group에서
+- CI `policy` job의 조각 검사(kor-travel-common `tools/fragments.py`)가 PR·merge group에서
   `policy --base <base>`로 `merge-base(base, HEAD)..HEAD` diff를 보고 거절하는 것: `docs/journal.md`·`CHANGELOG.md`에
   **항목 제목 줄(`## `, 들여쓴 제목·setext 포함)을 더한 것**, main에 있는 조각의 수정(`M`·`T`), 접기 PR이 아닌
   PR의 조각 삭제(`D`). 모든 이벤트에서 `check`로 조각 형식도 본다. 규칙 정본은 common
