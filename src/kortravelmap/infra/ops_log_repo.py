@@ -260,20 +260,26 @@ WHERE (CAST(:levels AS text[]) IS NULL OR {_REQUEST_LEVEL_SQL} = ANY(CAST(:level
   AND (CAST(:loggers AS text[]) IS NULL OR 'http' = ANY(CAST(:loggers AS text[])))
 """
 
+#: 처리할 시간이 지난 동작. 공용 동작 이력(``action_record_model``)처럼 결과를 모르는 동작으로 보인다.
+_ACTION_LOST_SQL: Final[str] = "(state = 'in_progress' AND lease_until < now())"
+_ACTION_STATE_SQL: Final[str] = f"CASE WHEN {_ACTION_LOST_SQL} THEN 'done' ELSE state END"
+_ACTION_RESULT_SQL: Final[str] = f"CASE WHEN {_ACTION_LOST_SQL} THEN 'unknown' ELSE result END"
+
 _AUDIT_LEVEL_SQL: Final[str] = (
-    "CASE WHEN result IN ('blocked', 'unknown') THEN 'WARNING' ELSE 'INFO' END"
+    f"CASE WHEN {_ACTION_RESULT_SQL} IN ('blocked', 'unknown') THEN 'WARNING' ELSE 'INFO' END"
 )
 
 _AUDIT_SELECT: Final[str] = f"""
 SELECT 'a_' || id::text AS log_id, {_AUDIT_LEVEL_SQL} AS level, created_at AS at,
        'ops.action' AS logger, action AS event,
-       action || ' ' || target_kind || ':' || target_id || ' → ' || COALESCE(result, state)
-           || COALESCE(' — ' || reason, '') AS message,
+       action || ' ' || target_kind || ':' || target_id || ' → '
+           || COALESCE({_ACTION_RESULT_SQL}, state) || COALESCE(' — ' || reason, '') AS message,
        CASE WHEN recovered_request_id = CAST(:request_id AS text)
             THEN recovered_request_id ELSE request_id END AS request_id,
        NULL::text AS run_id, actor,
-       jsonb_build_object('action_id', action_id, 'tier', tier, 'state', state,
-                          'result', result, 'reason_code', reason_code,
+       jsonb_build_object('action_id', action_id, 'tier', tier,
+                          'state', {_ACTION_STATE_SQL}, 'result', {_ACTION_RESULT_SQL},
+                          'reason_code', reason_code,
                           'http_status', http_status, 'dry_run', dry_run,
                           'attempt', attempt) AS detail
 FROM ops.ops_action
@@ -468,7 +474,8 @@ _REQUEST_COLUMNS: Final[str] = (
     "bytes_out, error_code"
 )
 _ACTION_COLUMNS: Final[str] = (
-    "id, action_id::text AS action_id, action, target_kind, target_id, actor, state, result, "
+    "id, action_id::text AS action_id, action, target_kind, target_id, actor, "
+    f"{_ACTION_STATE_SQL} AS state, {_ACTION_RESULT_SQL} AS result, "
     "reason_code, request_id, created_at"
 )
 

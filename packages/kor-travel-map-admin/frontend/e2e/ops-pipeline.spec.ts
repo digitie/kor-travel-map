@@ -392,7 +392,8 @@ test.describe("/ops/pipeline 작업 상세", () => {
       history: () => pageOf([{
         action: "work_item.cancel", action_id: "88888888-8888-4888-8888-888888888888", actor: "admin", attempt: 1,
         created_at: GENERATED, updated_at: GENERATED, result: "unknown", state: "done", tier: 1,
-        target: { kind: "update_request", id: REQUEST_ID }, reason: null, reason_code: null, resolved_by: null,
+        target: { kind: "update_request", id: REQUEST_ID }, reason: "띄어쓰기없는긴사유".repeat(20),
+        reason_code: "DAGSTER_TERMINATE_UNCONFIRMED_".repeat(4), resolved_by: null,
       }], null, 20),
     });
     await selectRow(page, "update_request", REQUEST_ID);

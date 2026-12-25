@@ -92,7 +92,7 @@ function StatusLine({
 function MetricItemSkeleton() {
   return (
     <div
-      className="flex min-w-0 flex-col gap-2 px-4"
+      className="flex min-w-0 flex-col gap-2"
       data-testid="metric-skeleton"
     >
       <Skeleton className="h-3.5 w-20" />
@@ -371,7 +371,7 @@ function HomeOperationalStats({
   return metricsLoading ? (
     <div
       aria-label="운영 요약"
-      className={cn("-ml-4 grid gap-y-6", HOME_STAT_COLUMNS)}
+      className={cn("grid gap-x-8 gap-y-4", HOME_STAT_COLUMNS)}
       role="group"
     >
       <MetricItemSkeleton />
@@ -522,18 +522,21 @@ function HomePageClientView({
                 {pipelineExecutions.error.message}
               </p>
             ) : null}
-            <DataTable
-              columns={pipelineExecutionColumns}
-              data={pipelineExecutionItems}
-              emptyState={{
-                title: "파이프라인 실행이 없습니다.",
-                description:
-                  "적재·갱신이 시작되면 최근 8건이 여기에 표시됩니다.",
-              }}
-              getRowId={canonicalPipelineRootRowId}
-              isLoading={pipelineExecutions.isLoading}
-              manualSorting={false}
-            />
+            {/* 읽지 못한 것과 실행이 없는 것은 다르다. 전에 읽은 목록이 있으면 그대로 둔다. */}
+            {pipelineExecutions.isError && !pipelineExecutions.data ? null : (
+              <DataTable
+                columns={pipelineExecutionColumns}
+                data={pipelineExecutionItems}
+                emptyState={{
+                  title: "파이프라인 실행이 없습니다.",
+                  description:
+                    "적재·갱신이 시작되면 최근 8건이 여기에 표시됩니다.",
+                }}
+                getRowId={canonicalPipelineRootRowId}
+                isLoading={pipelineExecutions.isLoading}
+                manualSorting={false}
+              />
+            )}
           </SectionCard>
 
           <div className="flex min-w-0 flex-col gap-6">
@@ -609,6 +612,10 @@ function HomePageClientView({
                   <Skeleton className="h-4 w-2/3" />
                   <Skeleton className="h-3 w-1/2" />
                 </div>
+              ) : dedup.isError && !dedup.data ? (
+                <p className="text-xs text-destructive">
+                  중복 후보를 불러오지 못했습니다 — {dedup.error.message}
+                </p>
               ) : dedupItems.length === 0 ? (
                 <EmptyState
                   description="새 후보가 생기면 여기에 표시됩니다."

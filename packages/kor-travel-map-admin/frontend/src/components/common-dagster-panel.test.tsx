@@ -105,9 +105,13 @@ it("선택한 실패 run의 원인과 다음 로그 페이지를 기존 조회�
   const select = await screen.findByRole("button", {
     name: "실행 상세: map_failed_job, failed-run",
   });
+  // 고르기 전의 상세 칸은 빈 카드가 아니다.
+  const hint = "실행을 고르면 여기에 상세가 보입니다.";
+  expect(screen.getByRole("region", { name: "선택한 실행 상세" }).textContent).toBe(hint);
   expect(getJson).toHaveBeenCalledTimes(1);
   fireEvent.click(select);
   await screen.findByText("fixture failure");
+  expect(screen.queryByText(hint)).toBeNull();
   expect(screen.getByText("first event")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "다음 로그 페이지" }));
   await screen.findByText("second event");

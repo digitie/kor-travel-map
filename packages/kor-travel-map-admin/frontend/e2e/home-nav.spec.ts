@@ -773,7 +773,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     const dagsterCard = page.getByTestId("service-dagster");
     await expect(dagsterCard.getByText("오류", { exact: true })).toBeVisible();
 
-    // 최근 pipeline 실행: error.message <p>(text-destructive) + 빈 테이블 emptyMessage.
+    // 최근 pipeline 실행: error.message <p>(text-destructive). 읽지 못한 것을 "없다"고 하지 않는다.
     const importCard = cards.filter({
       has: page.getByRole("heading", {
         name: "최근 파이프라인 실행",
@@ -783,12 +783,20 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await expect(
       importCard.getByText(/\(HTTP 500\)/),
     ).toBeVisible();
-    await expect(importCard.getByText("파이프라인 실행이 없습니다.")).toBeVisible();
+    await expect(importCard.getByText("파이프라인 실행이 없습니다.")).toHaveCount(0);
 
     // Dedup pending 빈 상태.
     await expect(
       page.getByText("pending dedup review가 없습니다."),
     ).toBeVisible();
+
+    // Dedup도 읽지 못했으면 빈 상태 대신 오류를 보인다.
+    await routeDedup(page, (route) =>
+      fulfillJson(route, { detail: "boom" }, 500),
+    );
+    await page.reload();
+    await expect(page.getByText(/중복 후보를 불러오지 못했습니다/)).toBeVisible();
+    await expect(page.getByText("pending dedup review가 없습니다.")).toHaveCount(0);
   });
 
   test("metrics 로딩 → skeleton, resolve → metric 카드", async ({ page }) => {

@@ -211,6 +211,37 @@ async def test_audit_log_returns_the_matched_request_id(api_runtime_engine: Asyn
         assert unrelated == []
 
 
+@pytest.mark.parametrize(
+    ("lease", "level", "state", "result"),
+    [("- interval '1 minute'", "WARNING", "done", "unknown"),
+     ("+ interval '1 hour'", "INFO", "in_progress", None)],
+)
+async def test_audit_log_shows_an_action_past_its_lease_as_unknown(
+    api_runtime_engine: AsyncEngine, lease: str, level: str, state: str, result: str | None
+) -> None:
+    """끊긴 동작은 로그와 타임라인에서도 동작 이력처럼 결과를 모르는 것으로 보인다."""
+    request_id, target = str(uuid.uuid4()), str(uuid.uuid4())
+    async with AsyncSession(api_runtime_engine) as session:
+        await session.execute(
+            text(
+                "INSERT INTO ops.ops_action (actor, action_id, action, target_kind, target_id, "
+                "tier, request_fingerprint, state, attempt, request_id, lease_until) "
+                "VALUES ('admin', gen_random_uuid(), 'failure.ack', 'failure', :target, "
+                f"0, 'fp', 'in_progress', 1, :request_id, now() {lease})"
+            ),
+            {"target": target, "request_id": request_id},
+        )
+        [row], _ = await list_ops_logs(session, source="audit", request_id=request_id)
+        assert (row.level, row.detail["state"], row.detail["result"]) == (level, state, result)
+        assert row.message.endswith(f"→ {result or state}")
+        warned, _ = await list_ops_logs(
+            session, source="audit", request_id=request_id, min_level="WARNING"
+        )
+        assert len(warned) == (level == "WARNING")
+        [action] = (await timeline_rows(session, request_id)).actions
+        assert (action.state, action.result) == (state, result)
+
+
 async def test_record_ops_log_is_transactional_and_filters_work(
     migrated_engine: AsyncEngine, api_runtime_engine: AsyncEngine
 ) -> None:
