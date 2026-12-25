@@ -389,6 +389,11 @@ test.describe("/ops/pipeline 작업 상세", () => {
           related: [{ relation: "projected", kind: "import_job", id: IMPORT_JOB_ID, label: "대표 적재 작업" }],
         })),
       workItemEvents: () => pageOf([opsEvent(1, { message: "krex page 3/9" })], null, 50),
+      history: () => pageOf([{
+        action: "work_item.cancel", action_id: "88888888-8888-4888-8888-888888888888", actor: "admin", attempt: 1,
+        created_at: GENERATED, updated_at: GENERATED, result: "unknown", state: "done", tier: 1,
+        target: { kind: "update_request", id: REQUEST_ID }, reason: null, reason_code: null, resolved_by: null,
+      }], null, 20),
     });
     await selectRow(page, "update_request", REQUEST_ID);
     await expect(page).toHaveURL(new RegExp(`execution=update_request%3A${REQUEST_ID}`));
@@ -403,6 +408,19 @@ test.describe("/ops/pipeline 작업 상세", () => {
     );
     await expect(panel.locator('[data-slot="work-item-events"]')).toContainText("krex page 3/9");
     expect(queryCount(state, `/v1/ops/work-items/update_request/${REQUEST_ID}/events`)).toBeGreaterThan(0);
+
+    // 이력 표는 상세 칸 안에서 가로로 넘긴다. 칸 밖으로 나오거나 페이지를 옆으로 밀지 않는다.
+    await expect(panel.getByRole("button", { name: "결과 확인 처리" })).toBeVisible();
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect
+        .poll(() => panel.evaluate((node) => ({
+          page: document.documentElement.scrollWidth - window.innerWidth,
+          panel: [...node.children].filter((child) =>
+            child.getBoundingClientRect().right > node.getBoundingClientRect().right + 0.5).length,
+        })), { message: `${width}px` })
+        .toEqual({ page: 0, panel: 0 });
+    }
   });
 
   test("요청 실패 원인과 오류 이벤트를 상세에 보인다", async ({ page }) => {

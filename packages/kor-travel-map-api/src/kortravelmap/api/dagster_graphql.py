@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
+from kortravelcommon.dagster_diagnostics import UNFINISHED_RUN_STATUSES
 from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.dagster_events import EventCursorError, next_event_cursor
@@ -552,7 +553,7 @@ def merge_recent_active_runs(
     raw_active = as_dict(data.get("activeRunsOrError"))
     active, _, active_errors = parse_runs(raw_active, dagster_urls=dagster_urls)
     errors.extend(active_errors)
-    if any(run.status not in ACTIVE_RUN_STATUSES for run in active):
+    if any(run.status not in UNFINISHED_RUN_STATUSES for run in active):
         errors.append("활성 run 조회에 종료된 실행이 포함됐습니다.")
     if len(_list(raw_active.get("results"))) >= ACTIVE_RUN_LIMIT:
         errors.append("활성 run 조회 상한에 도달했습니다. 전체 목록을 확인할 수 없습니다.")

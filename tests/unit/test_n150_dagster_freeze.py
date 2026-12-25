@@ -351,6 +351,8 @@ def _run(job: str = "feature_place_mois_licenses_job") -> dict[str, str]:
 def _active_rows(result: dict[str, Any]) -> list[dict[str, str]]:
     def gql(**kwargs: Any) -> dict[str, Any]:
         assert "MANAGED" in kwargs["variables"]["runsFilter"]["statuses"]
+        # 이 값을 모르는 옛 host는 조건에 있으면 조회 전체를 거절한다.
+        assert "SUSPENDED" not in kwargs["variables"]["runsFilter"]["statuses"]
         return {
             "repositoryOrError": {"__typename": "Repository"},
             "runsOrError": {"__typename": "Runs", **result},
@@ -363,6 +365,16 @@ def _active_rows(result: dict[str, Any]) -> list[dict[str, str]]:
 def test_freeze_rejects_incomplete_observation(result: dict[str, Any]) -> None:
     with pytest.raises(freeze.FreezeError):
         _active_rows(result)
+
+
+def test_freeze_counts_a_run_suspended_while_listing_as_unfinished() -> None:
+    row = {**_run(), "status": "SUSPENDED"}
+    assert _active_rows({"results": [row]}) == [row]
+
+
+def test_freeze_rejects_a_finished_run_in_the_unfinished_list() -> None:
+    with pytest.raises(freeze.FreezeError, match="run 행"):
+        _active_rows({"results": [{**_run(), "status": "SUCCESS"}]})
 
 
 def test_freeze_checks_raw_limit_including_legacy_runs() -> None:

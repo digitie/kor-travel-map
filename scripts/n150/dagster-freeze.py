@@ -105,7 +105,10 @@ DEFAULT_URL = "http://127.0.0.1:11002/graphql"
 DEFAULT_LOCATION = "kortravelmap.dagster.definitions"
 DEFAULT_REPOSITORY = "__repository__"
 REPOSITORY_RUN_TAG_KEY = ".dagster/repository"
-NONTERMINAL_RUN_STATUSES = ("QUEUED", "NOT_STARTED", "STARTING", "STARTED", "MANAGED", "CANCELING")
+# 조회 조건에 쓴다. SUSPENDED를 넣으면 이 값을 모르는 옛 host가 조회 전체를 거절한다.
+NONTERMINAL_RUN_FILTER = ("QUEUED", "NOT_STARTED", "STARTING", "STARTED", "MANAGED", "CANCELING")
+# 받아 온 상태를 가를 때 쓴다. 조회하는 사이 멈춘 실행도 끝나지 않은 실행이다.
+NONTERMINAL_RUN_STATUSES = frozenset({*NONTERMINAL_RUN_FILTER, "SUSPENDED"})
 RETRY_DELAYS = (2, 5, 10, 20, 30, 45, 60)
 LOCATION_POLL_SECONDS = 10.0
 RUN_LIST_LIMIT = 200
@@ -434,7 +437,7 @@ def active_runs(gql: Gql, target: Target) -> list[dict[str, str]]:
         variables={
             "limit": RUN_LIST_LIMIT,
             "repositorySelector": target.repository_selector(),
-            "runsFilter": target.runs_filter(statuses=list(NONTERMINAL_RUN_STATUSES)),
+            "runsFilter": target.runs_filter(statuses=list(NONTERMINAL_RUN_FILTER)),
         },
     )
     repo = data.get("repositoryOrError") or {}

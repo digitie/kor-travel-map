@@ -12407,6 +12407,8 @@ export interface components {
             action_id: string;
             /** Actor */
             actor: string;
+            /** Actor Name */
+            actor_name?: string | null;
             /** Attempt */
             attempt: number;
             /** Created At */
@@ -12713,12 +12715,15 @@ export interface components {
             last_run: components["schemas"]["OpsCollectionRun"] | null;
             /** Last Run Unmeasured */
             last_run_unmeasured?: ("too_short" | "missed") | null;
+            loop?: components["schemas"]["OpsCollectionLoop"] | null;
             /** Matches Recommended */
             matches_recommended: boolean;
             /** Next Run At */
             next_run_at: string | null;
             /** Next Run May Skip */
             next_run_may_skip: boolean;
+            /** Next Run Missing */
+            next_run_missing?: ("not_registered" | "unread") | null;
             often?: components["schemas"]["OpsCollectionOften"] | null;
             /** Problem */
             problem: string | null;
@@ -12792,6 +12797,8 @@ export interface components {
             collection: components["schemas"]["OpsCollection"];
             /** Loads */
             loads: components["schemas"]["OpsCollectionLoad"][];
+            /** Loop Runs */
+            loop_runs?: components["schemas"]["OpsLoopRun"][];
             /** Recommended Crowded Runs */
             recommended_crowded_runs: number | null;
             /** Usual */
@@ -12867,6 +12874,19 @@ export interface components {
             unusual: string[];
             /** Write Bytes */
             write_bytes: number;
+        };
+        /**
+         * OpsCollectionLoop
+         * @description 앱의 프로세스 안에서 도는 수집의 간격과 호출 수. 여기서는 읽기만 한다.
+         */
+        OpsCollectionLoop: {
+            /** Calls Limit */
+            calls_limit: number | null;
+            /** Calls Today */
+            calls_today: number | null;
+            /** Interval Seconds */
+            interval_seconds: number;
+            last: components["schemas"]["OpsLoopRun"] | null;
         };
         /**
          * OpsCollectionOften
@@ -12954,6 +12974,8 @@ export interface components {
             crowd_limit: number | null;
             /** End */
             end: string;
+            /** Loops */
+            loops?: components["schemas"]["OpsTimelineLoop"][];
             /** Missing */
             missing: string[];
             /** Now */
@@ -14433,6 +14455,23 @@ export interface components {
             items: components["schemas"]["OpsLogItem"][];
         };
         /**
+         * OpsLoopRun
+         * @description 앱의 프로세스 안에서 돈 수집 하나. Dagster 실행이 아니라 번호와 링크가 없다.
+         */
+        OpsLoopRun: {
+            /** Note */
+            note: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "success" | "failure" | "skipped" | "running";
+            /** Seconds */
+            seconds: number | null;
+            /** Started At */
+            started_at: string;
+        };
+        /**
          * OpsMeta
          * @description S1 `meta` + 운영 확장(`generated_at`·`live_cursor`·`ledger_id`·`sources`, 모두 additive).
          *
@@ -14716,7 +14755,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "QUEUED" | "NOT_STARTED" | "STARTING" | "STARTED" | "CANCELING" | "SUCCESS" | "FAILURE" | "CANCELED";
+            status: "QUEUED" | "NOT_STARTED" | "STARTING" | "STARTED" | "SUSPENDED" | "CANCELING" | "SUCCESS" | "FAILURE" | "CANCELED";
             /** Tags */
             tags: {
                 [key: string]: string;
@@ -14992,6 +15031,20 @@ export interface components {
             /** Start */
             start: string;
         };
+        /**
+         * OpsTimelineLoop
+         * @description 앱의 프로세스 안에서 도는 수집. Dagster의 자리를 쓰지 않아 겹침에 세지 않는다.
+         */
+        OpsTimelineLoop: {
+            /** Enabled */
+            enabled: boolean | null;
+            /** Interval Seconds */
+            interval_seconds: number;
+            /** Label */
+            label: string;
+            /** Schedule */
+            schedule: string;
+        };
         /** OpsTimelineRow */
         OpsTimelineRow: {
             /** App */
@@ -15168,7 +15221,7 @@ export interface components {
             /** Run Id */
             run_id: string;
             /** Status */
-            status: ("QUEUED" | "NOT_STARTED" | "STARTING" | "STARTED" | "CANCELING" | "SUCCESS" | "FAILURE" | "CANCELED") | null;
+            status: ("QUEUED" | "NOT_STARTED" | "STARTING" | "STARTED" | "SUSPENDED" | "CANCELING" | "SUCCESS" | "FAILURE" | "CANCELED") | null;
         };
         /**
          * PageMeta
@@ -29472,7 +29525,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Idempotency-Key 충돌/결과 확인 필요 */
+            /** @description Idempotency-Key 충돌/결과 미확정 */
             409: {
                 headers: {
                     [name: string]: unknown;

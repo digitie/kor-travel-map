@@ -56,7 +56,8 @@ __all__ = [
 #: pause 직후 sensor cursor는 관측 기록으로만 남긴다(되감지 않는다).
 CONTRACT_VERSION: Final = "ktm-cache-target-writer-drain/v2"
 _MAX_NONTERMINAL_RUNS: Final = 1_000
-_NONTERMINAL_RUN_STATUSES: Final = (
+#: 조회 조건에 쓴다. ``SUSPENDED``를 넣으면 이 값을 모르는 옛 host가 조회 전체를 거절한다.
+_NONTERMINAL_RUN_FILTER: Final = (
     "QUEUED",
     "NOT_STARTED",
     "STARTING",
@@ -64,6 +65,8 @@ _NONTERMINAL_RUN_STATUSES: Final = (
     "MANAGED",
     "CANCELING",
 )
+#: 받아 온 상태를 가를 때 쓴다. 조회하는 사이 멈춘 실행도 끝나지 않은 실행이다.
+_NONTERMINAL_RUN_STATUSES: Final = frozenset({*_NONTERMINAL_RUN_FILTER, "SUSPENDED"})
 _TERMINAL_RUN_STATUSES: Final = frozenset({"SUCCESS", "FAILURE", "CANCELED"})
 
 _INSTIGATIONS_QUERY: Final = """
@@ -542,7 +545,7 @@ async def _list_nonterminal_runs(
             # 같은 selector의 repositoryOrError를 함께 물어, location 이름이 틀려 filter가
             # 조용히 0건이 되는 경우(= drain이 아무것도 안 기다리고 통과)를 막는다.
             "repositorySelector": dagster.repository_selector(),
-            "runsFilter": dagster.runs_filter(statuses=list(_NONTERMINAL_RUN_STATUSES)),
+            "runsFilter": dagster.runs_filter(statuses=list(_NONTERMINAL_RUN_FILTER)),
         },
     )
     if dagster_graphql.repository_guard_error(data) is not None:

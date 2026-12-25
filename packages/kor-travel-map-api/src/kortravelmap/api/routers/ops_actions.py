@@ -18,18 +18,17 @@ from typing import Annotated, Any, Final
 import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from kortravelcommon.ops.action_store import ActionRecord, ActionStore
+from kortravelcommon.ops.action_handler import action_record_model
+from kortravelcommon.ops.action_store import ActionStore
 from kortravelcommon.ops.cursor import CursorTampered, query_fingerprint
 from kortravelcommon.ops.models import (
     OpsActionHistory,
     OpsActionOutcome,
     OpsActionRequest,
     OpsActionResolution,
-    OpsActionTarget,
     OpsEnvelope,
     OpsProblem,
 )
-from kortravelcommon.ops.models import OpsActionRecord as CommonActionRecord
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -291,29 +290,6 @@ async def recover_ops_action(
     return _response(result)
 
 
-def _history_record(record: ActionRecord) -> CommonActionRecord:
-    return CommonActionRecord(
-        action_id=record.action_id,
-        action=record.action,
-        target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
-        actor=record.actor,
-        tier=record.tier,
-        dry_run=record.dry_run,
-        state=record.state,
-        result=record.result,
-        reason_code=record.reason_code,
-        reason=record.reason,
-        effect=record.effect,
-        attempt=record.attempt,
-        request_id=record.request_id,
-        created_at=record.created_at,
-        updated_at=record.updated_at,
-        resolved_by=record.resolved_by,
-        resolution_actor=record.resolution_actor,
-        resolution_reason=record.resolution_reason,
-    )
-
-
 def _history_problem(request: Request, status: int, code: str) -> JSONResponse:
     body = OpsProblem(
         title="동작 이력을 읽을 수 없습니다.", status=status, code=code,
@@ -389,7 +365,7 @@ async def list_ops_action_history(
     next_cursor = None if after is None else codec.encode(
         kind="ops.actions", fingerprint=fingerprint, key=[after[0], after[1]]
     )
-    data = OpsActionHistory(items=[_history_record(record) for record in records])
+    data = OpsActionHistory(items=[action_record_model(record) for record in records])
     return JSONResponse(
         {
             "data": data.model_dump(mode="json"),

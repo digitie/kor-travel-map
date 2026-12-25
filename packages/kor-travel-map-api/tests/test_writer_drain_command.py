@@ -263,6 +263,8 @@ async def test_writer_drain_observes_only_this_code_location_runs(
                     "results": [
                         {"runId": "run-1", "status": "STARTED"},
                         {"runId": "run-2", "status": "STARTING"},
+                        # 조회하는 사이 멈춘 실행도 끝나지 않은 실행이다. 조회 조건에는 없다.
+                        {"runId": "run-3", "status": "SUSPENDED"},
                     ],
                 },
             }
@@ -274,7 +276,7 @@ async def test_writer_drain_observes_only_this_code_location_runs(
         dagster=_DAGSTER,
     )
 
-    assert runs == (("run-1", "STARTED"), ("run-2", "STARTING"))
+    assert runs == (("run-1", "STARTED"), ("run-2", "STARTING"), ("run-3", "SUSPENDED"))
     assert seen == [
         {
             "limit": 1_000,
