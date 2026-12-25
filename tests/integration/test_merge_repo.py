@@ -26,6 +26,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.infra import merge_repo as _merge_repo
+from kortravelmap.infra.admin_feature_repo import merge_dedup_review, set_dedup_review_decision
 from kortravelmap.infra.curation_repo import (
     ResolvedCurationImportRow,
     add_curation_item,
@@ -2119,6 +2120,30 @@ async def test_merge_from_review_already_merged_raises(
     async with AsyncSession(migrated_engine) as session, session.begin():
         with pytest.raises(MergeConflictError, match="이미 검토"):
             await merge_from_review(session, review_id)
+
+
+@pytest.mark.parametrize("explicit", [False, True], ids=["auto", "explicit"])
+@pytest.mark.parametrize("decision", ["accepted", "rejected", "ignored"])
+async def test_merge_after_review_decision(
+    seeded: str, migrated_engine: AsyncEngine, decision: str, explicit: bool
+) -> None:
+    """중복 표시(accepted)만 이어서 병합할 수 있고, 거절·무시한 쌍은 닫혀 있다."""
+    master = _F_MASTER if explicit else None
+    async with AsyncSession(migrated_engine) as session, session.begin():
+        assert await set_dedup_review_decision(session, seeded, decision=decision)
+    async with AsyncSession(migrated_engine) as session, session.begin():
+        if decision == "accepted":
+            outcome = await merge_dedup_review(session, seeded, master_feature_id=master)
+            assert outcome.queue_updated
+            assert outcome.master_feature_id == _F_MASTER
+        else:
+            with pytest.raises(MergeConflictError, match="이미 검토"):
+                await merge_dedup_review(session, seeded, master_feature_id=master)
+        status = await session.scalar(
+            text("SELECT status FROM ops.dedup_review_queue WHERE review_id = :review_id"),
+            {"review_id": seeded},
+        )
+    assert status == ("merged" if decision == "accepted" else decision)
 
 
 async def test_merge_from_review_locks_review_row(

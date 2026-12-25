@@ -811,12 +811,16 @@ INSERT INTO ops.feature_merge_history (
 RETURNING merge_id
 """
 
-# 큐 행을 merged로 전이 — pending 행만(이미 검토된 행 보존).
+#: 병합할 수 있는 검토 상태. ``accepted``는 중복이라고 표시만 한 쌍이라 이어서 병합할 수 있고,
+#: 거절·무시·병합한 쌍은 닫힌 판정이다.
+MERGEABLE_REVIEW_STATUSES: Final = frozenset({"pending", "accepted"})
+
+# 큐 행을 merged로 전이 — ``MERGEABLE_REVIEW_STATUSES``인 행만(닫힌 판정 보존).
 _MARK_QUEUE_MERGED_SQL: Final[str] = """
 UPDATE ops.dedup_review_queue
 SET status = 'merged', reviewed_at = now(), reviewed_by = :merged_by,
     decision_reason = COALESCE(:reason, decision_reason)
-WHERE review_id = :review_id AND status = 'pending'
+WHERE review_id = :review_id AND status IN ('pending', 'accepted')
 RETURNING review_id
 """
 
@@ -1121,14 +1125,14 @@ async def merge_from_review(
 ) -> MergeOutcome:
     """검토 큐 후보(``review_id``) 1쌍을 master 자동 선정 후 병합한다.
 
-    큐 행이 없거나 이미 검토(``status != 'pending'``)됐으면 ``MergeError``.
+    큐 행이 없거나 닫힌 판정(거절·무시·병합)이면 ``MergeError``.
     master는 ``core.scoring.select_master``(좌표 → source 우선순위 → updated_at)로
     결정한다. commit은 호출자 책임.
     """
     row = (await session.execute(text(_SELECT_REVIEW_SQL), {"review_id": review_id})).one_or_none()
     if row is None:
         raise MergeNotFoundError(f"review_id 없음 — {review_id!r}")
-    if row.status != "pending":
+    if row.status not in MERGEABLE_REVIEW_STATUSES:
         raise MergeConflictError(f"이미 검토된 후보(status={row.status!r}) — {review_id!r}")
 
     cand_a = await _master_candidate(session, row.feature_id_a)

@@ -465,7 +465,7 @@ test.describe("admin/dedup-reviews actions", () => {
     await expect(page.getByTestId("dedup-detail-map")).toBeVisible();
   });
 
-  test("accept decision PATCHes decision=accepted and collapses to 완료", async ({
+  test("중복 표시한 행은 합치지 않은 채 남고 이어서 병합할 수 있다", async ({
     page,
   }) => {
     const handle = await mockDedupReviews(page);
@@ -487,7 +487,7 @@ test.describe("admin/dedup-reviews actions", () => {
     expect(firstList?.searchParams.getAll("status")).toEqual(["pending"]);
 
     // 결정 후 refetch에서도 행이 유지되도록 status 필터를 'all'로 바꾼다(enrichment-reviews
-    // 패턴) — 기본 'pending' 필터면 accepted record가 목록에서 빠져 '완료'를 못 본다.
+    // 패턴) — 기본 'pending' 필터면 accepted record가 목록에서 빠진다.
     await page.getByLabel("dedup status").selectOption("all");
 
     const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
@@ -503,9 +503,15 @@ test.describe("admin/dedup-reviews actions", () => {
     });
     expect(handle.requests.bodies[0]).not.toHaveProperty("reviewed_by");
 
-    // onSuccess invalidate → refetch가 status='accepted'를 반영, actions 셀이 '완료'로 collapse.
+    // refetch가 status='accepted'를 반영한다. 다시 판정할 수는 없고 병합만 남는다.
+    for (const name of ["중복 표시", "거절", "무시"])
+      await expect(row.getByRole("button", { name })).toHaveCount(0);
+    await expect(row.getByText("중복 표시")).toBeVisible();
+    await row.getByRole("button", { name: "병합" }).click();
+    await row.getByRole("button", { name: /^B:/ }).click();
+    await expect.poll(() => handle.requests.patch).toBe(2);
+    expect(handle.requests.bodies[1]).toMatchObject({ decision: "merged" });
     await expect(row.getByText("완료")).toBeVisible();
-    await expect(row.getByRole("button", { name: "중복 표시" })).toHaveCount(0);
   });
 
   test("reject decision PATCHes decision=rejected without master_feature_id", async ({
@@ -1141,7 +1147,7 @@ test.describe("admin/dedup-reviews actions", () => {
     await page.getByRole("checkbox", { name: "전체 선택" }).click();
     await expect(page.getByText("2개 선택됨")).toBeVisible();
     // 누르기 전에 합치지 않는다는 것과 되돌릴 수 없다는 것이 보인다.
-    await expect(page.getByText(/두 장소를 합치지 않고/)).toBeVisible();
+    await expect(page.getByText(/장소를 합치지 않고/)).toBeVisible();
     await expect(page.getByText(/한 쌍씩 ‘병합’/)).toBeVisible();
 
     await page.getByRole("button", { name: "선택 중복 표시" }).click();

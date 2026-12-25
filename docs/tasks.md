@@ -429,6 +429,10 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   속성이 붙은 장소를 고르는 하위 조회를 정렬한 배열의 이분 탐색으로 바꾼다. 고치는 방법과 해제 조건은 acceptance.
 
+- [ ] T-DEDUP-REVIEW-MOBILE — **좁은 화면의 중복 검토에서 작업 단추를 바로 보이게 한다**
+
+  390px에서는 상태와 작업 단추가 표의 오른쪽 끝에 있어 옆으로 밀어야 보인다. 해제 조건은 acceptance.
+
 **숲·산 이전(2026-12-22 소유자)** — 옮겨 간 weather·transport 문서 정리(`T-DOCS-MOVED`)는 `tasks-done.md`로 옮겼다. 전체 순서는 kor-travel-forest의 이전 계획이 정본이다.
 
 - [ ] T-FOREST-RETIRE — **숲·산 항목과 그 문서를 Map에서 지운다**

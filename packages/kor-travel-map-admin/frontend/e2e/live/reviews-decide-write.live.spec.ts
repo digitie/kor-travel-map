@@ -1151,7 +1151,7 @@ test.describe("dedup + enrichment reviews — real accept decision (gated)", () 
     await acceptedWait;
     const acceptedRow = reviewRow(page, reviewId);
     await expect(acceptedRow).toBeVisible(T);
-    await expect(acceptedRow).toContainText(koStatus("accepted"));
+    await expect(acceptedRow).toContainText("중복 표시");
   });
 
   test("[enrichment] PENDING 후보를 accept하면 applied=true·source link가 적재되고 detail_source는 audit_only로 기록된다", async ({

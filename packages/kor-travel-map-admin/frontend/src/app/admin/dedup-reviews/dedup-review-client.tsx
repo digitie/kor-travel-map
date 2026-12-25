@@ -244,8 +244,13 @@ function hasCoord(feature: DedupFeatureRecord): boolean {
 type DedupReviewDetail = DedupReviewDetailResponse["data"];
 type DetailFeature = DedupReviewDetail["feature_a"];
 
+/** `accepted`는 합치지 않고 중복이라고 표시만 한 상태라, 공용 "수락됨" 대신 버튼과 같은 이름을 쓴다. */
+function reviewStatusLabel(value: string): string {
+  return value === "accepted" ? "중복 표시" : statusLabel(value);
+}
+
 function statusOptionLabel(value: DedupStatus | "all"): string {
-  return value === "all" ? "전체" : statusLabel(value);
+  return value === "all" ? "전체" : reviewStatusLabel(value);
 }
 
 function eligibilityOptionLabel(value: EligibilityFilter): string {
@@ -988,7 +993,12 @@ function useDedupReviewColumns({
         accessorKey: "status",
         header: "상태",
         enableSorting: false,
-        cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        cell: ({ row }) => (
+          <StatusBadge
+            label={reviewStatusLabel(row.original.status)}
+            status={row.original.status}
+          />
+        ),
       },
       {
         accessorKey: "created_at",
@@ -1006,7 +1016,9 @@ function useDedupReviewColumns({
         enableSorting: false,
         cell: ({ row }) => {
           const item = row.original;
-          if (item.status !== "pending") {
+          // 표시만 한 쌍은 관리자가 이어서 병합할 수 있다. 거절·무시·병합한 쌍은 닫힌 판정이다.
+          const markedOnly = item.status === "accepted";
+          if (item.status !== "pending" && !(markedOnly && isAdmin)) {
             return <span className="text-xs text-text-secondary">완료</span>;
           }
           const busy = decisionPending && pendingReviewId === item.review_id;
@@ -1090,6 +1102,26 @@ function useDedupReviewColumns({
               </div>
             );
           }
+          const mergeButton = isAdmin ? (
+            <Button
+              disabled={decisionPending}
+              disabledReason={reason}
+              size="sm"
+              type="button"
+              variant="outline"
+              onClick={() => onSelectMerge(item.review_id)}
+            >
+              <MergeIcon data-icon="inline-start" />
+              병합
+            </Button>
+          ) : null;
+          if (markedOnly) {
+            return (
+              <div onClick={(event) => event.stopPropagation()}>
+                {mergeButton}
+              </div>
+            );
+          }
           return (
             <div
               className="flex flex-wrap gap-1"
@@ -1119,19 +1151,7 @@ function useDedupReviewColumns({
                 <XIcon data-icon="inline-start" />
                 거절
               </Button>
-              {isAdmin ? (
-                <Button
-                  disabled={decisionPending}
-                  disabledReason={reason}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                  onClick={() => onSelectMerge(item.review_id)}
-                >
-                  <MergeIcon data-icon="inline-start" />
-                  병합
-                </Button>
-              ) : null}
+              {mergeButton}
               <Button
                 disabled={decisionPending}
                 disabledReason={reason}
@@ -1450,10 +1470,10 @@ export function DedupReviewClient() {
         />
 
         <p className="text-sm text-text-secondary">
-          ‘중복 표시’는 두 장소를 합치지 않고 상태만 ‘수락됨’으로 바꿉니다. 중복
-          표시·거절·무시한 쌍은 검수 대기 목록에서 빠지고, 이 화면에서 다시 대기로
-          돌리거나 병합할 수 없습니다. 합치려면 관리자가 한 쌍씩 ‘병합’을 눌러야
-          합니다.
+          ‘중복 표시’는 장소를 합치지 않고 대기 목록에서만 뺍니다. 합치려면
+          관리자가 한 쌍씩 ‘병합’을 눌러야 합니다. 표시한 쌍은 상태를 ‘중복
+          표시’로 바꿔 찾은 뒤 병합할 수 있지만, 거절·무시한 쌍은 병합할 수
+          없습니다.
         </p>
 
         <DedupReviewTable
