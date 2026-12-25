@@ -446,6 +446,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     transition_p.set_defaults(func=_cmd_mcst_theme_transition)
 
+    undo_p = sub.add_parser(
+        "mcst-theme-transition-undo",
+        help=(
+            "실행한 ADR-121 전환을 장부로 되돌린다(나중 batch부터). 기본은 리허설(되감음). "
+            "전환 뒤 바뀐 Feature는 건너뛴다. DSN은 API runtime 로그인이어야 한다."
+        ),
+    )
+    undo_p.add_argument("plan_sha256", help="되돌릴 전환 계획의 plan_sha256.")
+    undo_p.add_argument(
+        "--last-batches", type=int, default=None, help="나중에 실행한 것부터 이 수의 batch만."
+    )
+    undo_p.add_argument(
+        "--feature-id",
+        action="append",
+        default=None,
+        metavar="UUID",
+        help="퇴역한 이 Feature만 되돌린다(반복 가능).",
+    )
+    undo_p.add_argument("--execute", action="store_true", help="commit한다.")
+    undo_p.set_defaults(func=_cmd_mcst_theme_transition_undo)
+
     return parser
 
 
@@ -1121,6 +1142,34 @@ async def _cmd_mcst_theme_transition(args: argparse.Namespace) -> int:
     print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
     # 건너뛴 Feature(stale·conflict)도 0이 아닌 종료 — 운영 창(동결 중)에서는 0이어야 한다.
     return 1 if summary["errors"] or summary.get("skipped_items") else 0
+
+
+async def _cmd_mcst_theme_transition_undo(args: argparse.Namespace) -> int:
+    import json
+    from uuid import UUID
+
+    from kortravelmap.cli.mcst_theme_plan import run_mcst_theme_transition_undo
+
+    engine = make_async_engine(_resolve_dsn(args))
+    try:
+        summary = await run_mcst_theme_transition_undo(
+            engine,
+            plan_sha256=args.plan_sha256,
+            execute=bool(args.execute),
+            last_batches=args.last_batches,
+            feature_ids=(
+                None
+                if args.feature_id is None
+                else tuple(str(UUID(value)) for value in args.feature_id)
+            ),
+        )
+    except ValueError as exc:
+        print(f"mcst-theme-transition-undo: {exc}", file=sys.stderr)
+        return _EXIT_INVALID
+    finally:
+        await engine.dispose()
+    print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
+    return 1 if summary["errors"] or summary["skipped_items"] else 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:

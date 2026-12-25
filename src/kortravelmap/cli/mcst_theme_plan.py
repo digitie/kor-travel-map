@@ -46,6 +46,10 @@ from kortravelmap.infra.mcst_theme_transition_repo import (
     check_plan_exclusions,
     execute_transition_batch,
 )
+from kortravelmap.infra.mcst_theme_transition_undo_repo import (
+    list_transition_batches,
+    undo_transition_batch,
+)
 from kortravelmap.infra.theme_attach_repo import PlanDatasetConfig, fetch_mcst_plan_features
 from kortravelmap.providers.mcst import MCST_FILE_DATASETS, MCST_PET_BUSINESS_CATEGORIES
 
@@ -60,6 +64,7 @@ __all__ = [
     "plan_report",
     "run_mcst_theme_plan",
     "run_mcst_theme_transition",
+    "run_mcst_theme_transition_undo",
 ]
 
 _RETIRING_ACTIONS = frozenset({"retire", "attach", "collapse"})
@@ -287,6 +292,14 @@ async def run_mcst_theme_plan(
     return report, retiring, transition
 
 
+async def _require_transition_login(engine: AsyncEngine) -> None:
+    async with AsyncSession(engine) as probe:
+        login = await probe.scalar(text("SELECT session_user::text"))
+    if login != TRANSITION_LOGIN:
+        # 사건 writer가 이 로그인만 받는다 — 다른 로그인이면 모든 Feature가 실패한다.
+        raise ValueError(f"DSN 로그인이 {TRANSITION_LOGIN}가 아니다: {login!r}")
+
+
 async def run_mcst_theme_transition(
     engine: AsyncEngine,
     *,
@@ -310,11 +323,7 @@ async def run_mcst_theme_transition(
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
     check_plan_exclusions(plan, exclusions)
-    async with AsyncSession(engine) as probe:
-        login = await probe.scalar(text("SELECT session_user::text"))
-    if login != TRANSITION_LOGIN:
-        # 사건 writer가 이 로그인만 받는다 — 다른 로그인이면 모든 Feature가 실패한다.
-        raise ValueError(f"DSN 로그인이 {TRANSITION_LOGIN}가 아니다: {login!r}")
+    await _require_transition_login(engine)
     totals: Counter[str] = Counter()
     batches_done = 0
     batches_skipped = 0
@@ -395,5 +404,65 @@ async def run_mcst_theme_transition(
         "batches_run": batches_done,
         "batches_already_committed": batches_skipped,
         "counts": dict(sorted(totals.items())),
+        "errors": errors[:200],
+    }
+
+
+async def run_mcst_theme_transition_undo(
+    engine: AsyncEngine,
+    *,
+    plan_sha256: str,
+    execute: bool,
+    last_batches: int | None = None,
+    feature_ids: tuple[str, ...] | None = None,
+) -> dict[str, Any]:
+    """실행한 전환을 나중 batch부터 되돌린다.
+
+    ``execute``면 batch 하나가 transaction 하나다. ``error``가 하나라도 나면 그 batch를 되감고
+    멈춘다 — 앞서 되돌린 batch는 남고, 다시 돌리면 이어서 한다. 리허설은 뒤 batch를 되돌린 상태를
+    앞 batch가 봐야 하므로 전부를 한 transaction에서 돌리고 끝에 되감는다(그동안 쓰기 잠금을 쥔다).
+    """
+
+    if last_batches is not None and last_batches <= 0:
+        raise ValueError("last_batches must be positive")
+    await _require_transition_login(engine)
+    totals: Counter[str] = Counter()
+    skipped: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    batches_run = 0
+    async with AsyncSession(engine) as session:
+        batch_ids = await list_transition_batches(session, plan_sha256=plan_sha256)
+        await session.rollback()
+        if not batch_ids:
+            raise ValueError("이 계획으로 실행한 batch가 없다")
+        for batch_id in batch_ids[:last_batches]:
+            result = await undo_transition_batch(
+                session, batch_id=batch_id, feature_ids=feature_ids
+            )
+            failed = [asdict(item) for item in result.outcomes if item.status == "error"]
+            errors.extend(failed)
+            if execute and failed:
+                await session.rollback()
+                break
+            if execute:
+                await session.commit()
+            batches_run += 1
+            totals.update(result.counts())
+            skipped.extend(
+                asdict(item)
+                for item in result.outcomes
+                if item.status in {"changed", "later_item"}
+            )
+        await session.rollback()
+    if feature_ids is not None and not errors and sum(totals.values()) != len(set(feature_ids)):
+        raise ValueError("장부에 없는 Feature가 있다(있는 것은 처리했다)")
+    return {
+        "mode": "execute" if execute else "rehearsal",
+        "plan_sha256": plan_sha256,
+        "batches_found": len(batch_ids),
+        "batches_run": batches_run,
+        "counts": dict(sorted(totals.items())),
+        "skipped_items": len(skipped),
+        "skipped": skipped[:200],
         "errors": errors[:200],
     }

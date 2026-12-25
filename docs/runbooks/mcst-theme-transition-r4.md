@@ -159,13 +159,26 @@ python3 ~/dagster-freeze.py unfreeze --snapshot "$HOME/r4-freeze.json"        # 
 
 - **전체**: 3의 백업으로 map DB를 복원한다(그 뒤의 쓰기는 잃는다 — 동결 중이므로 전환뿐이다). PinVi가
   그 사이 M05 사건을 ACK했다면 PinVi 참조도 함께 되돌려야 한다 — PinVi 소비자가 꺼져 있으면(기본) 없다.
-- **부분**: `ops.mcst_theme_transition_items.before_state`에 퇴역 전 상태·link(역할 포함)·curation item
-  행 전체·관광사진 행 전체·퇴역 전 active override, 병합 대상의 병합 전 link·curation item·관광사진이,
-  `evidence`에 옮긴/버린 link·사진 수와 닫은 검토 행의 이전 값(`closed_reviews`)이 있다. 순서가 중요하다: ① link를 패자에게 되돌리고 역할을 `before_state.links`·
-  `target_links`대로 복원 → ② 그 link를 근거로 관리자 재활성화(재활성화는 현재 원천 근거를 요구한다 —
-  link가 없으면 실패한다) → ③ curation item을 되돌린다 → ④ 관광사진을 `gallery_images`·`target_gallery_images`대로 되돌린다 → ⑤ 닫은 검토 행을
-  필요하면 `closed_reviews`의 값으로 되돌린다. 개별 Feature를 되살리려면 관리자 재활성화(lifecycle override 해제 → active)와 link 재지정을 손으로
-  한다. 사건은 지우지 않는다 — 되살린 Feature를 가리키는 새 사건이 필요하면 별도 결정이다.
+- **부분**: `ktmctl mcst-theme-transition-undo`가 장부로 되돌린다. 기본은 리허설이다(전부를 한
+  transaction에서 돌리고 되감는다 — 그동안 장소 쓰기가 멈춘다). DSN은 실행기와 같은
+  `ktm_feature_service`다. 2단계의 동결 안에서 돌린다.
+
+  ```sh
+  ktmctl mcst-theme-transition-undo <plan_sha256>                    # 전체 리허설
+  ktmctl mcst-theme-transition-undo <plan_sha256> --execute          # 나중 batch부터, batch마다 commit
+  ktmctl mcst-theme-transition-undo <plan_sha256> --last-batches 3 --execute
+  ktmctl mcst-theme-transition-undo <plan_sha256> --feature-id <퇴역한 id> --execute
+  ```
+
+  - 장부의 `before_state`·`evidence`로 link와 역할, 상태, 큐레이션 항목, 관광사진, 닫은 검토 행을
+    되돌린다. 중간에 끊기면 다시 돌린다 — 이미 되돌린 Feature는 `not_retired`로 건너뛴다.
+  - `changed`는 전환 뒤에 다른 변경이 있던 Feature다. 쓰지 않고 남기니 관리 화면에서 직접 본다.
+    `later_item`은 같은 대상에 나중에 합친 Feature를 먼저 되돌려야 한다는 뜻이다. 어느 하나라도 있으면
+    종료 코드가 1이다.
+  - 행 버전·수정 시각과 이력은 전환 전으로 돌아가지 않는다. PinVi 사건도 지우지 않는다. 소비자가 꺼져
+    있어도 사건은 남아, 나중에 켜면 되살린 Feature의 참조까지 옮긴다 — 켜기 전에 따로 정한다.
+  - 장부는 Feature마다 한 줄이라, 되돌린 Feature는 같은 도구로 다시 전환할 수 없다(`already_done`). 처음부터
+    다시 하려면 백업을 복원한다.
 
 ## 4. PinVi
 
