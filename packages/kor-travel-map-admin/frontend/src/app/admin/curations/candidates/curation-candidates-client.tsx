@@ -771,7 +771,8 @@ export function CurationCandidatesClient() {
   const queryError =
     candidatesQuery.error ??
     detailQuery.error ??
-    transitionsQuery.error ??
+    // 받은 전이가 없으면 감사 전이 자리에서 알린다.
+    (transitionsQuery.data ? transitionsQuery.error : null) ??
     collectionsQuery.error ??
     collectionDetailQuery.error;
 
