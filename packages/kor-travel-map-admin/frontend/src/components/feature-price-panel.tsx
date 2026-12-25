@@ -270,9 +270,8 @@ export function FeaturePricePanel({
   featureId: string | null;
   compact?: boolean;
 }) {
-  const price = useAdminFeaturePrice(featureId, {
-    historyLimit: compact ? 30 : 100,
-  });
+  const historyLimit = compact ? 30 : 100;
+  const price = useAdminFeaturePrice(featureId, { historyLimit });
   const data = price.data?.data;
   const current = data?.current ?? [];
   const history = data?.history ?? [];
@@ -281,6 +280,7 @@ export function FeaturePricePanel({
       {
         id: "product",
         header: "상품",
+        enableSorting: false,
         accessorFn: productLabel,
         cell: ({ row }) => {
           const point = row.original;
@@ -299,6 +299,7 @@ export function FeaturePricePanel({
       {
         id: "price",
         header: "가격",
+        enableSorting: false,
         accessorFn: (point) => point.value_number,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
@@ -311,6 +312,7 @@ export function FeaturePricePanel({
       cols.push({
         id: "observed",
         header: "관측",
+        enableSorting: false,
         accessorKey: "observed_at",
         cell: ({ row }) => (
           <span className="text-text-secondary">
@@ -321,6 +323,7 @@ export function FeaturePricePanel({
       cols.push({
         id: "dataset",
         header: "데이터셋",
+        enableSorting: false,
         accessorFn: datasetLabel,
         cell: ({ row }) => {
           const canonical = canonicalPricePoint(row.original);
@@ -339,6 +342,7 @@ export function FeaturePricePanel({
       cols.push({
         id: "provider",
         header: "제공자",
+        enableSorting: false,
         accessorKey: "provider",
         cell: ({ row }) => (
           <span className="font-mono text-xs text-text-secondary">
@@ -349,6 +353,7 @@ export function FeaturePricePanel({
       cols.push({
         id: "price_domain",
         header: "구분",
+        enableSorting: false,
         accessorKey: "price_domain",
         cell: ({ row }) => (
           <span className="font-mono text-xs text-text-secondary">
@@ -359,6 +364,7 @@ export function FeaturePricePanel({
       cols.push({
         id: "known",
         header: "수집",
+        enableSorting: false,
         accessorFn: (point) => canonicalPricePoint(point).known_at,
         cell: ({ row }) => (
           <span className="text-text-secondary">
@@ -457,7 +463,12 @@ export function FeaturePricePanel({
           </div>
 
           <div className="flex flex-col gap-2">
-            <h4 className="text-xs font-semibold text-text-primary">이력</h4>
+            <div className="flex items-baseline gap-2">
+              <h4 className="text-xs font-semibold text-text-primary">이력</h4>
+              <span className="text-2xs text-text-secondary">
+                최근 {historyLimit}건까지
+              </span>
+            </div>
             <DataTable
               columns={historyColumns}
               data={history}
@@ -468,7 +479,6 @@ export function FeaturePricePanel({
               }}
               getRowId={(point) => pricePointIdentity(point)}
               isLoading={price.isLoading}
-              manualSorting={false}
             />
           </div>
         </div>

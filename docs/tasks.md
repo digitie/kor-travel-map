@@ -376,6 +376,10 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   오프라인 업로드 화면의 검증 결과에 "issues"와 "preview"가 남아 있다. 해제 조건은 acceptance.
 
+- [ ] T-CONSISTENCY-STATUS-ALL — **정합성 이슈의 상태 "전체"가 모든 상태를 보인다**
+
+  화면은 "전체"에서 `status`를 빼고 보내는데 API의 기본값이 `open`이라 열린 이슈만 온다. 명세를 바꿔야 할 수 있어 따로 다룬다. 해제 조건은 acceptance.
+
 - [ ] T-LEAVE-GUARD-DOUBLE-BACK — **저장 중에 뒤로 가기를 두 번 해도 확인 창이 남지 않게 한다**
 
   확인 창이 떠 있는 동안 저장이 끝나고 뒤로 가기를 한 번 더 하면, 화면은 이동하고 창만 남을 수 있다. 자료를 잃지는 않는다. 해제 조건은 acceptance.

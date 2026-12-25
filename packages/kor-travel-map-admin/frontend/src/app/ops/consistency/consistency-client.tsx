@@ -296,7 +296,7 @@ export function ConsistencyClient() {
                 건
               </span>
             }
-            description="최근 consistency batch"
+            description="정렬한 차례로 20건까지 보입니다. 처음은 최신 순입니다."
             title="점검 보고서"
           >
             <DataTable
@@ -336,7 +336,7 @@ export function ConsistencyClient() {
                 </NativeSelect>
               </FilterField>
             }
-            description="상태·provider dataset·유형별 후속 처리 대상"
+            description="상태별 후속 처리 대상. 정렬한 차례로 100건까지 보입니다."
             title="정합성 이슈"
           >
             <DataTable

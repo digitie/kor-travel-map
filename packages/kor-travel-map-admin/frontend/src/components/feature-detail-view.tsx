@@ -543,6 +543,7 @@ function IssuesTable({ data }: { data: AdminFeatureDetailData }) {
       {
         accessorKey: "violation_type",
         header: "유형",
+        enableSorting: false,
         cell: ({ row }) => (
           <EntityLink
             className="font-mono text-xs"
@@ -594,7 +595,6 @@ function IssuesTable({ data }: { data: AdminFeatureDetailData }) {
           description: "정합성 점검에서 위반이 발견되면 여기에 표시됩니다.",
         }}
         getRowId={(row) => row.issue_id}
-        manualSorting={false}
       />
     </Section>
   );
@@ -611,6 +611,7 @@ function OverridesTable({ data }: { data: AdminFeatureDetailData }) {
       {
         accessorKey: "field_path",
         header: "필드",
+        enableSorting: false,
         cell: ({ row }) => (
           <span className="font-mono text-xs slashed-zero">
             {row.original.field_path}
@@ -668,7 +669,6 @@ function OverridesTable({ data }: { data: AdminFeatureDetailData }) {
           description: "운영자가 값을 덮어쓰면 여기에 이력이 남습니다.",
         }}
         getRowId={(row) => row.override_id}
-        manualSorting={false}
       />
     </Section>
   );
@@ -728,6 +728,7 @@ function FilesTable({ data }: { data: AdminFeatureDetailData }) {
       {
         accessorKey: "byte_size",
         header: "크기",
+        enableSorting: false,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
           <span
@@ -756,7 +757,6 @@ function FilesTable({ data }: { data: AdminFeatureDetailData }) {
           description: "이미지·첨부가 적재되면 object key와 함께 표시됩니다.",
         }}
         getRowId={(row) => row.file_id}
-        manualSorting={false}
       />
     </Section>
   );
