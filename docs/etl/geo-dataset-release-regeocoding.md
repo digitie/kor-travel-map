@@ -78,7 +78,9 @@ VWorld fallback으로 받은 코드는 로컬 데이터셋의 함수가 아니�
 죽는 run 단위 사건이므로 행 단위 "unavailable" 스탬프는 없다. **NULL 토큰 스탬프는 만들지 않는다** — 두 토큰
 열은 `NOT NULL`이고, run의 현재 토큰이 없으면(결정 2) 스탬프를 쓰지도 덮지도 않는다. **스탬프 부재가 stale**이다.
 좌표 없이 geocode를 시도해 실패한 행은 `not_called`로 두고 릴리스 재해석 대상에서 뺀다(④의 결과 기준과 ②를
-같게 맞춘 것 — 열린 결정 1과 같은 부류).
+같게 맞춘 것 — 열린 결정 1과 같은 부류). 다만 점이 없는 행은 토큰이 바뀐 뒤의 **정기 적재**가 한 번 다시
+변환해 주소로 좌표를 묻는다(2026-12-25, T-GEO-FORWARD-RETRY). 찾으면 원본이 같아도 점을 쓰고, 못 찾으면
+스탬프만 현재 토큰이 되어 같은 토큰에서는 다시 묻지 않는다.
 
 ### 2. 현재 토큰은 run 단위다 — 행 단위 토큰은 포기한다
 
@@ -144,7 +146,7 @@ kwarg·기본 None = 옛 동작)를 유일한 호출처 `dagster/assets.py:1508`
 없다. 비-provider feature(user_request·curation)용 **코드 전용** 변형만 열린 결정 2로 남긴다.
 
 - **MOIS**(`_UNCHANGED_ACTIVE_ENTITIES_CTE`): `find_unchanged_active_source_entities(…, current_data_token)`
-  인자를 더하고, 값이 있을 때만 `unchanged`에 "스탬프가 `not_called`이거나 `geo_data_token = current`"
+  인자를 더하고, 값이 있을 때만 `unchanged`에 "스탬프가 `not_called`(점이 있는 행만)이거나 `geo_data_token = current`"
   조건을 더한다. payload-bjd 행은 평소처럼 skip되고, 토큰 변경으로 다시 도는 행은 geo를 실제로 쓴
   행뿐이다. 스탬프가 **없는** 행은 unchanged가 아니다 → 롤아웃 뒤 첫 run이 전 행을 1회 변환해 스탬프를
   채운다(ADR-108 재개형 chunk로 흡수).

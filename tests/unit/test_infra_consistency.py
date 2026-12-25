@@ -159,12 +159,13 @@ def test_static_cases_declares_f1_f2_f2g_f3_f6_all_error() -> None:
     ADR-099 2단계가 `F2G`를 더했다 — geometry가 subtype 행 바깥으로 나가면서
     "geometry 없는 route"를 즉시 거절하던 `geom NOT NULL`이 COMMIT 시점 DEFERRABLE
     FK로 바뀌었고, 복구·복제 세션이 그 창을 지날 수 있기 때문이다(F2와 같은 성격의
-    보상 관측). ADR-125가 `F10`(대표 원천 사본 drift)을 더했다. 순서는 아래
+    보상 관측). ADR-125가 `F10`(대표 원천 사본 drift)을,
+    ADR-133이 `F11`(대표가 아닌 원천의 base 값)을 더했다. 순서는 아래
     `run_consistency_checks` 대역이 결과를 **순서대로** 돌려주므로 계약이다.
     """
 
     codes = [c.code for c in CONSISTENCY_CASES]
-    assert codes == ["F1", "F2", "F2G", "F3", "F6", "F10"]
+    assert codes == ["F1", "F2", "F2G", "F3", "F6", "F10", "F11"]
     assert all(c.severity == "ERROR" for c in CONSISTENCY_CASES)
 
 
@@ -590,8 +591,8 @@ async def test_run_consistency_checks_evaluates_dynamic_cases_and_persists() -> 
     assert report.batch_id == "batch-unit"
     assert report.severity_max == "ERROR"
     assert report.summary["total_violations"] == 4
-    # ADR-099 2단계가 F2G를, ADR-125가 F10을 더해 정적 케이스가 여섯이다.
-    assert report.summary["cases_evaluated"] == 11
+    # ADR-099 2단계가 F2G를, ADR-125가 F10과 F11을 더해 정적 케이스가 일곱이다.
+    assert report.summary["cases_evaluated"] == 12
     assert report.summary["by_code"] == {
         "F1": 0,
         "F2": 1,
@@ -599,6 +600,7 @@ async def test_run_consistency_checks_evaluates_dynamic_cases_and_persists() -> 
         "F3": 0,
         "F6": 0,
         "F10": 0,
+        "F11": 0,
         "F4": 1,
         "F5": 1,
         "F7": 1,

@@ -1159,7 +1159,7 @@ async def _collect_seoul_bookstores(seoulgokr: Any, config: Any) -> list[dict[st
 #: 바꾸지 않는다 — provider_dataset row, operation key
 #: (`feature_place_datagokr_seoul_bookstores_job`), 봉인된 300 카탈로그가 전부 그
 #: 이름을 쥐고 있다. 바뀐 것은 원천뿐이고, 그 사실을 이 표가 한 줄로 말한다.
-_FILE_DATA_SOURCE_OVERRIDES: Final[
+FILE_DATA_SOURCE_OVERRIDES: Final[
     dict[str, Callable[[KorTravelMapSettings], AsyncIterator[Any]]]
 ] = {"datagokr_seoul_bookstores": fetch_seoul_open_data_bookstores}
 
@@ -1171,11 +1171,11 @@ async def fetch_datagokr_file_data_records(
 ) -> AsyncIterator[Any]:
     """data.go.kr fileData 자동변환 API raw row를 datagokr public client로 stream한다.
 
-    원천이 사라진 dataset은 ``_FILE_DATA_SOURCE_OVERRIDES``가 다른 fetcher로
+    원천이 사라진 dataset은 ``FILE_DATA_SOURCE_OVERRIDES``가 다른 fetcher로
     보낸다. 분기를 여기 두는 이유는 호출자가 둘(Dagster resource와 feature-update
     worker)이라 한쪽에만 넣으면 경로마다 원천이 달라지기 때문이다.
     """
-    override = _FILE_DATA_SOURCE_OVERRIDES.get(dataset_key)
+    override = FILE_DATA_SOURCE_OVERRIDES.get(dataset_key)
     if override is not None:
         async for row in override(settings):
             yield row
@@ -2050,8 +2050,12 @@ async def fetch_visitkorea_service_members(
     상세(``detailWithTour2``)는 그 서비스에 실린 관광지에만 값이 있다 — 먼저
     목록으로 거른다(ADR-126). 목록은 그 서비스의 별도 오퍼레이션이라 상세 한도를 쓰지 않는다.
     contentid는 국문 서비스(KorService2)와 같은 관리번호로 본다(같은 관광공사 DB — 배포 뒤 표본으로
-    확인한다). 실패(활용신청 없음·한도·장애)·불완전(선언 건수보다 적음)이면 ``None`` — 호출자는 그
-    op을 이번 run에 받지 않는다.
+    확인한다). 실패(활용신청 없음·한도·장애)나 불완전한 목록이면 ``None`` — 호출자는 그 op을 이번
+    run에 받지 않고, 저장값도 버리지 않는다. 불완전은 다음 가운데 하나다.
+
+    - 원문에 ``totalCount``가 없거나 0이다(:func:`tourapi_declared_total_count`).
+    - 페이지마다 받은 ``totalCount``가 다르다. 순회 중 행이 지워지면 쪽이 밀려 한 건이 빠진다.
+    - 고유 contentid 수가 선언 건수와 다르다.
     """
     try:
         api_key = _visitkorea_service_key(settings, f"{service} members")
@@ -2061,7 +2065,7 @@ async def fetch_visitkorea_service_members(
     provider_transport = outbound_provider_transport(VISITKOREA_CALL_TARGET)
     hub = visitkorea.TourApiHubClient(service_key=api_key, http_transport=provider_transport)
     members: set[str] = set()
-    total = 0
+    declared: int | None = None
     try:
         for page_no in range(1, _VISITKOREA_MEMBER_MAX_PAGES + 1):
             note_upstream_request()
@@ -2072,13 +2076,17 @@ async def fetch_visitkorea_service_members(
                 page_no=page_no,
                 num_of_rows=_VISITKOREA_MEMBER_PAGE_SIZE,
             )
+            total = tourapi_declared_total_count(page, label="areaBasedList2", error=ValueError)
+            if declared is None:
+                declared = total
+            elif total != declared:
+                raise ValueError(f"totalCount가 순회 중 바뀌었다({declared} → {total})")
             rows = list(page.items)
             for row in rows:
                 content_id = str((row or {}).get("contentid") or "").strip()
                 if content_id:
                     members.add(content_id)
-            total = int(getattr(page, "total_count", 0) or 0)
-            if len(rows) < _VISITKOREA_MEMBER_PAGE_SIZE or len(members) >= total:
+            if len(rows) < _VISITKOREA_MEMBER_PAGE_SIZE or len(members) >= declared:
                 break
         else:
             _LOGGER.warning("TourAPI %s 목록이 %d쪽을 넘는다 — 불완전", service, page_no)
@@ -2091,9 +2099,9 @@ async def fetch_visitkorea_service_members(
             await hub.aclose()
         finally:
             await aclose_outbound_transport(provider_transport)
-    if total and len(members) < total:
+    if not declared or len(members) != declared:
         _LOGGER.warning(
-            "TourAPI %s 목록 선언 %d건 중 고유 %d건 — 불완전", service, total, len(members)
+            "TourAPI %s 목록 선언 %s건 중 고유 %d건 — 불완전", service, declared, len(members)
         )
         return None
     return frozenset(members)

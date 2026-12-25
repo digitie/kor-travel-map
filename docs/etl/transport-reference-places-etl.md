@@ -175,11 +175,12 @@ export를 **직접** 부른다(주유소가 먼저 그렇게 간다). PinVi는 �
   남으면서 검색·지도에서 연 주유소(PG UUID)가 현재가 없는 일반 카드로 열리는 결함이 남았고, 이 키가 그 다리다 — 가격은 여전히
   Valkey 하나에 있고 PG에는 조인 키만 둔다(휴게소 `kind="rest_area"`와 같은 모양). payload에도 실어 키가 생기기 전 적재된 행이
   다음 매일 적재에서 한 번 다시 쓰인다.
-- **한계 — 운영자 입력이 원천 소유가 아니다**: (1) 운영자가 그 place의 `place.facility_info`를 override하면(관리자
+- **원천 소유**(490, 2026-12-25): 아래 한계를 없앴다. 운영자가 보낸 `transport_ref`는 422로 거절하고, `facility_info`를
+  override한 장소도 이 키만은 원천 값을 따른다(460의 `visitor_info`와 같은 규칙).
+- **490 이전의 한계 — 운영자 입력이 원천 소유가 아니다**: (1) 운영자가 그 place의 `place.facility_info`를 override하면(관리자
   detail 수정) 그 시점 값이 굳는다 — `visitor_info`(460)와 달리 DB 패치 함수가 이 키를 원천 소유로 다루지 않는다.
   (2) 운영자가 override나 수동 Feature의 `facility_info`에 **임의의 `transport_ref`를 실으면 그대로 공개**된다(형식
-  검증만 받는다) — PinVi가 그 키로 transport를 부르므로 엉뚱한 역·공항의 상세가 보일 수 있다. 후속
-  `T-TRANSPORT-REF-OWNED`(`docs/tasks.md`)가 460처럼 원천 소유로 다룬다(경계 422 + DB 패치 함수).
+  검증만 받는다) — PinVi가 그 키로 transport를 부르므로 엉뚱한 역·공항의 상세가 보일 수 있다.
 - 버스터미널(`/bus-terminals`)은 Map place가 없어 범위 밖이다.
 
 ## 기각한 대안

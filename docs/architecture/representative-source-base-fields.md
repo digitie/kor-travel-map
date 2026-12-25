@@ -192,8 +192,9 @@
   SELECT feature_id, attempts, last_error, last_failed_at, queued_at
     FROM feature.feature_base_reprojection_queue ORDER BY queued_at;
   ```
-- 후속(등록만): `T-SECONDARY-VISITOR-INFO`(보조 방문 안내 공개 — #1587 머지 뒤), `T-REPSRC-F11`(위 첫 질의를 정합성 검사
-  F11로), `T-REPSRC-QUEUE-AGE`(대기열 나이·보류 행 감시), `T-REPSRC-ADMIN-PROVENANCE`(관리자 API에 field별 base 출처
+- 감시(2026-12-25): 위 첫 질의는 정합성 검사 F11이다(primary가 둘 이상인 Feature만 본다). 매일 정비 작업의
+  `check_base_reprojection_queue`가 가장 오래된 대기 행이 이틀을 넘거나 보류 행(`attempts >= 5`)이 있으면 경보를 남긴다.
+- 후속(등록만): `T-SECONDARY-VISITOR-INFO`(보조 방문 안내 공개 — #1587 머지 뒤), `T-REPSRC-ADMIN-PROVENANCE`(관리자 API에 field별 base 출처
   노출), `T-REPSRC-FANOUT-BATCH`(fan-out 왕복을 chunk 단위로 묶기).
 
 ## 배포

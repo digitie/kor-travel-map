@@ -1687,7 +1687,7 @@ def test_feature_search_score_sql_keeps_bbox_out_of_predicates() -> None:
     """q 검색에서 bbox는 정렬식(순위 가중)이고 술어가 아니다. 공간식에 ST_Transform이 없다."""
 
     sql = feature_repo._FEATURE_SEARCH_BY_SCORE_SQL
-    name_candidates = sql.split("WITH name_candidates AS MATERIALIZED (", 1)[1]
+    name_candidates = sql.split("\nname_candidates AS MATERIALIZED (", 1)[1]
     name_candidates = name_candidates.split("\nfiltered AS (", 1)[0]
     assert "ST_MakeEnvelope" not in name_candidates
     # bbox 식은 정확히 한 번, search_rank 정렬식 안에만 있다(filtered·최종 WHERE에 술어로 없다).

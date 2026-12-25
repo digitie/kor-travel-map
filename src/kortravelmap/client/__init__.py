@@ -87,6 +87,11 @@ from kortravelmap.enrichment import (
     find_place_phone_candidates,
 )
 from kortravelmap.infra import geo_release_repo
+from kortravelmap.infra.admin_feature_code_check_repo import (
+    AdminFeatureCodeCheck,
+    list_admin_feature_code_checks,
+    record_admin_feature_code_check,
+)
 from kortravelmap.infra.advisory_lock import (
     advisory_lock,
     connection_advisory_lock,
@@ -206,6 +211,7 @@ from kortravelmap.infra.feature_operation_repo import (
     resolve_frozen_feature_operation_datasets as repo_resolve_frozen_feature_operation_datasets,
 )
 from kortravelmap.infra.feature_repo import (
+    BaseReprojectionBacklog,
     EnrichmentLoadResult,
     FeatureLoadResult,
     FeatureSearchPage,
@@ -221,6 +227,7 @@ from kortravelmap.infra.feature_repo import (
     load_bundles,
     load_source_record_links,
     lock_feature_curation_write,
+    read_base_reprojection_backlog,
     resolve_active_provider_dataset_id,
     retire_features_absent_from_snapshot,
     retire_features_by_source_entity_ids,
@@ -2340,6 +2347,27 @@ class AsyncKorTravelMapClient:
         배치)은 API·Dagster 패키지의 의존이라 이 core 패키지가 import하지 않는다.
         """
         return await purge(self._engine)
+
+    async def read_base_reprojection_backlog(self) -> BaseReprojectionBacklog:
+        """대표 원천이 바뀐 Feature의 재투영 대기열 상태(ADR-133). 읽기 전용."""
+        async with self._session_factory() as session, session.begin():
+            return await read_base_reprojection_backlog(session)
+
+    async def list_admin_feature_code_checks(
+        self, *, days: int, limit: int
+    ) -> list[AdminFeatureCodeCheck]:
+        """좌표와 법정동코드를 견줄 관리자 수정 Feature. 읽기 전용."""
+        async with self._session_factory() as session, session.begin():
+            return await list_admin_feature_code_checks(session, days=days, limit=limit)
+
+    async def record_admin_feature_code_check(
+        self, check: AdminFeatureCodeCheck, *, geo_legal_dong_code: str
+    ) -> bool:
+        """견준 결과를 점검 목록에 올리거나 닫는다. 새로 올렸으면 True."""
+        async with self._session_factory() as session, session.begin():
+            return await record_admin_feature_code_check(
+                session, check, geo_legal_dong_code=geo_legal_dong_code
+            )
 
     async def refresh_search_prominence(self) -> SearchProminenceRefreshResult:
         """공개 place 전부의 검색 인지도(0~9)를 다시 계산해 바뀐 행만 쓴다. 한 transaction.

@@ -66,6 +66,7 @@ from .feature_operation_tracking import (
 from .mois_chunked_load import MoisLoadPlan, resolve_mois_load_plan
 from .mois_source_sync import ensure_mois_source_db_fresh
 from .provider_fetchers import (
+    FILE_DATA_SOURCE_OVERRIDES,
     fetch_datagokr_file_data_records,
     fetch_datagokr_river_museums,
     fetch_datagokr_visiting_breweries,
@@ -836,18 +837,18 @@ def _datagokr_file_data_records_resource(
             dataset_key=_datagokr_file_data_dataset_key(context, settings),
             from_raw=REPLAY_FROM_RAW["datagokr_file_data_records"],
         )
-    has_required_settings = _has_required_settings(settings, _DATAGOKR_FILE_DATA_SPEC)
-    if not has_required_settings:
+    dataset_key = _datagokr_file_data_dataset_key(context, settings)
+    # 다른 원천에서 받는 dataset은 공공데이터포털 키를 쓰지 않는다. 자기 키는 그 fetcher가 확인한다.
+    if dataset_key not in FILE_DATA_SOURCE_OVERRIDES and not _has_required_settings(
+        settings, _DATAGOKR_FILE_DATA_SPEC
+    ):
         raise RuntimeError(
             _provider_guard_message(
                 _DATAGOKR_FILE_DATA_SPEC,
                 has_required_settings=False,
             )
         )
-    records = fetch_datagokr_file_data_records(
-        settings,
-        dataset_key=_datagokr_file_data_dataset_key(context, settings),
-    )
+    records = fetch_datagokr_file_data_records(settings, dataset_key=dataset_key)
     if isinstance(records, Iterator):
         return _ProviderRecordIterable(records)
     return records

@@ -13,6 +13,9 @@ from kortravelmap.core.snapshot_shrink import (
 )
 from kortravelmap.dto import FeatureBundle
 
+# 양조장 항목의 외부 식별자 앞자리(공공데이터포털 15048756).
+_BREWERY_ID_PREFIX = "15048756:"
+
 # 수집 역할은 컬렉션을 조회만 한다. 공개 스냅샷은 항목 revision을 포함한 item_set_hash로 갱신된다.
 # 갱신은 원천 기록 키(제공자 소유 필드)만 같은 원천 개체의 현재 기록으로 옮긴다. 운영자가 고친 값,
 # 상태, 연결 결정은 그대로 둔다. 키를 옮기지 않으면 원천의 한 칸만 바뀌어도 공개 조건에서 빠져
@@ -86,6 +89,26 @@ async def advance_pinned_memberships(
     )
 
 
+async def is_collected_item(
+    session: AsyncSession, collection_id: str, external_item_id: str
+) -> bool:
+    """수집이 원천의 식별자로 관리하는 항목인가.
+
+    수집은 이 식별자로 이미 있는 항목인지, 명단에서 빠졌는지를 가린다. 값이 바뀌면 다음 수집이 같은
+    원천의 항목을 하나 더 넣고, 바뀐 항목은 명단에서 빠져도 숨지 않는다.
+    """
+    if not external_item_id.startswith(_BREWERY_ID_PREFIX):
+        return False
+    key = await session.scalar(
+        text(
+            "SELECT collection_key FROM feature.curation_collections "
+            "WHERE collection_id = CAST(:id AS uuid)"
+        ),
+        {"id": collection_id},
+    )
+    return bool(key == "visiting-breweries")
+
+
 async def seed_travel_items(session: AsyncSession, batch: Sequence[FeatureBundle]) -> None:
     """feature-curation-write 잠금 안에서만 호출한다."""
     rows: dict[str, dict[str, Any]] = {}
@@ -94,7 +117,7 @@ async def seed_travel_items(session: AsyncSession, batch: Sequence[FeatureBundle
         if src.dataset_key == "datagokr_visiting_breweries":
             rows[src.source_entity_id] = dict(
                 collection="visiting-breweries",
-                external_id=f"15048756:{src.source_entity_id}",
+                external_id=f"{_BREWERY_ID_PREFIX}{src.source_entity_id}",
                 name=bundle.feature.name,
                 address=bundle.feature.address.road or bundle.feature.address.legal,
                 source_key=src.source_record_key,
@@ -104,11 +127,12 @@ async def seed_travel_items(session: AsyncSession, batch: Sequence[FeatureBundle
 
 
 # 시스템이 연결한 항목 중 이번 명단과 표시 상태가 어긋난 것. ``i``는 호출한 문장이 연다.
-_SYSTEM_BREWERY_ITEMS = """
+_SYSTEM_BREWERY_ITEMS = f"""
         feature.curation_collections c, feature.curation_link_decisions d
         WHERE c.collection_key = 'visiting-breweries' AND c.archived_at IS NULL
           AND i.collection_id = c.collection_id AND i.archived_at IS NULL
-          AND i.external_component_id = 'primary' AND i.external_item_id LIKE '15048756:%'
+          AND i.external_component_id = 'primary'
+          AND i.external_item_id LIKE '{_BREWERY_ID_PREFIX}%'
           AND i.status = 'included' AND i.operator_updated_at IS NULL
           AND d.decision_id = i.accepted_link_decision_id
           AND d.actor = 'system:travel-content' AND d.resolver_version = 'official-travel-v1'
@@ -132,7 +156,7 @@ async def reconcile_brewery_memberships(
     """
     if not entity_ids:
         return
-    params = {"ids": [f"15048756:{key}" for key in entity_ids]}
+    params = {"ids": [f"{_BREWERY_ID_PREFIX}{key}" for key in entity_ids]}
     if shrink_guard is not None:
         hidden = await session.scalar(
             text(

@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, cast
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from kortravelmap.dto.transport_ref import TRANSPORT_REF_KEY
 from kortravelmap.dto.visitor_info import VISITOR_INFO_KEY
 from kortravelmap.infra.feature_identity import (
     FeatureIdentityInvariantError,
@@ -33,6 +34,7 @@ from kortravelmap.infra.feature_projection import (
     typed_feature_detail_joins_sql,
 )
 from kortravelmap.infra.feature_repo import (
+    attribute_features_cte_sql,
     place_attribute_codes_sql,
     place_attribute_filter_sql,
 )
@@ -700,16 +702,18 @@ def _admin_bbox_coord_where_sql(alias: str) -> str:
   AND {alias}.coord OPERATOR(x_extension.&&) {_admin_bbox_envelope_sql()}"""
 
 
-def _admin_bbox_filters_sql(alias: str) -> str:
+def _admin_bbox_filters_sql(alias: str, *, attributes: bool = True) -> str:
     """Admin-any item/cluster 공통 축·속성 필터.
 
     Admin은 공개 predicate를 재사용하지 않는다. 세 축 filter는 각각 같은 축 안에서는
     OR, 축 사이는 AND로 결합하므로 draft/suppressed/quarantined 검토 대상을 빠뜨리지
     않는다. 장소 속성 필터(ADR-121)는 공개 경로와 같은 ``place_attribute_filter_sql``이다.
+    ``attributes=False``는 그 필터를 두 갈래를 합친 뒤에 거는 묶음 조회에 쓴다(병렬 scan 유지).
     """
 
     if not alias.isidentifier():
         raise ValueError("feature alias must be a SQL identifier")
+    attribute_sql = f"\n  AND {place_attribute_filter_sql(alias)}" if attributes else ""
     return f"""
   AND (
     CAST(:lifecycle_states AS text[]) IS NULL
@@ -760,8 +764,7 @@ def _admin_bbox_filters_sql(alias: str) -> str:
           THEN p.facility_info -> 'is_eutteum' = 'true'::jsonb
           ELSE p.facility_info ->> 'facility_type' = :travel_place END
     )
-  )
-  AND {place_attribute_filter_sql(alias)}
+  ){attribute_sql}
 """
 
 
@@ -782,7 +785,8 @@ def _admin_bbox_filters_sql(alias: str) -> str:
 # 부수 효과로 "route/area냐"를 묻던 CASE들이 사라진다 — coord 갈래는
 # geometry가 없고 geo 갈래는 항상 있다(subtype NOT NULL).
 _ADMIN_FEATURES_IN_BBOX_SQL: Final[str] = f"""
-WITH geo_hits AS ({_admin_geometry_hits_sql()}),
+WITH {attribute_features_cte_sql()},
+geo_hits AS ({_admin_geometry_hits_sql()}),
 candidates AS (
   (
     SELECT
@@ -951,7 +955,8 @@ def _admin_cluster_bbox_sql(code_column: str) -> str:
     # 같은 행을 가리키는 단건에서만 LIMIT 뒤에 JSON을 조립한다.
     envelope = _admin_bbox_envelope_sql()
     return f"""
-WITH geo_hits AS ({_admin_geometry_hits_sql()}),
+WITH {attribute_features_cte_sql()},
+geo_hits AS ({_admin_geometry_hits_sql()}),
 candidates AS (
   SELECT
       f.{code_column} AS cluster_key,
@@ -960,7 +965,7 @@ candidates AS (
   FROM feature.features AS f
   WHERE f.{code_column} IS NOT NULL
     AND {_admin_bbox_coord_where_sql("f")}
-{_admin_bbox_filters_sql("f")}
+{_admin_bbox_filters_sql("f", attributes=False)}
   UNION ALL
   SELECT
       f.{code_column} AS cluster_key,
@@ -971,7 +976,7 @@ candidates AS (
   FROM geo_hits AS fg
   JOIN feature.features AS f ON f.feature_id = fg.feature_id
   WHERE f.{code_column} IS NOT NULL
-{_admin_bbox_filters_sql("f")}
+{_admin_bbox_filters_sql("f", attributes=False)}
 ),
 grouped AS (
   SELECT
@@ -987,6 +992,7 @@ grouped AS (
       avg(x_extension.ST_Y(marker_coord)) AS lat
   FROM candidates
   WHERE marker_coord IS NOT NULL
+    AND {place_attribute_filter_sql("candidates")}
   GROUP BY cluster_key
   ORDER BY feature_count DESC, cluster_key
   LIMIT :limit
@@ -1652,7 +1658,8 @@ def _admin_features_sql(
     WHERE {filters}{provider_clause}
 )"""
     return f"""
-WITH {key_ctes},
+WITH {attribute_features_cte_sql()},
+{key_ctes},
 page AS (
     SELECT base.feature_id, base.sort_key
     FROM base
@@ -2942,18 +2949,22 @@ def _canonical_uuid7_or_invariant(value: object, *, field: str) -> str:
     return str(parsed)
 
 
-def _reject_operator_visitor_info(facility_info: object) -> None:
-    """operator가 보낸 ``facility_info``에 ``visitor_info``가 있으면 거부한다(ADR-126, 460).
+def _reject_operator_owned_facility_keys(facility_info: object) -> None:
+    """operator가 보낸 ``facility_info``에 원천 소유 키가 있으면 거부한다(460·490).
 
-    방문 안내는 원천 문장·원천 기관 출처다. DB author 분기도 그 키를 버리고 현재 값을 두므로
-    조용히 받으면 보낸 값이 반영된 줄 안다 — 경계에서 422로 거부한다. PATCH·수동 생성·
+    방문 안내(``visitor_info``)는 원천 문장이고 교통 조회 키(``transport_ref``)는 PinVi가 그대로
+    transport를 부르는 값이다. DB author 분기도 그 키를 버리고 현재 값을 두므로 조용히 받으면 보낸
+    값이 반영된 줄 안다. 그래서 경계에서 422로 거부한다. PATCH·수동 생성·
     ``POST …/field-overrides`` 세 경로가 모두 :func:`author_admin_feature_field_overrides`를
     지나므로 여기 한 곳이 정본이다(PATCH·생성은 subtype 쓰기 전에 한 번 더 본다).
     """
-    if isinstance(facility_info, Mapping) and VISITOR_INFO_KEY in facility_info:
+    if not isinstance(facility_info, Mapping):
+        return
+    owned = [key for key in (VISITOR_INFO_KEY, TRANSPORT_REF_KEY) if key in facility_info]
+    if owned:
         raise ValueError(
             "operator가 provider-owned detail field를 바꿀 수 없습니다: "
-            f"facility_info.{VISITOR_INFO_KEY}"
+            + ", ".join(f"facility_info.{key}" for key in owned)
         )
 
 
@@ -2975,7 +2986,7 @@ async def author_admin_feature_field_overrides(
         raise ValueError("field override에는 open domain command receipt가 필요합니다.")
     if not values and not geometry_wkt:
         raise ValueError("field override에는 적어도 하나의 field 값이 필요합니다.")
-    _reject_operator_visitor_info(values.get("place.facility_info"))
+    _reject_operator_owned_facility_keys(values.get("place.facility_info"))
     if set(values) & set(geometry_wkt):
         raise ValueError("scalar와 geometry field path는 겹칠 수 없습니다.")
     try:
@@ -3184,6 +3195,10 @@ async def create_admin_feature_with_field_overrides(
     supplied_forbidden = sorted(forbidden_keys.intersection(payload))
     if supplied_forbidden:
         raise AdminManualFeatureValidationError(field=supplied_forbidden[0])
+    try:
+        _reject_inconsistent_region_codes(payload)
+    except ValueError as exc:
+        raise AdminManualFeatureValidationError(field="legal_dong_code") from exc
 
     # ADR-098 결정 6: 이 경로는 alias를 발급하지 않는다. legacy ``f_*``를 계산해도
     # 실을 곳이 없다 — 사이드카 payload allow-list에 ``feature_uuid``가 없고
@@ -3355,6 +3370,22 @@ async def create_admin_feature_with_field_overrides(
     )
 
 
+def _reject_inconsistent_region_codes(values: Mapping[str, Any]) -> None:
+    """법정동코드의 앞자리가 시도·시군구 코드와 다르면 거부한다.
+
+    ``Address``의 검사와 같은 규칙이다. 한쪽이 비어 있으면 보지 않는다.
+    """
+    legal_dong_code = values.get("legal_dong_code")
+    if legal_dong_code is None:
+        return
+    for field, digits in (("sido_code", 2), ("sigungu_code", 5)):
+        code = values.get(field)
+        if code is not None and legal_dong_code[:digits] != code:
+            raise ValueError(
+                f"legal_dong_code({legal_dong_code})와 {field}({code})의 앞자리가 다릅니다."
+            )
+
+
 async def patch_admin_feature_with_field_overrides(
     session: AsyncSession,
     feature_id: str,
@@ -3375,6 +3406,7 @@ async def patch_admin_feature_with_field_overrides(
             feature_id=feature_id,
             expected=expected_row_revision,
         )
+    _reject_inconsistent_region_codes({**state, **payload})
     values, geometry_wkt = _override_payload_for_change(
         feature_id=feature_id,
         feature_uuid=str(state["feature_uuid"]),
@@ -3536,7 +3568,7 @@ def _override_payload_for_change(
                     "operator가 provider-owned detail field를 바꿀 수 없습니다: "
                     + ", ".join(forbidden)
                 )
-            _reject_operator_visitor_info(detail_input.get("facility_info"))
+            _reject_operator_owned_facility_keys(detail_input.get("facility_info"))
         params = subtype_params(
             feature_id=feature_id,
             kind=kind,
@@ -3568,7 +3600,8 @@ async def _state_for_conflict(
             text(
                 """
                 SELECT feature_id, CAST(feature_id AS text) AS feature_uuid, kind,
-                       lifecycle_state, publication_state, quality_state, row_revision
+                       lifecycle_state, publication_state, quality_state, row_revision,
+                       sido_code, sigungu_code, legal_dong_code
                 FROM feature.features
                 WHERE feature_id = :feature_id
                 FOR UPDATE

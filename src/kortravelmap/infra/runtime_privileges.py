@@ -912,6 +912,17 @@ _CATEGORY_REPROJECTION_READ_ACL = (
     END $category_base_acl$""",
 )
 
+# 재투영 대기열의 나이와 보류 수만 읽는다(정비 작업의 감시).
+# 어느 Feature인지와 오류 글은 열지 않는다.
+_REPROJECTION_QUEUE_READ_ACL = (
+    """DO $reprojection_queue_acl$ BEGIN
+    IF to_regclass('feature.feature_base_reprojection_queue') IS NOT NULL THEN
+        GRANT SELECT (queued_at, attempts)
+            ON feature.feature_base_reprojection_queue TO ktm_feature_runtime;
+    END IF;
+    END $reprojection_queue_acl$""",
+)
+
 
 # 430 seal 입력·취소 prefix guard의 private ACL. 스냅샷 경로는 ADR-117로 퇴역했다.
 _SEAL_SCHEMA_OWNER_ACL = (
@@ -994,6 +1005,7 @@ _ACL_ROLE_WINDOWS: tuple[tuple[str, tuple[str, ...]], ...] = (
         + _PROVIDER_CURATION_SEAL_ACL
         + _CURATION_CANDIDATE_READ_ACL
         + _CATEGORY_REPROJECTION_READ_ACL
+        + _REPROJECTION_QUEUE_READ_ACL
         + _SEAL_SCHEMA_OWNER_ACL,
     ),
     (

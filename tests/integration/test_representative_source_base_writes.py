@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from kortravelmap.core.ids import make_payload_hash, make_source_record_key
 from kortravelmap.infra import feature_repo
+from kortravelmap.infra.consistency import CONSISTENCY_CASES
 from kortravelmap.infra.merge_repo import apply_feature_merge
 from tests.integration._owned_pg import (
     scalar_container as scalar_container,
@@ -446,6 +447,41 @@ async def _queue_row(session: AsyncSession, feature_id: str) -> dict[str, Any] |
         )
     ).mappings().one_or_none()
     return None if row is None else dict(row)
+
+
+async def test_f11_and_backlog_see_a_base_left_by_the_old_representative(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+    """대표가 바뀐 뒤 재투영 전까지만 F11과 대기열에 잡힌다."""
+    admin, runtime = scalar_engines
+    a, b = await _two_source_feature(admin)
+    await _patch_in_tx(runtime, b, _B_VALUES, _B_COORD)
+    sql = next(case.sql for case in CONSISTENCY_CASES if case.code == "F11")
+
+    async def _found(session: AsyncSession) -> bool:
+        rows = await session.execute(text(sql))
+        return a["feature"] in {str(row.id) for row in rows}
+
+    async with AsyncSession(runtime) as session:
+        assert not await _found(session)
+        before = await feature_repo.read_base_reprojection_backlog(session)
+    async with AsyncSession(admin) as session, session.begin():
+        await _gate(session)
+        await session.execute(
+            text(
+                "UPDATE provider_sync.source_entities "
+                "SET withdrawn_at = now(), withdrawal_reason = 'provider_snapshot_absent' "
+                "WHERE source_entity_key = :entity"
+            ),
+            a,
+        )
+    async with AsyncSession(runtime) as session:
+        assert await _found(session)
+        waiting = await feature_repo.read_base_reprojection_backlog(session)
+        assert (waiting.queued, waiting.held) == (before.queued + 1, before.held)
+    async with AsyncSession(admin) as session, session.begin():
+        await _gate(session)
+        await feature_repo.drain_base_reprojection(session)
+    async with AsyncSession(runtime) as session:
+        assert not await _found(session)
 
 
 async def test_drain_isolates_a_poisoned_item_and_keeps_the_writer(scalar_engines) -> None:  # type: ignore[no-untyped-def]

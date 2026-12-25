@@ -15,7 +15,11 @@ from kortravelmap.infra import admin_feature_repo, feature_repo
 pytestmark = pytest.mark.unit
 
 #: 필터 fragment의 표식 — 바인드 이름과 묶음 표. 둘 다 있어야 "공용 fragment"다.
-_FILTER_MARKERS = ("CAST(:attributes AS text[]) IS NULL", "feature.dataset_place_attributes")
+_FILTER_MARKERS = (
+    "CAST(:attributes AS text[]) IS NULL",
+    "FROM attribute_features)",
+    feature_repo.attribute_features_cte_sql(),
+)
 #: 코드 집계 fragment의 표식.
 _CODES_MARKER = "AS attribute_codes"
 
@@ -79,6 +83,7 @@ def test_every_attribute_filtered_read_embeds_the_shared_fragment() -> None:
     for name, sql in statements.items():
         for marker in _FILTER_MARKERS:
             assert marker in sql, f"{name}: 장소 속성 필터 fragment 누락({marker})"
+        assert sql.count("attribute_features AS MATERIALIZED (") == 1, name
         assert "attributes" in set(text(sql)._bindparams), name
     # fragment 자체도 다시 구현되지 않았는지 — 공개 bbox 경로는 정확히 그 문자열을 품는다.
     # 갈래마다 id를 고르는 자리(LIMIT 앞)에 있어야 page가 줄지 않는다.
@@ -89,10 +94,6 @@ def test_every_attribute_filtered_read_embeds_the_shared_fragment() -> None:
     # 어딘가에 하나만 있어도 통과하던 검사는 한 갈래가 빠져도 초록이었다(적대 리뷰).
     two_arm = {
         **{f"cluster[{unit}]": sql for unit, sql in feature_repo._CLUSTER_BBOX_SQL_BY_UNIT.items()},
-        **{
-            f"admin_cluster[{unit}]": sql
-            for unit, sql in admin_feature_repo._ADMIN_CLUSTER_BBOX_SQL_BY_UNIT.items()
-        },
         "_ADMIN_FEATURES_IN_BBOX_SQL": admin_feature_repo._ADMIN_FEATURES_IN_BBOX_SQL,
     }
     for name, sql in two_arm.items():
@@ -113,19 +114,40 @@ def test_every_page_read_carries_attribute_codes() -> None:
 
 
 def test_attribute_filter_uses_primary_and_enrichment_links_only() -> None:
-    fragment = feature_repo.place_attribute_filter_sql("f")
-    assert "attr_link.source_role IN ('primary', 'enrichment')" in fragment
-    # 속성 쪽에서 출발하는 semi-join — 행마다 상관 anti-join을 돌지 않는다(적대 리뷰 High).
-    assert "f.feature_id IN (" in fragment
+    cte = feature_repo.attribute_features_cte_sql()
+    assert "attr_link.source_role IN ('primary', 'enrichment')" in cte
     # AND 의미: 요청한 서로 다른 코드 수와 Feature가 가진 요청 코드 수가 같다.
-    assert "HAVING count(DISTINCT attr_map.attribute_code)" in fragment
-    assert "unnest(CAST(:attributes AS text[]))" in fragment
+    assert "HAVING count(DISTINCT attr_map.attribute_code)" in cte
+    assert "unnest(CAST(:attributes AS text[]))" in cte
+    # 정렬한 배열을 한 번 만들고 이분 탐색한다. ``IN (하위 조회)``는 ``work_mem``에 계획이 갈린다.
+    assert "array_agg(feature_id ORDER BY feature_id)" in cte
+    fragment = feature_repo.place_attribute_filter_sql("f")
+    assert "width_bucket(f.feature_id" in fragment
+    assert " IN (" not in fragment
+
+
+def test_cluster_filters_attributes_after_the_parallel_arms() -> None:
+    """CTE를 읽는 InitPlan이 병렬 갈래 안에 있으면 전국 묶음이 병렬 집계를 잃는다."""
+    for sql in (
+        *feature_repo._CLUSTER_BBOX_SQL_BY_UNIT.values(),
+        *feature_repo._CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT.values(),
+    ):
+        arms, _, after = sql.split("arm_totals AS (", 1)[1].partition(") AS parallel_safe_rows")
+        assert "attribute_features" not in arms
+        assert after.lstrip().startswith("WHERE")
+        assert "width_bucket(parallel_safe_rows.feature_id" in after.split("GROUP BY", 1)[0]
+    for sql in admin_feature_repo._ADMIN_CLUSTER_BBOX_SQL_BY_UNIT.values():
+        arms, _, after = sql.split("\ncandidates AS (", 1)[1].partition("\ngrouped AS (")
+        assert "attribute_features" not in arms
+        assert "width_bucket(candidates.feature_id" in after.split("GROUP BY", 1)[0]
 
 
 @pytest.mark.parametrize("alias", ["f; DROP", "1f", "f.x"])
 def test_fragments_reject_non_identifier_alias(alias: str) -> None:
     with pytest.raises(ValueError, match="identifier"):
         feature_repo.place_attribute_filter_sql(alias)
+    with pytest.raises(ValueError, match="identifier"):
+        feature_repo.attribute_features_cte_sql(alias)
     with pytest.raises(ValueError, match="identifier"):
         feature_repo.place_attribute_codes_sql(alias)
 
@@ -162,3 +184,15 @@ def test_normalized_attributes_sorts_dedupes_and_short_circuits() -> None:
     assert feature_repo._normalized_attributes([]) is None
     assert feature_repo._normalized_attributes([" ", ""]) is None
     assert feature_repo._normalized_attributes(["b", "a", "b"]) == ["a", "b"]
+
+
+def test_attribute_id_set_is_collected_without_a_sort() -> None:
+    """묶음 조회는 ``enable_sort = off``로 돈다. id를 모으는 단계에 정렬이 필요하면 planner가
+    정렬 대신 link 전체를 id 순서로 훑는다(합성 126만 건에서 2.7초가 33초)."""
+    collect, _, ordered = feature_repo.attribute_features_cte_sql().partition(
+        "attribute_features AS"
+    )
+    assert "attribute_feature_rows AS MATERIALIZED" in collect
+    assert "ORDER BY" not in collect
+    assert "count(DISTINCT attr_map" not in collect
+    assert "ORDER BY feature_id" in ordered
