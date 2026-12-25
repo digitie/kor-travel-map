@@ -413,3 +413,56 @@ def test_inherited_attach_respects_the_followers_excluded_categories() -> None:
     assert (entries["a"].action, entries["a"].target_feature_id) == ("attach", "food")
     assert entries["b"].action == "ambiguous"
     assert entries["b"].evidence["reason"] == "inherited_unaccepted"
+
+
+@pytest.mark.parametrize("category", ["03000000", "03020100", "03040100", "03050200", "04020100"])
+def test_a_place_is_not_attached_to_the_lodging_permit_inside_it(category: str) -> None:
+    permit = _c("p1", "가나다스포츠파크", 5, category=category)
+    assert decide_attach(
+        "가나다스포츠파크", [permit], master_category_prefixes=None
+    ).state == "none"
+    # 숙박 목록의 행이거나 이름이 숙박 시설이면 붙는다.
+    listed = decide_attach(
+        "가나다스포츠파크", [permit], master_category_prefixes=None, own_category="03050000"
+    )
+    assert listed.target_feature_id == "p1"
+    named = _c("p2", "가나다호텔", 5, category=category)
+    assert decide_attach(
+        "가나다호텔", [named], master_category_prefixes=None
+    ).target_feature_id == "p2"
+
+
+@pytest.mark.parametrize("category", ["03030000", "03060000"])
+def test_forest_lodges_and_campsites_are_the_place_itself(category: str) -> None:
+    site = _c("p1", "가나다숲", 5, category=category)
+    assert decide_attach("가나다숲", [site], master_category_prefixes=None).state == "matched"
+
+
+def test_a_one_direction_rest_area_needs_the_direction_in_the_row() -> None:
+    area = _c("r1", "가나다휴게소(목포방향)", 1, category="06040101")
+    assert decide_attach("가나다휴게소", [area], master_category_prefixes=None).state == "none"
+    assert decide_attach(
+        "가나다휴게소(목포방향)", [area], master_category_prefixes=None
+    ).target_feature_id == "r1"
+
+
+def test_inherited_attach_respects_the_lodging_rule() -> None:
+    def feature(fid: str, category: str, *others: AttachCandidate) -> PlanFeature:
+        return PlanFeature(
+            feature_id=fid,
+            dataset_key=f"ds_{fid}",
+            name="가나다스포츠파크",
+            created_at="2026-01-01",
+            place_list=True,
+            pet_business=False,
+            master_category_prefixes=None,
+            candidates=others,
+            category=category,
+        )
+
+    permit = _c("permit", "가나다스포츠파크", 5, category="03040100")
+    leader = feature("a", "03050000", permit, _c("b", "가나다스포츠파크", 0, tier=2))
+    follower = feature("b", "01080400", permit, _c("a", "가나다스포츠파크", 0, tier=2))
+    entries = {entry.feature_id: entry for entry in plan_existing_features([leader, follower])}
+    assert entries["a"].target_feature_id == "permit"
+    assert entries["b"].action == "ambiguous"

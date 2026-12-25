@@ -16,6 +16,8 @@
 - 양쪽 지점 토큰이 다르면 후보에서 버린다.
 - 후보가 주차장인데 목록 행의 이름은 주차장이 아니면 버린다. 목록마다 정한 제외 분류의 tier 1
   후보도 버린다(v2).
+- tier 1 후보가 숙박업·목욕장 영업 허가인데 목록 행은 분류도 이름도 숙박·목욕이 아니면 버린다.
+  한쪽 방향 휴게소는 이름에 방향이 없는 행에 붙이지 않는다(v2).
 - tier 1(비MCST master)이 하나라도 채택되면 tier 2(MCST)는 보지 않는다. tier 1의 1·2위가
   다른 Feature이고 점수 차 < 0.05면 ``ambiguous``(tier 2 동점은 같은 장소의 다른 목록이라 다툼이
   아니다). 채택된 suppressed 후보가 있으면 ``ambiguous``.
@@ -122,6 +124,17 @@ SUBFACILITY_SUFFIXES: Final[tuple[str, ...]] = (
 
 PARKING_CATEGORY_PREFIX: Final[str] = "0601"
 """주차장 분류. 시설과 이름이 같은 부설 주차장이 흔해 이름만으로는 가를 수 없다."""
+
+LODGING_CATEGORY_PREFIXES: Final[tuple[str, ...]] = (
+    "0300", "0301", "0302", "0304", "0305", "0402",
+)
+"""숙박업·목욕장 영업 허가 분류. 휴양림(``0303``)과 캠핑장(``0306``)은 시설 자체라 넣지 않는다."""
+
+_LODGING_NAME: Final[re.Pattern[str]] = re.compile(
+    "호텔|모텔|호스텔|펜션|리조트|콘도|게스트|민박|스테이|하우스|여관|한옥|휴양촌|휴양마을|"
+    "숙박|숙소|레지던스|수련|캠핑|글램핑|카라반|야영|온천|사우나|찜질|목욕|스파(?!크|이|게)"
+)
+_DIRECTION: Final[re.Pattern[str]] = re.compile(r"방향(?:$|\|)")
 
 _NUMBERED_TAIL: Final[re.Pattern[str]] = re.compile(r"[0-9a-z\-]+$")
 _DIGITS: Final[re.Pattern[str]] = re.compile(r"\d+")
@@ -271,6 +284,28 @@ def _parking_mismatch(own: NormalizedName, category: str) -> bool:
     return category.startswith(PARKING_CATEGORY_PREFIX) and "주차장" not in own.core
 
 
+def _lodging_mismatch(own: NormalizedName, own_category: str, category: str) -> bool:
+    """시설 안의 숙박업·목욕장 허가다 — 이름이 같아도 시설 자체가 아니다."""
+
+    return (
+        category.startswith(LODGING_CATEGORY_PREFIXES)
+        and not own_category.startswith(("03", "0402"))
+        and _LODGING_NAME.search(own.core) is None
+    )
+
+
+def _direction_mismatch(own: NormalizedName, other: NormalizedName) -> bool:
+    """상대만 ``(목포방향)``처럼 한쪽 방향이다 — 어느 쪽인지 이름으로 알 수 없다."""
+
+    return own.branch is None and _DIRECTION.search(other.branch or "") is not None
+
+
+def _master_mismatch(
+    own: NormalizedName, own_category: str, other: NormalizedName, category: str
+) -> bool:
+    return _lodging_mismatch(own, own_category, category) or _direction_mismatch(own, other)
+
+
 def category_compatible(
     category: str, prefixes: Sequence[str] | None, excluded: Sequence[str] = ()
 ) -> bool:
@@ -319,10 +354,12 @@ def decide_attach(
     *,
     master_category_prefixes: Sequence[str] | None,
     excluded_master_category_prefixes: Sequence[str] = (),
+    own_category: str = "",
     exclude_feature_ids: frozenset[str] = frozenset(),
 ) -> AttachDecision:
     """행 이름과 거리 후보로 판정한다(§5).
 
+    ``own_category``는 행 자신의 분류다 — 숙박 목록의 행은 숙박 허가에 붙을 수 있다.
     ``exclude_feature_ids``는 자기 자신 같은 후보를 빼는 데 쓴다(계획기).
     """
 
@@ -339,6 +376,10 @@ def decide_attach(
         if _parking_mismatch(own, candidate.category):
             continue
         other = normalize_place_name(candidate.name)
+        if candidate.tier == 1 and _master_mismatch(
+            own, own_category, other, candidate.category
+        ):
+            continue
         if pair_rejection(own, other, candidate.distance_m) is not None:
             continue
         score = trigram_similarity(own.core, other.core)
@@ -412,6 +453,7 @@ class PlanFeature:
     candidates: tuple[AttachCandidate, ...]
     row_revision: int = 0
     """계획 시점 ``row_revision`` — 전환 실행기가 낡은 계획을 거른다(0이면 모름)."""
+    category: str = ""
     public: bool = True
     """published·valid인가 — 아니면 collapse 생존자가 될 수 없다(공개 색인 밖이다)."""
     excluded_master_category_prefixes: tuple[str, ...] = ()
@@ -454,6 +496,7 @@ def plan_existing_features(features: Sequence[PlanFeature]) -> list[PlanEntry]:
             feature.candidates,
             master_category_prefixes=feature.master_category_prefixes,
             excluded_master_category_prefixes=feature.excluded_master_category_prefixes,
+            own_category=feature.category,
             exclude_feature_ids=retire | {feature.feature_id},
         )
         evidences[feature.feature_id] = decision.evidence
@@ -497,6 +540,8 @@ def plan_existing_features(features: Sequence[PlanFeature]) -> list[PlanEntry]:
             ) or _parking_mismatch(own, candidate.category):
                 return False
             other = normalize_place_name(candidate.name)
+            if _master_mismatch(own, feature.category, other, candidate.category):
+                return False
             if pair_rejection(own, other, candidate.distance_m) is not None:
                 return False
             score = trigram_similarity(own.core, other.core)
