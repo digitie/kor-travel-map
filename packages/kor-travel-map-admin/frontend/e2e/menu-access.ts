@@ -32,3 +32,13 @@ export async function openMainMenu(page: Page) {
   }).toPass({ timeout: 10_000 });
   return drawer.getByRole("navigation", { name: "주요 메뉴" });
 }
+
+/** 서랍으로 연 주요 메뉴를 닫는다. 펼쳐진 메뉴(rail)면 할 일이 없다. */
+export async function closeMainMenu(page: Page) {
+  // 확인 창이 닫히는 동안에는 서랍이 접근성 트리에서 숨어 있어 includeHidden으로 본다.
+  const drawer = page.getByRole("dialog", { name: "주요 메뉴", includeHidden: true });
+  await expect(async () => {
+    if (await drawer.isVisible()) await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+}

@@ -1,7 +1,7 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
-import { CAPABILITIES, fullMenuAccess } from "./menu-access";
+import { CAPABILITIES, closeMainMenu, fullMenuAccess, openMainMenu } from "./menu-access";
 import { installInertOpsLiveWebSocket } from "./ws-isolation";
 import { bffApiPath } from "./bff-api-path";
 
@@ -558,7 +558,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await mockHomeHappyPath(page);
     await page.goto("/");
 
-    const navigation = page.getByRole("navigation");
+    const navigation = await openMainMenu(page);
     await expect(navigation).toBeVisible();
 
     for (const { label, href } of NAV_ITEMS) {
@@ -738,7 +738,10 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "개요 - 홈" }),
     ).toBeVisible();
-    await expect(page.getByRole("navigation")).toBeVisible();
+    const menu = await openMainMenu(page);
+    await expect(menu).toBeVisible();
+    // 서랍으로 연 메뉴는 뒤의 본문을 가리므로 닫고 본다.
+    await closeMainMenu(page);
 
     const cards = page.locator('[data-slot="card"]');
 

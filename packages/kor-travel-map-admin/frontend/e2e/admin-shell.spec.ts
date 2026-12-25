@@ -427,6 +427,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
 
   test("mobile: 상단 바 버튼은 터치 표적 44px 이상, 데스크톱 밀도는 그대로", async ({
     page,
+    hasTouch,
   }) => {
     await page.setViewportSize(MOBILE);
     await page.goto("/ops/logs?tab=system");
@@ -456,11 +457,11 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     // 상단 바는 여전히 한 줄(48px 안팎)이다.
     expect((await header.boundingBox())?.height).toBeLessThanOrEqual(56);
 
-    // 데스크톱은 기존 밀도(공통 Button 기본 h-8 = 32px)를 유지한다.
+    // 데스크톱은 기존 밀도(공통 Button 기본 h-8 = 32px)를 유지한다. 넓어도 손가락으로 쓰면 44px다.
     await page.setViewportSize(DESKTOP);
     await expect
       .poll(async () => (await refresh.boundingBox())?.height)
-      .toBe(32);
+      .toBe(hasTouch ? 44 : 32);
   });
 });
 
