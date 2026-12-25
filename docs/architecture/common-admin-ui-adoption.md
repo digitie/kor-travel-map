@@ -182,3 +182,5 @@ Back/Forward·programmatic history. 데이터셋은 그리드·검색·상태·�
 - 탭 제목은 공용 `AdminShell`이 정하는 "영역 - 페이지"다. 화면의 metadata도 같은 글을 준다. 장소 상세, 수집 부하, 수집 설명은 탭에서 구분되게
   `adminSubpageDocumentTitle`이 정한 제목을 metadata와 셸에 함께 준다.
 - 요청 번호 복사 단추(`ErrorText`, `RequestIdNote`)와 `useSingleRun`은 이번에 쓰지 않았다. 화면마다 있는 같은 일의 코드를 옮길 때 채택한다.
+- 마커 색 번호(`P-01`~`P-16`)의 색, 글자색, 이름은 공용 `MARKER_PALETTE`를 쓴다. PinVi와 같은 색이다. 저장된 번호와 API는 바뀌지 않는다. 번호를 색으로 바꾸는
+  일은 `src/lib/marker-color.ts` 한 곳에서 하고, `map-marker-react`는 받은 색으로 그리기만 한다.

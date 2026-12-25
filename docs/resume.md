@@ -2,7 +2,7 @@
 
 - 병합 커밋은 `c11c55889`다. DB 구조와 API 명세는 바뀌지 않았다.
 - 다음: 다음 공용 버전을 채택할 때 PinVi의 Map 고정 커밋과 함께 배포한다. 이미지와 직전 버전으로 되돌리기는 그때 최종 커밋으로 다시 확인한다.
-- 남은 일은 `T-DEDUP-REVIEW-MOBILE`과 `T-ADMIN-ARIA-LABEL`이다.
+- 남은 일은 `T-DEDUP-REVIEW-MOBILE`, `T-ADMIN-ARIA-LABEL`, `T-UPLOAD-VALIDATION-KOREAN`, `T-LEAVE-GUARD-DOUBLE-BACK`이다.
 
 ## 2026-12-18 — 공용화 2단계 채택(PR #1685, common py 1.8.1·ui 1.6.1 정식 고정)
 

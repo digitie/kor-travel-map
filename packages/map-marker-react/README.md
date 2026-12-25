@@ -1,7 +1,7 @@
 # @kor-travel-map/map-marker-react
 
 `kor-travel-map` 디버그 UI와 PinVi 사용자 UI에서 공통으로 쓰는 마커/
-카테고리-maki 매핑/색상 팔레트 React 컴포넌트 라이브러리 (ADR-029).
+카테고리-maki 매핑 React 컴포넌트 라이브러리 (ADR-029).
 
 > **현재 상태 (Sprint 1 skeleton)**: 본 패키지는 ADR-029 결정에 따른 npm
 > package skeleton이다. 본 README + `package.json` + `vite.config.ts`
@@ -33,7 +33,6 @@
 | `categoryMaki.ts` | `kortravelmap.category` PlaceCategoryCode (144건, ADR-027 반영) → maki icon (55종 + shelter) dispatch |
 | `noticeMaki.ts` | `notice_type` (14건, ADR-027 반영) → maki icon dispatch |
 | `<MakiMarker>` | maplibre-gl Marker 래핑 React 컴포넌트 |
-| `markerColor.ts` | P-01~P-16 팔레트 + severity → color helper |
 | 타입 (`PlaceCategoryCode`, `NoticeType`, `MakiIconName`) | 본 라이브러리 Pydantic DTO와 정합 (수동 mirror 또는 openapi-typescript) |
 
 ## 두 UI에서의 사용

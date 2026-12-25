@@ -1,11 +1,11 @@
 import {
   KNOWN_MAKI_NAMES,
-  PALETTE,
-  resolveMarkerColor,
   resolveMarkerLabel,
-  type PaletteCode,
 } from "@kor-travel-map/map-marker-react";
+import { MARKER_PALETTE } from "@kor-travel/ui/map-markers";
 import type { CSSProperties } from "react";
+
+import { markerPaint } from "./marker-color";
 
 export const FEATURE_KIND_OPTIONS = [
   { value: "place", label: "장소" },
@@ -48,36 +48,18 @@ export const PLACE_KIND_OPTIONS = [
   { value: "unknown", label: "알 수 없음" },
 ] as const;
 
-const MARKER_COLOR_NAMES: Record<PaletteCode, string> = {
-  "P-01": "파랑",
-  "P-02": "주황",
-  "P-03": "초록",
-  "P-04": "빨강",
-  "P-05": "보라",
-  "P-06": "갈색",
-  "P-07": "분홍",
-  "P-08": "회색",
-  "P-09": "올리브",
-  "P-10": "하늘",
-  "P-11": "노랑",
-  "P-12": "에메랄드",
-  "P-13": "남색",
-  "P-14": "장미",
-  "P-15": "청록",
-  "P-16": "바이올렛",
-};
-
 export const MARKER_ICON_OPTIONS = [...KNOWN_MAKI_NAMES].sort((left, right) =>
   left.localeCompare(right),
 );
 
-export const MARKER_COLOR_OPTIONS = (
-  Object.entries(PALETTE) as Array<[PaletteCode, string]>
-).map(([code, hex]) => ({
-  code,
-  hex,
-  label: `${MARKER_COLOR_NAMES[code]} · ${code} · ${hex}`,
-}));
+export const MARKER_COLOR_OPTIONS = Object.entries(MARKER_PALETTE).map(
+  ([code, { hex, labelColor, name }]) => ({
+    code,
+    hex,
+    labelColor,
+    label: `${name} · ${code} · ${hex}`,
+  }),
+);
 
 export function withCurrentOption(
   options: readonly { value: string; label: string }[],
@@ -95,22 +77,7 @@ export function markerIconLabel(value: string): string {
   return `${resolveMarkerLabel(value)} · ${value}`;
 }
 
-export function readableTextColor(hexColor: string): "#000000" | "#ffffff" {
-  const normalized = hexColor.replace(/^#/, "");
-  if (!/^[\da-f]{6}$/i.test(normalized)) return "#000000";
-  const channel = (offset: number) => {
-    const c = Number.parseInt(normalized.slice(offset, offset + 2), 16) / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  // WCAG 상대 휘도에 대해 검정과 흰색 중 대비가 큰 쪽을 고른다.
-  const luminance = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
-  return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? "#000000" : "#ffffff";
-}
-
 export function markerColorSelectStyle(markerColor: string): CSSProperties {
-  const backgroundColor = resolveMarkerColor(markerColor);
-  return {
-    backgroundColor,
-    color: readableTextColor(backgroundColor),
-  };
+  const { color, labelColor } = markerPaint(markerColor);
+  return { backgroundColor: color, color: labelColor };
 }

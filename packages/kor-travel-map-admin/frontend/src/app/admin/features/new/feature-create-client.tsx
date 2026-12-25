@@ -58,7 +58,6 @@ import {
   MARKER_ICON_OPTIONS,
   markerColorSelectStyle,
   markerIconLabel,
-  readableTextColor,
 } from "@/lib/feature-form-options";
 import {
   KOREA_COORD_MESSAGE,
@@ -1363,7 +1362,7 @@ function FeatureCreateIdentityFields({
                 key={item.code}
                 style={{
                   backgroundColor: item.hex,
-                  color: readableTextColor(item.hex),
+                  color: item.labelColor,
                 }}
                 value={item.code}
               >

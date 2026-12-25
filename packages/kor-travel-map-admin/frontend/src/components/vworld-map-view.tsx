@@ -3,10 +3,7 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (map) · design-system: design.md · designed-as-app
 
-import {
-  createMarkerElement,
-  resolveMarkerColor,
-} from "@kor-travel-map/map-marker-react";
+import { createMarkerElement } from "@kor-travel-map/map-marker-react";
 import {
   MAP_MARKERS,
   clusterFlyZoom,
@@ -53,6 +50,7 @@ import {
   priceMarkerLabel,
   type ClusterPriceSummaryPoint,
 } from "@/lib/price-marker-label";
+import { markerPaint, type MarkerPaint } from "@/lib/marker-color";
 import { scheduleKstMidnightTicks } from "@/lib/price-freshness";
 import { isVWorldApiKeyConfigured, keylessMapStyle } from "@/lib/vworld-style";
 import {
@@ -292,31 +290,6 @@ function MapLongPress({
   return null;
 }
 
-/**
- * 마커 색 토큰 지원(design.md §Theme — 페이지 코드는 raw hex 대신 `var(--compare-a/b)`를 넘긴다).
- * `@kor-travel-map/map-marker-react`의 resolveMarkerColor는 hex/팔레트 키만 알므로,
- * `var(--…)` 참조는 그대로 DOM inline style에 넘겨 브라우저가 :root 토큰으로 해석하게 한다.
- * (WebGL geometry paint는 CSS 변수를 못 읽으므로 서버 팔레트 키/hex 경로는 그대로 둔다.)
- */
-function isCssVariableColor(value: string | null | undefined): value is string {
-  return typeof value === "string" && value.trim().startsWith("var(");
-}
-
-function markerColorValue(markerColor: string | null | undefined): string {
-  if (isCssVariableColor(markerColor)) return markerColor.trim();
-  return resolveMarkerColor(markerColor ?? null);
-}
-
-/** createMarkerElement가 var() 색을 기본색으로 떨어뜨린 경우 배경을 토큰 참조로 되돌린다. */
-function applyTokenMarkerColor(
-  element: HTMLElement,
-  markerColor: string | null | undefined,
-): void {
-  if (isCssVariableColor(markerColor)) {
-    element.style.background = markerColor.trim();
-  }
-}
-
 /** 선택 강조 outline — 불투명 focus 토큰(구 `hsl(var(--primary))`는 oklch 토큰과 호환되지 않는다). */
 const SELECTED_OUTLINE = "3px solid var(--focus)";
 
@@ -396,13 +369,12 @@ export function VWorldMarker({
     // click은 bindSelection 하나로만 단다(공용 factory의 onClick까지 주면 두 번 불린다).
     const element = createMarkerElement({
       markerIcon,
-      markerColor,
+      ...markerPaint(markerColor),
       size,
       title,
     });
     element.style.boxSizing = "border-box";
     if (size === MAP_MARKERS.placeSize) element.style.fontSize = `${MAP_MARKERS.placeIconSize}px`;
-    applyTokenMarkerColor(element, markerColor);
     if (clickable) {
       element.setAttribute("aria-label", title ?? "Feature marker");
       bindSelection(element, () => onClickRef.current?.());
@@ -646,7 +618,7 @@ const FEATURE_KIND_FALLBACK_COLORS: Record<string, string> = {
 };
 
 function coincidentEntryColor(entry: CoincidentEntry): string {
-  if (entry.marker_color) return resolveMarkerColor(entry.marker_color);
+  if (entry.marker_color) return markerPaint(entry.marker_color).color;
   return FEATURE_KIND_FALLBACK_COLORS[entry.kind] ?? "#64748b";
 }
 
@@ -680,7 +652,7 @@ function coincidentEntriesFromPointFeatures(
 }
 
 /** 마커 우상단에 겹침 개수 배지를 단다(클릭하면 선택 팝업이 뜬다는 신호). */
-function appendCountBadge(el: HTMLElement, count: number, color: string): void {
+function appendCountBadge(el: HTMLElement, count: number, paint: MarkerPaint): void {
   if (!el.style.position) el.style.position = "relative";
   const badge = document.createElement("div");
   badge.textContent = String(count);
@@ -692,8 +664,8 @@ function appendCountBadge(el: HTMLElement, count: number, color: string): void {
   badge.style.height = "16px";
   badge.style.padding = "0 3px";
   badge.style.borderRadius = "8px";
-  badge.style.background = color;
-  badge.style.color = "#ffffff";
+  badge.style.background = paint.color;
+  badge.style.color = paint.labelColor;
   badge.style.fontSize = "10px";
   badge.style.fontWeight = "700";
   badge.style.lineHeight = "16px";
@@ -726,20 +698,20 @@ function createFeatureMarkerElement({
 }): HTMLDivElement {
   const size = transport ? MAP_MARKERS.transportSize : MAP_MARKERS.placeSize;
   const iconSize = transport ? MAP_MARKERS.transportIconSize : MAP_MARKERS.placeIconSize;
+  const paint = markerPaint(markerColor);
   const icon = createMarkerElement({
     markerIcon,
-    markerColor,
+    ...paint,
     size,
     title,
   });
   icon.style.boxSizing = "border-box";
   icon.style.fontSize = `${iconSize}px`;
-  applyTokenMarkerColor(icon, markerColor);
   const markerLabel = priceLabel ?? null;
   if (!markerLabel) {
     if (onClick) bindSelection(icon, onClick);
     if (badgeCount && badgeCount > 1) {
-      appendCountBadge(icon, badgeCount, markerColorValue(markerColor));
+      appendCountBadge(icon, badgeCount, paint);
     } else if (placeName) {
       // 이름은 원 바깥에 두어 좌표 중심을 바꾸지 않는다. 같은 버튼으로 선택한다.
       const label = document.createElement("span");
@@ -756,7 +728,6 @@ function createFeatureMarkerElement({
     return icon;
   }
 
-  const color = markerColorValue(markerColor);
   // 아이콘이 좌표에 정확히 앵커링되도록 wrapper 박스를 아이콘 크기로 유지하고,
   // 라벨(가격)은 absolute로 아이콘 오른쪽에 띄운다. flex로 [icon][label]을 나열하면
   // maplibre 기본 center 앵커가 wrapper 중앙(=아이콘과 라벨 사이)을 좌표에 놓아, 아이콘이
@@ -783,7 +754,7 @@ function createFeatureMarkerElement({
   label.style.padding = "3px 6px";
   label.style.borderRadius = "6px";
   label.style.background = "rgba(255,255,255,0.96)";
-  label.style.border = `1px solid ${color}`;
+  label.style.border = `1px solid ${paint.color}`;
   label.style.boxShadow = "0 1px 4px rgba(0,0,0,0.24)";
   label.style.color = "#111827";
   label.style.fontSize = "11px";
@@ -796,7 +767,7 @@ function createFeatureMarkerElement({
   wrapper.append(icon, label);
   if (onClick) bindSelection(wrapper, onClick);
   if (badgeCount && badgeCount > 1) {
-    appendCountBadge(wrapper, badgeCount, color);
+    appendCountBadge(wrapper, badgeCount, paint);
   }
   return wrapper;
 }
@@ -848,7 +819,7 @@ function geometryFeature(
       name: feature.name,
       kind: feature.kind,
       category: feature.category ?? "",
-      color: resolveMarkerColor(markerColor),
+      color: markerPaint(markerColor).color,
       marker_color: markerColor,
       label: geometryLabel(feature),
       label_lon: feature.lon,

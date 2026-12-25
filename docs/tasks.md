@@ -372,6 +372,14 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   중복 검토의 제공자·데이터셋·카테고리와 이슈 유형은 맞췄다. 나머지 필터에는 "dedup status"처럼 영어 이름이 남아 있다. 이 이름으로 칸을 찾는 시험도 함께 고친다. 해제 조건은 acceptance.
 
+- [ ] T-UPLOAD-VALIDATION-KOREAN — **업로드 검증 결과에 남은 영어를 한국어로 바꾼다**
+
+  오프라인 업로드 화면의 검증 결과에 "issues"와 "preview"가 남아 있다. 해제 조건은 acceptance.
+
+- [ ] T-LEAVE-GUARD-DOUBLE-BACK — **저장 중에 뒤로 가기를 두 번 해도 확인 창이 남지 않게 한다**
+
+  확인 창이 떠 있는 동안 저장이 끝나고 뒤로 가기를 한 번 더 하면, 화면은 이동하고 창만 남을 수 있다. 자료를 잃지는 않는다. 해제 조건은 acceptance.
+
 **숲·산 이전(2026-12-22 소유자)** — 옮겨 간 weather·transport 문서 정리(`T-DOCS-MOVED`)는 `tasks-done.md`로 옮겼다. 전체 순서는 kor-travel-forest의 이전 계획이 정본이다.
 
 - [ ] T-FOREST-RETIRE — **숲·산 항목과 그 문서를 Map에서 지운다**
