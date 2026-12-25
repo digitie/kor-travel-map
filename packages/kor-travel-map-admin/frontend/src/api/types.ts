@@ -2930,7 +2930,7 @@ export interface paths {
         };
         /**
          * root 실행 타임라인
-         * @description import job hierarchy를 job별 nearest request anchor branch와 standalone partition으로 접어 root만 반환한다. keyset total order는 `(created_at DESC, id DESC, kind DESC)`이며 Dagster run은 각 root/대표 job의 `dagster_run_id`로만 연결한다. `sync_scope`는 `provider_dataset_id`를 함께 요구하며 dataset 기본 state의 logical scope alias를 적용한다. `load_batch_id`와 `parent_job_id`는 root의 전체 component membership에 대해 cursor/LIMIT 전에 적용한다.
+         * @description import job hierarchy를 job별 nearest request anchor branch와 standalone partition으로 접어 root만 반환한다. keyset total order는 `(created_at DESC, id DESC, kind DESC)`이고 `sort`를 주면 그 칸의 차례다. Dagster run은 각 root/대표 job의 `dagster_run_id`로만 연결한다. `sync_scope`는 `provider_dataset_id`를 함께 요구하며 dataset 기본 state의 logical scope alias를 적용한다. `load_batch_id`와 `parent_job_id`는 root의 전체 component membership에 대해 cursor/LIMIT 전에 적용한다.
          */
         get: operations["list_executions_v1_ops_pipeline_executions_get"];
         put?: never;
@@ -21582,6 +21582,10 @@ export interface operations {
                 q?: string | null;
                 page_size?: number;
                 cursor?: string | null;
+                /** @description 정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422). */
+                sort?: ("total_score" | "distance_m" | "status" | "feature_a_name" | "feature_b_name" | "created_at") | null;
+                /** @description 정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다. */
+                order?: ("asc" | "desc") | null;
             };
             header?: never;
             path?: never;
@@ -26851,9 +26855,17 @@ export interface operations {
                 severity?: ("info" | "warning" | "error" | "critical") | null;
                 violation_type?: string | null;
                 provider_dataset_id?: number | null;
+                /** @description 원천 이름(정확 일치) */
+                provider?: string | null;
+                /** @description 원천 자료 이름(정확 일치) */
+                dataset_key?: string | null;
                 feature_id?: string | null;
                 page_size?: number;
                 cursor?: string | null;
+                /** @description 정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422). */
+                sort?: ("detected_at" | "severity" | "status" | "violation_type") | null;
+                /** @description 정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다. */
+                order?: ("asc" | "desc") | null;
             };
             header?: {
                 /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
@@ -26899,6 +26911,10 @@ export interface operations {
                 severity_max?: ("OK" | "WARN" | "ERROR") | null;
                 page_size?: number;
                 cursor?: string | null;
+                /** @description 정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422). */
+                sort?: ("started_at" | "finished_at" | "severity_max" | "case_count") | null;
+                /** @description 정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다. */
+                order?: ("asc" | "desc") | null;
             };
             header?: {
                 /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
@@ -27610,6 +27626,10 @@ export interface operations {
                 q?: string | null;
                 page_size?: number;
                 cursor?: string | null;
+                /** @description 정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422). */
+                sort?: ("total_score" | "distance_m" | "status" | "feature_a_name" | "feature_b_name" | "created_at") | null;
+                /** @description 정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다. */
+                order?: ("asc" | "desc") | null;
             };
             header?: {
                 /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
@@ -28629,6 +28649,10 @@ export interface operations {
                 created_to?: string | null;
                 page_size?: number;
                 cursor?: string | null;
+                /** @description 정렬할 칸. 생략하면 기본 차례다. 빈 값은 방향과 상관없이 맨 뒤이고 같은 값은 id로 가른다. cursor는 받은 요청과 같은 정렬과 필터에만 쓸 수 있다(다르면 422). */
+                sort?: ("created_at" | "finished_at" | "status" | "progress" | "current_stage") | null;
+                /** @description 정렬 방향. `sort`가 있을 때만 받는다. 생략하면 칸마다 정한 방향이다. */
+                order?: ("asc" | "desc") | null;
             };
             header?: {
                 /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */

@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from itertools import permutations
 from typing import Any
 
 import pytest
@@ -238,6 +239,41 @@ def test_same_reference_date_tie_is_order_independent() -> None:
     second = select_city_park_rows([a, _YONGDUSAN_GU]).rows
     assert first == second
     assert len(first) == 1
+
+
+@pytest.mark.unit
+def test_split_keys_do_not_depend_on_row_order() -> None:
+    """지번이 겹치거나 없고 좌표 없는 행이 섞여도 줄 순서가 키와 남는 행을 바꾸지 않는다."""
+
+    def park(tag: str, lat: float | None, address: str | None, day: int = 1) -> _Park:
+        return _Park(
+            manage_no="41135-00006",
+            park_nm="탑골공원",
+            lnmadr=address,
+            latitude=lat,
+            longitude=None if lat is None else 127.15,
+            reference_date=date(2026, 1, day),
+            raw={"tag": tag},
+        )
+
+    rows = [
+        park("a", 37.40, "분당구 야탑동 195"),
+        park("b", 37.42, "분당구 야탑동 195"),
+        park("c", 37.44, None),
+        park("d", None, "분당구 야탑동 521", day=9),
+    ]
+    results = [
+        {key: item.raw["tag"] for item, key in select_city_park_rows(order).rows}
+        for order in permutations(rows)
+    ]
+    assert all(result == results[0] for result in results)
+    prefix = "41135-00006::탑골공원::"
+    assert results[0] == {
+        # 좌표 없는 "d"는 원문이 가장 앞선 "a"의 묶음에 붙고, 기준일이 늦어 그 행으로 남는다.
+        prefix + "분당구야탑동521": "d",
+        prefix + "분당구야탑동195": "b",
+        prefix + "37.4400,127.1500": "c",
+    }
 
 
 @pytest.mark.unit

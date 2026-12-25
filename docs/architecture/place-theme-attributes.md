@@ -352,8 +352,8 @@ action으로 내린다.
 
 필터는 EXISTS 세 표 조인이고 `source_links`·`source_entities`·`dataset_place_attributes` PK가
 받친다. 공개 검색은 `q`나 bbox가 필수라(`feature_repo.py:6890`) 무bbox 경로는 없다.
-`attribute_codes`는 페이지 행마다 같은 조인의 집계다. 필터가 있으면 술어는 **속성 쪽에서 출발하는 semi-join**이다(요청 코드의
-dataset → entity → link로 Feature 집합을 한 번 만든다) — 행마다 상관 anti-join을 돌면 전국 bbox에서 대부분의
+`attribute_codes`는 페이지 행마다 같은 조인의 집계다. 필터가 있으면 **속성 쪽에서 출발한다**(요청 코드의 dataset →
+entity → link로 id를 모아 정렬한 배열을 문장마다 한 번 만들고, 행마다 이분 탐색한다 — 2026-12-25). 행마다 상관 anti-join을 돌면 전국 bbox에서 대부분의
 행을 훑는다(적대 리뷰 High). 운영 크기 EXPLAIN·p95 측정은 R4 전 perf gate에 필터 변형을 더해 잰다(열린 일).
 
 ## 8. 기존 MCST Feature 전환

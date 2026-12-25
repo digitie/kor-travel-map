@@ -138,6 +138,19 @@ _EDITED_BY_460 = {
     for signature, (_sha, edits) in VISITOR_INFO._ROUTINES.items()
 }
 
+_PLACE_REFERENCE_SPEC = importlib.util.spec_from_file_location(
+    "place_reference_ownership", ROOT / "alembic/versions/490_place_reference_ownership.py"
+)
+assert _PLACE_REFERENCE_SPEC is not None
+assert _PLACE_REFERENCE_SPEC.loader is not None
+PLACE_REFERENCE = importlib.util.module_from_spec(_PLACE_REFERENCE_SPEC)
+_PLACE_REFERENCE_SPEC.loader.exec_module(PLACE_REFERENCE)
+#: 490이 바꾼 바늘 — 루틴 이름 → ((옛, 새), ...).
+_EDITED_BY_490 = {
+    signature.split("(", 1)[0]: edits
+    for signature, (_sha, edits) in PLACE_REFERENCE._ROUTINES.items()
+}
+
 
 @pytest.mark.parametrize("name", sorted(MIGRATION._ROUTINES))
 def test_head_is_exactly_revision_432_plus_the_reviewed_edits(name: str) -> None:
@@ -150,7 +163,8 @@ def test_head_is_exactly_revision_432_plus_the_reviewed_edits(name: str) -> None
         assert not re.search(rf"CREATE (?:FUNCTION|PROCEDURE) {re.escape(name)}\(", HEAD), name
         return
     body = _head_body(name)
-    for old, new in reversed(_EDITED_BY_460.get(name, ())):  # 435 뒤의 460 편집을 먼저 되돌린다
+    # 435 뒤의 편집을 나중 것부터 되돌린다.
+    for old, new in reversed((*_EDITED_BY_460.get(name, ()), *_EDITED_BY_490.get(name, ()))):
         assert body.count(new) == 1, (name, new[:60])
         body = body.replace(new, old, 1)
     retired = RETIREMENT._ROUTINES.get(name)

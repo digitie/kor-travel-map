@@ -166,7 +166,13 @@ def test_consistency_and_issue_lists_pass_filters(
     from kortravelmap.api.routers import ops as module
 
     async def _reports(_session: Any, **kwargs: Any) -> OpsConsistencyReportPage:
-        assert kwargs == {"severity_max": "WARN", "limit": 5, "cursor": None}
+        assert kwargs == {
+            "severity_max": "WARN",
+            "limit": 5,
+            "cursor": None,
+            "sort": "severity_max",
+            "order": "asc",
+        }
         return OpsConsistencyReportPage(items=(_report(),), next_cursor=None)
 
     async def _issues(_session: Any, **kwargs: Any) -> OpsIntegrityIssuePage:
@@ -175,20 +181,27 @@ def test_consistency_and_issue_lists_pass_filters(
             "severity": "error",
             "violation_type": "missing_coordinate",
             "provider_dataset_id": 42,
+            "provider": "python-mois-api",
+            "dataset_key": "mois_license_features_bulk",
             # 이 표면은 uuid 축이다 — 경계가 참조를 정본 키로 풀어 내려보낸다.
             "feature_id": _canonical("feature-1"),
             "limit": 5,
             "cursor": None,
+            "sort": "severity",
+            "order": None,
         }
         return OpsIntegrityIssuePage(items=(_issue(),), next_cursor=None)
 
     monkeypatch.setattr(module, "list_ops_consistency_reports", _reports)
     monkeypatch.setattr(module, "list_ops_integrity_issues", _issues)
-    reports = client.get("/v1/ops/consistency/reports?severity_max=WARN&page_size=5")
+    reports = client.get(
+        "/v1/ops/consistency/reports?severity_max=WARN&page_size=5&sort=severity_max&order=asc"
+    )
     issues = client.get(
         "/v1/ops/consistency/issues?status=open&severity=error&"
         "violation_type=missing_coordinate&provider_dataset_id=42&"
-        "feature_id=feature-1&page_size=5"
+        "feature_id=feature-1&page_size=5&sort=severity&"
+        "provider=python-mois-api&dataset_key=mois_license_features_bulk"
     )
 
     assert reports.status_code == 200
@@ -199,6 +212,8 @@ def test_consistency_and_issue_lists_pass_filters(
     assert issues.json()["data"]["items"][0]["message"] == "좌표 없음"
     assert issues.json()["data"]["items"][0]["last_seen_at"] == "2026-06-04T00:00:00Z"
     assert issues.json()["meta"]["page"]["page_size"] == 5
+    for path in ("consistency/reports", "consistency/issues", "dedup-reviews"):
+        assert client.get(f"/v1/ops/{path}?sort=payload").status_code == 422
 
 
 @pytest.mark.unit

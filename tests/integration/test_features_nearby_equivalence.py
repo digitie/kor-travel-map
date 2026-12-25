@@ -35,6 +35,7 @@ from kortravelmap.infra.feature_repo import (  # noqa: PLC2701 - oracleÂ·plan ê²
     place_attribute_filter_sql,
 )
 from kortravelmap.infra.poi_cache_target_repo import upsert_poi_cache_target
+from tests.integration._attribute_filter_before import attribute_filter_before
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -117,7 +118,7 @@ candidates AS (
      AND f.coord_5179 IS NOT NULL
      AND x_extension.ST_DWithin(f.coord_5179, t.coord_5179, t.radius_m)"""
     + _ORACLE_LATERAL
-    + place_attribute_filter_sql("f")
+    + attribute_filter_before(place_attribute_filter_sql("f"))
     + "\n"
     + _PUBLIC_ACTIVE_NOTICE_FILTER_SQL
     + "\n)\n"
@@ -148,7 +149,7 @@ candidates AS (
      AND f.coord_5179 IS NOT NULL
      AND x_extension.ST_DWithin(f.coord_5179, o.pt_5179, o.radius_m)"""
     + _ORACLE_LATERAL
-    + place_attribute_filter_sql("f")
+    + attribute_filter_before(place_attribute_filter_sql("f"))
     + "\n"
     + _PUBLIC_ACTIVE_NOTICE_FILTER_SQL
     + "\n)\n"

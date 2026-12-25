@@ -108,6 +108,12 @@ from kortravelmap.api.feature_update_schema import (
     FeatureUpdateRequestRecord,
     FeatureUpdateRequestRunNowRequest,
 )
+from kortravelmap.api.list_sort_params import (
+    LIST_ORDER_DESCRIPTION,
+    LIST_SORT_DESCRIPTION,
+    PipelineExecutionSort,
+    SortOrder,
+)
 from kortravelmap.api.ops_actions import ActionHttpResult, OpsActionService
 from kortravelmap.api.ops_operation_schema import OperationState
 from kortravelmap.api.pipeline_cancellation_http import (
@@ -1211,7 +1217,8 @@ def _parse_dagster_overview(
     description=(
         "import job hierarchy를 job별 nearest request anchor branch와 standalone "
         "partition으로 접어 root만 반환한다. keyset total order는 "
-        "`(created_at DESC, id DESC, kind DESC)`이며 Dagster run은 각 root/대표 job의 "
+        "`(created_at DESC, id DESC, kind DESC)`이고 `sort`를 주면 그 칸의 차례다. "
+        "Dagster run은 각 root/대표 job의 "
         "`dagster_run_id`로만 연결한다. `sync_scope`는 `provider_dataset_id`를 "
         "함께 요구하며 dataset 기본 state의 logical scope alias를 적용한다. "
         "`load_batch_id`와 `parent_job_id`는 root의 전체 component membership에 "
@@ -1251,6 +1258,11 @@ async def list_executions(
     created_to: Annotated[AwareDatetime | None, Query()] = None,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query()] = None,
+    sort: Annotated[
+        PipelineExecutionSort | None,
+        Query(description=LIST_SORT_DESCRIPTION),
+    ] = None,
+    order: Annotated[SortOrder | None, Query(description=LIST_ORDER_DESCRIPTION)] = None,
 ) -> PipelineExecutionsListResponse:
     started_at = perf_counter()
     try:
@@ -1276,6 +1288,8 @@ async def list_executions(
             created_to=created_to,
             limit=page_size,
             cursor=cursor,
+            sort=sort,
+            order=order,
         )
     except ValueError as exc:
         raise HTTPException(
@@ -1302,6 +1316,8 @@ async def list_executions(
                     ("parent_job_id", parent_job_id),
                     ("created_from", created_from),
                     ("created_to", created_to),
+                    ("sort", sort),
+                    ("order", order),
                 ),
             ),
         ),

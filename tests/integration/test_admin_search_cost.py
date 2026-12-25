@@ -113,7 +113,7 @@ async def test_unmatched_search_takes_candidate_path_without_source_records(
         main_sql, main_params = statements[1]
         # driver 문장이라 bind 이름은 없다 — 후보 절의 모양으로 가린다.
         assert "AS uuid[]" in main_sql, main_sql
-        assert "WITH base AS MATERIALIZED (" in main_sql, main_sql
+        assert "\nbase AS MATERIALIZED (" in main_sql, main_sql
         connection = await migrated_session.connection()
         result = await connection.exec_driver_sql(
             "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + main_sql, main_params

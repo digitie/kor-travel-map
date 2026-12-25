@@ -1385,7 +1385,7 @@ def _bbox_geometry_ids_sql() -> str:
 # ─── 장소 속성 (ADR-121) ─────────────────────────────────────────────────────
 # Feature F가 속성 A를 가진다 ⇔ F의 ``primary``/``enrichment`` source link 중 하나의 원천
 # entity (dataset, entity 유형)이 ``feature.dataset_place_attributes``에서 A에 묶여 있다.
-# 속성은 저장된 상태가 아니라 link에서 유도한다 — 읽기 경로는 모두 아래 두 fragment만 쓴다
+# 속성은 저장된 상태가 아니라 link에서 유도한다 — 읽기 경로는 모두 아래 fragment만 쓴다
 # (공개 읽기 SQL 열거 테스트가 fragment가 빠진 경로를 잡는다).
 
 #: 속성을 만드는 link 역할(ADR-121 §4.3). ``secondary`` 등 다른 역할은 속성을 만들지 않는다.
@@ -1395,24 +1395,22 @@ _PLACE_ATTRIBUTE_ROLES_SQL: Final[str] = ", ".join(
 )
 
 
-def place_attribute_filter_sql(feature_alias: str, param: str = "attributes") -> str:
-    """요청 속성 코드를 **모두**(AND) 가진 Feature만 남기는 술어(ADR-121 §7.1).
+def attribute_features_cte_sql(param: str = "attributes") -> str:
+    """``attribute_features(ids)`` — 요청 속성 코드를 **모두**(AND) 가진 장소 id의 정렬된 배열.
 
-    ``:{param}``은 ``text[]``다. NULL이면 술어가 단락돼 다른 조회 계획에 영향이 없다.
-    코드가 있으면 **속성 쪽에서 출발하는 semi-join**이다 — 속성 집합(MCST link)은 작고 bbox는
-    전국일 수 있으므로, 행마다 상관 anti-join을 도는 대신 요청 코드의 dataset → entity
-    (``idx_source_entities_provider_dataset``) → link(``idx_source_links_entity``)로 Feature 집합을
-    한 번 만들고(hashed SubPlan) 코드 수가 모두 맞는 Feature만 남긴다(적대 리뷰 High). 앞에
-    ``AND``를 붙이지 않은 괄호 술어를 돌려준다.
+    ``place_attribute_filter_sql``을 쓰는 문장마다 ``WITH``에 한 번 싣는다. 요청 코드의 dataset →
+    entity(``idx_source_entities_provider_dataset``) → link(``idx_source_links_entity``)로 속성
+    쪽에서 출발한다. 코드가 없는 요청은 아래 술어가 단락돼 이 CTE를 돌지 않는다.
+
+    id를 모으는 단계와 정렬하는 단계를 두 CTE로 나눈다. 묶음 조회는 ``enable_sort = off``로 도는데,
+    한 단계로 두면 정렬을 피하려고 link 전체를 id 순서로 훑는 계획을 고른다.
     """
-    if not feature_alias.isidentifier():
-        raise ValueError("feature alias must be a SQL identifier")
     if not param.isidentifier():
         raise ValueError("bind parameter must be a SQL identifier")
-    return f"""(
-    CAST(:{param} AS text[]) IS NULL
-    OR {feature_alias}.feature_id IN (
-      SELECT attr_link.feature_id
+    return f"""attribute_feature_rows AS MATERIALIZED (
+    SELECT tagged.feature_id
+    FROM (
+      SELECT DISTINCT attr_link.feature_id, attr_map.attribute_code
       FROM feature.dataset_place_attributes AS attr_map
       JOIN provider_sync.source_entities AS attr_entity
         ON attr_entity.provider_dataset_id = attr_map.provider_dataset_id
@@ -1421,12 +1419,43 @@ def place_attribute_filter_sql(feature_alias: str, param: str = "attributes") ->
         ON attr_link.source_entity_key = attr_entity.source_entity_key
       WHERE attr_map.attribute_code = ANY(CAST(:{param} AS text[]))
         AND attr_link.source_role IN ({_PLACE_ATTRIBUTE_ROLES_SQL})
-      GROUP BY attr_link.feature_id
-      HAVING count(DISTINCT attr_map.attribute_code) = (
-        SELECT count(DISTINCT wanted_attribute.code)
-        FROM unnest(CAST(:{param} AS text[])) AS wanted_attribute(code)
-      )
+    ) AS tagged
+    GROUP BY tagged.feature_id
+    HAVING count(tagged.attribute_code) = (
+      SELECT count(DISTINCT wanted_attribute.code)
+      FROM unnest(CAST(:{param} AS text[])) AS wanted_attribute(code)
     )
+),
+attribute_features AS MATERIALIZED (
+    SELECT array_agg(feature_id ORDER BY feature_id) AS ids
+    FROM attribute_feature_rows
+)"""
+
+
+def place_attribute_filter_sql(feature_alias: str, param: str = "attributes") -> str:
+    """요청 속성 코드를 **모두**(AND) 가진 Feature만 남기는 술어(ADR-121 §7.1).
+
+    ``:{param}``은 ``text[]``다. NULL이면 술어가 단락돼 다른 조회 계획에 영향이 없다. 같은 문장의
+    ``WITH``에 ``attribute_features_cte_sql``이 있어야 한다. 앞에 ``AND``를 붙이지 않은 괄호 술어를
+    돌려준다.
+
+    - ``IN (하위 조회)``로 두지 않는다. planner는 id 집합이 ``work_mem``에 든다고 볼 때만 hash로
+      만든다. 통계나 ``work_mem``이 달라져 그 판단이 바뀌면 후보 행마다 집합을 처음부터 훑는다.
+      정렬한 배열은 크기와 상관없이 이분 탐색하고, 갈래가 여럿이어도 한 번만 만든다.
+    - ``COALESCE``는 planner의 추정을 위한 것이다. ``=``를 그대로 두면 한 행만 남는다고 보고 정렬·
+      ``LIMIT``이 있는 조회의 계획이 바뀐다. 감싸면 종전 하위 조회와 같은 기본값(절반)으로 본다.
+    - ``Gather``로 나눠 읽는 갈래 안에는 두지 않는다. CTE를 읽는 InitPlan이 그 갈래에 붙으면 갈래가
+      parallel worker로 내려가지 못한다. 묶음 조회는 갈래를 합친 뒤에 건다.
+    """
+    if not feature_alias.isidentifier():
+        raise ValueError("feature alias must be a SQL identifier")
+    if not param.isidentifier():
+        raise ValueError("bind parameter must be a SQL identifier")
+    ids = "(SELECT ids FROM attribute_features)"
+    feature_id = f"{feature_alias}.feature_id"
+    return f"""(
+    CAST(:{param} AS text[]) IS NULL
+    OR COALESCE(({ids})[width_bucket({feature_id}, {ids})] = {feature_id}, FALSE)
   )"""
 
 
@@ -1635,9 +1664,10 @@ WHERE COALESCE(fps.provider, '') = 'kor-travel-concierge-youtube'
 """
 
 
-def _source_selection_sql(feature_alias: str) -> str:
+def _source_selection_sql(feature_alias: str, *, attributes: bool = True) -> str:
     if not feature_alias.isidentifier():
         raise ValueError("feature alias must be a SQL identifier")
+    attribute_sql = f"\n  AND {place_attribute_filter_sql(feature_alias)}" if attributes else ""
     return f"""
   AND (
     CAST(:providers AS text[]) IS NULL
@@ -1652,8 +1682,7 @@ def _source_selection_sql(feature_alias: str) -> str:
         AND pl.source_role = 'primary'
         AND pd.provider = ANY(CAST(:providers AS text[]))
     )
-  )
-  AND {place_attribute_filter_sql(feature_alias)}
+  ){attribute_sql}
 """
 
 
@@ -1756,7 +1785,9 @@ async def public_place_videos(
     return list(videos.values())
 
 
-def _bbox_attribute_filter_sql(feature_alias: str, *, discovery: bool = True) -> str:
+def _bbox_attribute_filter_sql(
+    feature_alias: str, *, discovery: bool = True, attributes: bool = True
+) -> str:
     """kind/category/provider/장소 속성/선택자 공통 필터 (items 경량/geometry + cluster 공유).
 
     세 변형이 같은 SQL을 재사용해 이중 복제를 제거한다(ADR-073 D-9-4). NULL 배열이면
@@ -1767,7 +1798,8 @@ def _bbox_attribute_filter_sql(feature_alias: str, *, discovery: bool = True) ->
     사라질 때까지 남는다(한 요청에 둘을 섞지 않는다 — API가 422로 막는다).
 
     ``discovery=False``는 행사도 장소도 없는 갈래에 쓴다. 끝난 행사와 겹치는 공항을 빼는 조건은
-    그 갈래에서 늘 참인데, 계획 시간만 갈래마다 더 든다.
+    그 갈래에서 늘 참인데, 계획 시간만 갈래마다 더 든다. ``attributes=False``는 장소 속성을 갈래를
+    합친 뒤에 거르는 묶음 조회의 병렬 갈래에 쓴다.
     """
     if not feature_alias.isidentifier():
         raise ValueError("feature alias must be a SQL identifier")
@@ -1778,7 +1810,7 @@ def _bbox_attribute_filter_sql(feature_alias: str, *, discovery: bool = True) ->
     CAST(:categories AS text[]) IS NULL
     OR {feature_alias}.category = ANY(CAST(:categories AS text[]))
   ){_feature_match_filter_sql(feature_alias)}{discovery_sql}
-{_source_selection_sql(feature_alias)}
+{_source_selection_sql(feature_alias, attributes=attributes)}
 """
 
 
@@ -1922,7 +1954,8 @@ _BBOX_GEOMETRY_ARM_SQL: Final[str] = _bbox_picked_arm_sql(
     f"""cluster_point.kind IN ('route', 'area')
       AND cluster_point.feature_id = ANY ({_bbox_geometry_ids_sql()})""",
 )
-_BBOX_PICKED_CTE: Final[str] = f"""{_video_repeats_ctes_sql(None)},
+_BBOX_PICKED_CTE: Final[str] = f"""{attribute_features_cte_sql()},
+{_video_repeats_ctes_sql(None)},
 picked AS MATERIALIZED (
     SELECT feature_id FROM (
     {_BBOX_POINT_ARM_SQL}
@@ -2085,7 +2118,7 @@ def _cluster_bbox_sql(code_col: str, *, include_geometry_arm: bool = True) -> st
       AND cluster_point.{code_col} IS NOT NULL
       AND cluster_point.coord IS NOT NULL
       AND cluster_point.coord OPERATOR(x_extension.&&) {env}
-{_bbox_attribute_filter_sql("cluster_point")}"""
+{_bbox_attribute_filter_sql("cluster_point", attributes=False)}"""
     notice_rows = f"""
   SELECT
       f.{code_col},
@@ -2131,10 +2164,12 @@ SELECT g.*,
 FROM grouped AS g
 ORDER BY g.feature_count DESC, g.cluster_key
 """
-    repeats = _video_repeats_ctes_sql(code_col)
+    repeats = f"{attribute_features_cte_sql()},\n{_video_repeats_ctes_sql(code_col)}"
     # 갈래 안이 아니라 합친 뒤에 건다. 안에 두면 배열을 만드는 InitPlan이 그 갈래에 붙어 갈래가
     # parallel worker로 내려가지 못한다. 겹치는 id는 장소뿐이라 route/area에는 영향이 없다.
-    not_repeat = _not_video_repeat_sql("feature_id")
+    # 장소 속성도 같은 까닭으로 합친 뒤에 거른다.
+    member_filter = f"""{_not_video_repeat_sql("feature_id")}
+    AND {place_attribute_filter_sql("parallel_safe_rows")}"""
     if not include_geometry_arm:
         return f"""
 WITH {repeats},
@@ -2143,7 +2178,7 @@ arm_totals AS (
          count(*) AS n, count(lon) AS n_coord, sum(lon) AS sum_lon, sum(lat) AS sum_lat
   FROM ({point_rows}
   ) AS parallel_safe_rows
-  WHERE {not_repeat}
+  WHERE {member_filter}
   GROUP BY cluster_key
   UNION ALL{notice_rows}
 )""" + final
@@ -2197,9 +2232,9 @@ arm_totals AS (
         x_extension.ST_Y(cluster_point.marker_point)
     FROM feature.feature_cluster_points AS cluster_point
     WHERE {inside}{geometry_filter}
-{_bbox_attribute_filter_sql("cluster_point")}
+{_bbox_attribute_filter_sql("cluster_point", attributes=False)}
   ) AS parallel_safe_rows
-  WHERE {not_repeat}
+  WHERE {member_filter}
   GROUP BY cluster_key
   UNION ALL
   SELECT
@@ -2405,7 +2440,8 @@ async def cluster_features_in_bbox(
 
 
 _FEATURE_SEARCH_CTE_SQL: Final[str] = f"""
-WITH candidates AS (
+WITH {attribute_features_cte_sql()},
+candidates AS (
     SELECT
         f.feature_id,
         CAST(f.feature_uuid AS text) AS feature_uuid,
@@ -2903,7 +2939,8 @@ def _feature_search_score_cte(
         else ""
     )
     return f"""
-WITH name_candidates AS MATERIALIZED (
+WITH {attribute_features_cte_sql()},
+name_candidates AS MATERIALIZED (
     SELECT
         f.feature_id,
         CAST(f.feature_uuid AS text) AS feature_uuid,
@@ -3497,6 +3534,7 @@ def _nearby_sql(origin: str, *, sort: str) -> str:
     return (
         _NEARBY_ORIGINS[origin]
         + f""",
+{attribute_features_cte_sql()},
 page AS (
   SELECT candidate.*
   FROM (
@@ -4276,6 +4314,31 @@ class BaseReprojectionDrain:
             base_reprojection_skipped=self.skipped,
             base_reprojection_failed=self.failed,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class BaseReprojectionBacklog:
+    """재투영 대기열의 상태. ``held``는 다섯 번 실패해 하루에 한 번만 다시 시도하는 행 수다."""
+
+    queued: int
+    held: int
+    oldest_age_seconds: int
+
+
+async def read_base_reprojection_backlog(session: AsyncSession) -> BaseReprojectionBacklog:
+    """대기열의 행 수, 보류 수, 가장 오래된 행의 나이. 읽기 전용."""
+    row = (
+        await session.execute(
+            text(
+                "SELECT count(*) AS queued, count(*) FILTER (WHERE attempts >= 5) AS held, "
+                "       COALESCE(EXTRACT(EPOCH FROM now() - min(queued_at)), 0) AS oldest "
+                "FROM feature.feature_base_reprojection_queue"
+            )
+        )
+    ).mappings().one()
+    return BaseReprojectionBacklog(
+        queued=int(row["queued"]), held=int(row["held"]), oldest_age_seconds=int(row["oldest"])
+    )
 
 
 async def drain_base_reprojection(
@@ -5495,6 +5558,10 @@ _COORDINATE_BACKFILL_SCOPES: Final[frozenset[tuple[str, str]]] = frozenset({
     ("python-krheritage-api", "krheritage_event_list"),
     # 원천에 좌표가 없다. 지오코더가 한 번 답하지 못한 곳도 다음 수집에서 채워 중복 비교에 들어간다.
     ("python-datagokr-api", "datagokr_visiting_breweries"),
+    ("data.go.kr-standard", "standard_special_streets"),
+    ("data.go.kr-standard", "datagokr_traditional_markets"),
+    ("data.go.kr-standard", "datagokr_city_parks"),
+    ("data.go.kr-standard", "datagokr_rural_experience_villages"),
 })
 
 _STORED_COORD_IS_NULL_SQL: Final[str] = """
@@ -5516,16 +5583,24 @@ def _source_lacks_coordinate(raw_data: Mapping[str, Any]) -> bool:
         return True
 
 
+def _coordinate_found_by_address(bundle: FeatureBundle) -> bool:
+    """원천에 좌표가 없는 행의 점을 이번 변환이 주소로 찾았는가."""
+    record = bundle.source_record
+    return bundle.feature.coord is not None and (
+        # MOIS는 주소로 점을 찾을 행에만 이 표식을 싣는다(``providers.mois``).
+        "coord_rule" in record.raw_data
+        or (
+            (record.provider, record.dataset_key) in _COORDINATE_BACKFILL_SCOPES
+            and _source_lacks_coordinate(record.raw_data)
+        )
+    )
+
+
 async def _needs_coordinate_backfill(
     session: AsyncSession, bundle: FeatureBundle, *, feature_id: str
 ) -> bool:
     """같은 원본의 기존 행에 이번 변환이 찾은 좌표를 채워야 하는가(#1459 §4)."""
-    scope = (bundle.source_record.provider, bundle.source_record.dataset_key)
-    if (
-        scope not in _COORDINATE_BACKFILL_SCOPES
-        or bundle.feature.coord is None
-        or not _source_lacks_coordinate(bundle.source_record.raw_data)
-    ):
+    if not _coordinate_found_by_address(bundle):
         return False
     stored_is_null = (
         await session.execute(text(_STORED_COORD_IS_NULL_SQL), {"feature_id": feature_id})
@@ -5544,6 +5619,19 @@ SELECT EXISTS (
 """
 
 
+def _is_north_korea_heritage_without_coordinate(bundle: FeatureBundle) -> bool:
+    raw = bundle.source_record.raw_data
+    location = raw.get("location_text")
+    return (
+        (bundle.source_record.provider, bundle.source_record.dataset_key)
+        == ("python-krheritage-api", "krheritage_heritage_features")
+        and bundle.feature.coord is None
+        and _source_lacks_coordinate(raw)
+        and isinstance(location, str)
+        and is_north_korea_address(location)
+    )
+
+
 async def _needs_coordinate_withdrawal(
     session: AsyncSession, bundle: FeatureBundle, *, feature_id: str, source_entity_key: str
 ) -> bool:
@@ -5556,16 +5644,7 @@ async def _needs_coordinate_withdrawal(
     이 원천이 적은 값(base)만 본다. 사람이 고친 좌표는 base가 아니라서 그대로 남고, 한 번 걷으면
     다시 쓰지 않는다.
     """
-    raw = bundle.source_record.raw_data
-    location = raw.get("location_text")
-    if (
-        (bundle.source_record.provider, bundle.source_record.dataset_key)
-        != ("python-krheritage-api", "krheritage_heritage_features")
-        or bundle.feature.coord is not None
-        or not _source_lacks_coordinate(raw)
-        or not isinstance(location, str)
-        or not is_north_korea_address(location)
-    ):
+    if not _is_north_korea_heritage_without_coordinate(bundle):
         return False
     return bool(
         await session.scalar(
@@ -6406,7 +6485,8 @@ def _reobserve_candidate(session: AsyncSession, bundle: FeatureBundle) -> bool:
         or bundle.source_link.source_role.value != "primary"
         or bundle.feature.lifecycle_state != "active"
         or not bundle.feature.provider_natural_key
-        or scope in _COORDINATE_BACKFILL_SCOPES
+        or _coordinate_found_by_address(bundle)
+        or _is_north_korea_heritage_without_coordinate(bundle)
         or scope in _CATEGORY_REPROJECTION_SCOPES
         or scope in _EVENT_QUALITY_SCOPES
         or provider_field_shadow_enabled(
@@ -6536,7 +6616,7 @@ class ProviderEntityReobservationConflict(RuntimeError):
 #: 이미 같은 payload로 적재되어 있고, 그 primary feature가 active인 entity.
 #:
 #: ``load_bundle``이 같은 record를 다시 받았을 때 **아무것도 바꾸지 않는** 조건과 같다(단
-#: ``_COORDINATE_BACKFILL_SCOPES``의 좌표 backfill은 예외다 — 그 dataset은 이 경로를 쓰지 않는다).
+#: 점이 없는 행의 좌표 채움은 예외다 — geo 토큰이 바뀐 뒤 한 번은 아래 조건이 그 행을 뺀다).
 #: head의 current record가 같은 payload hash면 ``became_current``가 거짓이라 feature 본문을
 #: 다시 쓰지 않고, feature가 active면 provider lifecycle 전이도 없다. 그 경우 남는 효과는
 #: 관측 시각 전진뿐이고, 그것은 :data:`_REOBSERVE_UNCHANGED_SQL`이 맡는다.
@@ -6567,7 +6647,9 @@ wanted AS (
           AND link.source_role = 'primary'
           AND feature.lifecycle_state = 'active'
           -- ADR-109 결정 4: 현재 geo 토큰이 있으면 스탬프가 그 토큰이거나 `not_called`인 행만
-          -- "그대로"다. 스탬프가 없거나 옛 토큰(`called|geocoded`)이면 다시 변환한다.
+          -- "그대로"다. 스탬프가 없거나 옛 토큰(`called|geocoded`)이면 다시 변환한다. 점이 없는
+          -- 행은 `not_called`여도 토큰마다 한 번 다시 변환해 주소로 좌표를 묻는다. 여전히 못 찾으면
+          -- 스탬프만 현재 토큰이 되어 같은 토큰에서는 다시 묻지 않는다.
           AND (
               CAST(:current_data_token AS text) IS NULL
               OR EXISTS (
@@ -6575,7 +6657,7 @@ wanted AS (
                   FROM feature.feature_geocode_stamps AS stamp
                   WHERE stamp.feature_id = feature.feature_id
                     AND (
-                        stamp.reverse_outcome = 'not_called'
+                        (stamp.reverse_outcome = 'not_called' AND feature.coord IS NOT NULL)
                         OR stamp.geo_data_token = CAST(:current_data_token AS text)
                     )
               )

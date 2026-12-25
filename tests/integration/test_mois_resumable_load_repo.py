@@ -9,12 +9,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import text
 
-from kortravelmap.dto import kst_now
+from kortravelmap.dto import Address, Coordinate, kst_now
+from kortravelmap.dto.geo_dataset import DatasetRef, GeoApplied, GeoLoadContext
 from kortravelmap.infra.feature_repo import (
     ProviderEntityReobservationConflict,
     find_unchanged_active_source_entities,
@@ -202,6 +204,76 @@ async def test_reobservation_moves_time_forward_once_and_detects_drift(
         await reobserve_unchanged_source_entities(
             migrated_session, payload_hashes=stale, observed_at=later, **_KW
         )
+
+
+async def test_unlocated_rows_are_asked_once_per_geo_release(
+    migrated_session: AsyncSession,
+) -> None:
+    """주소로 점을 못 찾은 행은 원본이 그대로여도 geo 자료가 바뀌면 한 번 다시 묻는다."""
+    road = "서울특별시 종로구 세종대로 209"
+    lost, found = (
+        _Record("bakeries", f"forward-{n}", lon=None, lat=None, road_address=road) for n in "ab"
+    )
+    located = _Record("bakeries", "forward-c", road_address=road)
+    records = [lost, found, located]
+    hashes = _hashes(records)
+    ids = [license_source_entity_id(record) for record in records]
+    answer: Coordinate | None = None
+
+    async def _geocode(_address: Address) -> Coordinate | None:
+        return answer
+
+    async def _load_with(token: str, targets: list[_Record]) -> None:
+        bundles = await license_records_to_bundles(
+            targets,
+            fetched_at=kst_now(),
+            dataset_key=DATASET_KEY_BULK,
+            address_geocoder=_geocode,
+        )
+        await load_bundles(
+            migrated_session,
+            bundles,
+            geo=GeoLoadContext(
+                geo_applied=GeoApplied(reverse=True, geocode=False),
+                current_dataset=DatasetRef(
+                    version_token="dv1-" + token * 32, data_token="dd1-" + token * 32
+                ),
+                observed_data_tokens=frozenset(),
+            ),
+        )
+
+    async def _unchanged(token: str) -> frozenset[str]:
+        return await find_unchanged_active_source_entities(
+            migrated_session,
+            payload_hashes=hashes,
+            current_data_token="dd1-" + token * 32,
+            **_KW,
+        )
+
+    async def _points() -> list[bool]:
+        rows = await migrated_session.execute(
+            text(
+                "SELECT entity.source_entity_id, feature.coord IS NOT NULL "
+                "FROM provider_sync.source_entities AS entity "
+                "JOIN provider_sync.source_links AS link USING (source_entity_key) "
+                "JOIN feature.features AS feature USING (feature_id) "
+                "WHERE entity.source_entity_id = ANY(CAST(:ids AS text[])) ORDER BY 1"
+            ),
+            {"ids": ids},
+        )
+        return [bool(row[1]) for row in rows]
+
+    await _load_with("a", records)
+    assert await _points() == [False, False, True]
+    assert await _unchanged("a") == frozenset(ids), "같은 geo 자료에서는 다시 묻지 않는다"
+    assert await _unchanged("b") == {ids[2]}, "좌표가 있는 행은 다시 묻지 않는다"
+
+    await _load_with("b", [lost])
+    answer = Coordinate(lon=Decimal("126.9769"), lat=Decimal("37.5759"))
+    await _load_with("b", [found])
+    assert await _points() == [False, True, True]
+    assert await _unchanged("b") == frozenset(ids)
+    assert await _unchanged("c") == {ids[1], ids[2]}
 
 
 async def test_empty_inputs_do_not_touch_the_database(

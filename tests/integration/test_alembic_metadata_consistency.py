@@ -426,6 +426,10 @@ async def test_downgrade_to_an_older_image_keeps_the_pause(
                 )
         assert await _raw_version(admin_dsn) == (_HEAD,)
         assert await paused() == 0
+        # 490을 내리면 표는 그대로고 두 루틴의 본문과 별칭만 돌아간다.
+        await asyncio.to_thread(command.downgrade, config, "489_public_api_key_limits")
+        assert await _raw_version(admin_dsn) == ("489_public_api_key_limits",)
+        assert await tables() == head_tables
         # 489를 내리면 공개 키의 사용량 표 두 개만 사라진다.
         await asyncio.to_thread(command.downgrade, config, "488_common_admin_tables")
         assert await _raw_version(admin_dsn) == ("488_common_admin_tables",)

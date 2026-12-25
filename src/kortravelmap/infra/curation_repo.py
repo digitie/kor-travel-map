@@ -43,6 +43,7 @@ from kortravelmap.infra.feature_repo import (
     public_active_notice_filter_sql,
 )
 from kortravelmap.infra.feature_subtype import write_subtype
+from kortravelmap.infra.travel_collections import is_collected_item
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -4173,6 +4174,11 @@ async def patch_curation_item_command(
         and desired["place_name"]
     ):
         raise ValueError("curation item identity and place_name must not be empty")
+    if (desired["external_item_id"], desired["external_component_id"]) != (
+        current.external_item_id,
+        current.external_component_id,
+    ) and await is_collected_item(session, collection_id, current.external_item_id):
+        raise ValueError("수집한 항목의 외부 식별자는 원천이 정한 값이라 바꿀 수 없습니다.")
     if desired["status"] not in {"candidate", "included", "rejected"}:
         raise ValueError("invalid curation item status")
     if desired["curation_relation"] not in _RELATIONS:

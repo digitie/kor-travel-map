@@ -22,6 +22,7 @@ from sqlalchemy import text
 
 from kortravelmap.core.pipeline_cancellation_states import PipelineCancellationStatus
 from kortravelmap.core.sync_scope import parse_canonical_sync_scope
+from kortravelmap.infra.list_sort import ListSort, SortColumn, SortOrder, resolve_list_sort
 from kortravelmap.infra.pipeline_cancellation_repo import PipelineCancellationSummary
 from kortravelmap.infra.pipeline_lineage import (
     PIPELINE_LINEAGE_BODY_SQL,
@@ -777,7 +778,32 @@ scoped_job_seeds AS MATERIALIZED (
     + _SCOPED_COMPONENT_SOURCE_BODY_SQL
 )
 
-_LIST_EXECUTIONS_BODY_SQL: Final[str] = """
+def _list_executions_body_sql(sort: ListSort | None = None) -> str:
+    keyset = (
+        sort.keyset_sql
+        if sort
+        else """(
+        CAST(:cursor_created_at AS timestamptz) IS NULL
+        OR (root.created_at, root.id, root.kind) < (
+          CAST(:cursor_created_at AS timestamptz),
+          CAST(:cursor_id AS uuid),
+          CAST(:cursor_item_kind AS text)
+        )
+      )"""
+    )
+    page_order = (
+        sort.order_by_sql if sort else "root.created_at DESC, root.id DESC, root.kind DESC"
+    )
+    page_key = (
+        f", {sort.key_sql} AS sort_key, row_number() OVER (ORDER BY {page_order}) AS sort_rank"
+        if sort
+        else ""
+    )
+    result_key = "\n    page.sort_key," if sort else ""
+    result_order = (
+        "page.sort_rank" if sort else "page.created_at DESC, page.id DESC, page.kind DESC"
+    )
+    return f"""
 filtered_roots AS (
     SELECT root.*
     FROM roots_with_identity AS root
@@ -831,22 +857,15 @@ filtered_roots AS (
             AND member.parent_job_id = CAST(:parent_job_id AS uuid)
         )
       )
-      AND (
-        CAST(:cursor_created_at AS timestamptz) IS NULL
-        OR (root.created_at, root.id, root.kind) < (
-          CAST(:cursor_created_at AS timestamptz),
-          CAST(:cursor_id AS uuid),
-          CAST(:cursor_item_kind AS text)
-        )
-      )
+      AND {keyset}
 ),
 page_roots AS (
-    SELECT *
-    FROM filtered_roots
-    ORDER BY created_at DESC, id DESC, kind DESC
+    SELECT root.*{page_key}
+    FROM filtered_roots AS root
+    ORDER BY {page_order}
     LIMIT :page_limit
 )
-SELECT
+SELECT{result_key}
     page.kind,
     page.id,
     page.status,
@@ -914,8 +933,20 @@ LEFT JOIN LATERAL (
         attempt.cancellation_id DESC
     LIMIT 1
 ) AS cancellation ON true
-ORDER BY page.created_at DESC, page.id DESC, page.kind DESC
+ORDER BY {result_order}
 """
+
+
+_LIST_EXECUTIONS_BODY_SQL: Final[str] = _list_executions_body_sql()
+
+#: 정렬 칸. ``status``는 목록에 보이는 root 상태다.
+_EXECUTION_SORTS: Final[dict[str, SortColumn]] = {
+    "created_at": SortColumn("root.created_at", "timestamptz", "desc"),
+    "finished_at": SortColumn("root.finished_at", "timestamptz", "desc"),
+    "status": SortColumn('root.status::text COLLATE "C"', "text", "asc"),
+    "progress": SortColumn("root.progress", "integer", "desc"),
+    "current_stage": SortColumn('root.current_stage::text COLLATE "C"', "text", "asc"),
+}
 
 _LIST_EXECUTIONS_SQL: Final[str] = (
     "WITH RECURSIVE\n"
@@ -1330,6 +1361,8 @@ async def list_pipeline_executions(
     created_to: datetime | None = None,
     limit: int = 50,
     cursor: str | None = None,
+    sort: str | None = None,
+    order: SortOrder | None = None,
 ) -> PipelineExecutionPage:
     """root 실행 목록 — ``(created_at DESC, id DESC, kind DESC)`` cursor.
 
@@ -1373,8 +1406,17 @@ async def list_pipeline_executions(
         created_from=created_from,
         created_to=created_to,
     )
+    list_sort = resolve_list_sort(
+        list_name="pipeline_executions_sorted",
+        columns=_EXECUTION_SORTS,
+        id_columns=(("root.id", "uuid"), ("root.kind", "text")),
+        sort=sort,
+        order=order,
+        cursor=cursor,
+        filters={"filters": filter_fingerprint},
+    )
     cursor_created_at, cursor_id, cursor_item_kind = _decode_cursor(
-        cursor,
+        cursor if list_sort is None else None,
         filter_fingerprint=filter_fingerprint,
     )
     if normalized_load_batch_id is not None or normalized_parent_job_id is not None:
@@ -1385,6 +1427,10 @@ async def list_pipeline_executions(
         # 단일 canonical dataset 경로: identity-scoped source가 root_id로
         # 좁힌다(detail 포함).
         query = _LIST_EXECUTIONS_SQL
+    if list_sort is not None:
+        query = query.removesuffix(_LIST_EXECUTIONS_BODY_SQL) + _list_executions_body_sql(
+            list_sort
+        )
     params: dict[str, Any] = {
         "kind": kind,
         "status": status,
@@ -1396,23 +1442,32 @@ async def list_pipeline_executions(
         "parent_job_id": normalized_parent_job_id,
         "created_from": created_from,
         "created_to": created_to,
-        "cursor_created_at": cursor_created_at,
-        "cursor_id": cursor_id,
-        "cursor_item_kind": cursor_item_kind,
         "page_limit": page_size + 1,
+        **(
+            list_sort.params
+            if list_sort is not None
+            else {
+                "cursor_created_at": cursor_created_at,
+                "cursor_id": cursor_id,
+                "cursor_item_kind": cursor_item_kind,
+            }
+        ),
     }
     rows = (await session.execute(text(query), params)).all()
     items = tuple(_row_to_execution(row) for row in rows[:page_size])
-    next_cursor = (
-        _encode_cursor(
-            at=items[-1].created_at,
-            key=items[-1].id,
-            item_kind=items[-1].kind,
-            filter_fingerprint=filter_fingerprint,
+    next_cursor: str | None = None
+    if len(rows) > page_size:
+        last = items[-1]
+        next_cursor = (
+            list_sort.cursor(value=rows[page_size - 1].sort_key, ids=(last.id, last.kind))
+            if list_sort is not None
+            else _encode_cursor(
+                at=last.created_at,
+                key=last.id,
+                item_kind=last.kind,
+                filter_fingerprint=filter_fingerprint,
+            )
         )
-        if len(rows) > page_size and items
-        else None
-    )
     return PipelineExecutionPage(items=items, next_cursor=next_cursor)
 
 

@@ -28,6 +28,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.api.db import get_read_snapshot_session, get_session
+from kortravelmap.api.list_sort_params import (
+    LIST_ORDER_DESCRIPTION,
+    LIST_SORT_DESCRIPTION,
+    ConsistencyReportSort,
+    IntegrityIssueSort,
+    SortOrder,
+)
 from kortravelmap.api.response import Meta, make_meta
 
 __all__ = [
@@ -374,6 +381,11 @@ async def list_consistency_reports(
     severity_max: Annotated[ConsistencySeverity | None, Query()] = None,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query()] = None,
+    sort: Annotated[
+        ConsistencyReportSort | None,
+        Query(description=LIST_SORT_DESCRIPTION),
+    ] = None,
+    order: Annotated[SortOrder | None, Query(description=LIST_ORDER_DESCRIPTION)] = None,
 ) -> OpsConsistencyReportsListResponse:
     """최근 consistency report 목록."""
     started_at = perf_counter()
@@ -383,6 +395,8 @@ async def list_consistency_reports(
             severity_max=severity_max,
             limit=page_size,
             cursor=cursor,
+            sort=sort,
+            order=order,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -408,9 +422,16 @@ async def list_integrity_issues(
     severity: Annotated[IssueSeverity | None, Query()] = None,
     violation_type: Annotated[str | None, Query()] = None,
     provider_dataset_id: Annotated[int | None, Query(gt=0)] = None,
+    provider: Annotated[str | None, Query(description="원천 이름(정확 일치)")] = None,
+    dataset_key: Annotated[str | None, Query(description="원천 자료 이름(정확 일치)")] = None,
     feature_id: Annotated[str | None, Query()] = None,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query()] = None,
+    sort: Annotated[
+        IntegrityIssueSort | None,
+        Query(description=LIST_SORT_DESCRIPTION),
+    ] = None,
+    order: Annotated[SortOrder | None, Query(description=LIST_ORDER_DESCRIPTION)] = None,
 ) -> OpsIntegrityIssuesListResponse:
     """열린 data integrity issue 목록."""
     started_at = perf_counter()
@@ -421,6 +442,8 @@ async def list_integrity_issues(
             severity=severity,
             violation_type=violation_type,
             provider_dataset_id=provider_dataset_id,
+            provider=provider or None,
+            dataset_key=dataset_key or None,
             # T-VN-32C PR-2 — 운영자가 복사한 참조를 정본 키로 정규화 (S7).
             # T-VN-39: 이 자리는 uuid 바인드다 — `f_*`도 받되 uuid로 고정한다.
             feature_id=await feature_identity.canonical_feature_id_for_filter(
@@ -428,6 +451,8 @@ async def list_integrity_issues(
             ),
             limit=page_size,
             cursor=cursor,
+            sort=sort,
+            order=order,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

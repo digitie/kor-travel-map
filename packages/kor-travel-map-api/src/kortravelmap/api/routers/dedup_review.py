@@ -37,6 +37,12 @@ from kortravelmap.api.domain_command_service import (
     idempotent_domain_command,
 )
 from kortravelmap.api.identity_projection import response_feature_id
+from kortravelmap.api.list_sort_params import (
+    LIST_ORDER_DESCRIPTION,
+    LIST_SORT_DESCRIPTION,
+    DedupReviewSort,
+    SortOrder,
+)
 from kortravelmap.api.response import Meta, make_meta
 
 __all__ = [
@@ -465,6 +471,11 @@ async def list_reviews(
     q: Annotated[str | None, Query()] = None,
     page_size: Annotated[int, Query(ge=1, le=500)] = 50,
     cursor: Annotated[str | None, Query()] = None,
+    sort: Annotated[
+        DedupReviewSort | None,
+        Query(description=LIST_SORT_DESCRIPTION),
+    ] = None,
+    order: Annotated[SortOrder | None, Query(description=LIST_ORDER_DESCRIPTION)] = None,
 ) -> DedupReviewListResponse:
     started_at = perf_counter()
     try:
@@ -482,6 +493,8 @@ async def list_reviews(
             q=await feature_identity.legacy_id_for_filter(session, q),
             page_size=page_size,
             cursor=cursor,
+            sort=sort,
+            order=order,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

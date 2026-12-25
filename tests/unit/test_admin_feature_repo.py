@@ -785,7 +785,7 @@ async def test_list_admin_features_builds_params_and_next_cursor() -> None:
     assert params["has_issue"] is True
     assert "ANY(CAST(CAST(:q_candidate_ids AS text[]) AS uuid[]))" in main["statement"]
     # LIMIT 함정 방지: 후보 경로의 base는 id 배열에서 시작하도록 물질화한다.
-    assert "WITH base AS MATERIALIZED (" in main["statement"]
+    assert "\nbase AS MATERIALIZED (" in main["statement"]
     assert "raw_data::text" not in main["statement"]
 
 
@@ -855,7 +855,7 @@ async def test_list_admin_features_truncated_probe_is_not_a_candidate_set(
     probe, main = _list_calls(session)
     assert probe["params"]["q_candidate_limit"] == 5
     assert "q_candidate_ids" not in main["params"]
-    assert "MATERIALIZED" not in main["statement"]
+    assert "base AS MATERIALIZED" not in main["statement"]
 
 
 @pytest.mark.asyncio

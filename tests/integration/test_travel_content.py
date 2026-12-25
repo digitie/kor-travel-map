@@ -295,6 +295,22 @@ async def test_edited_brewery_follows_its_source(
     assert (restored.item_count, restored.row_revision > after.row_revision) == (2, True)
 
 
+@pytest.mark.parametrize("field", ["external_item_id", "external_component_id"])
+async def test_collected_identity_cannot_be_edited(
+    travel_admin: AsyncSession, field: str
+) -> None:
+    """수집한 항목의 식별자를 바꾸게 두면 다음 수집이 같은 양조장을 하나 더 싣는다."""
+    world = await _Breweries.open(travel_admin)
+    await world.refresh("주소 1", "주소 2")
+    before = await world.row("주소 1")
+    with pytest.raises(ValueError, match="외부 식별자"):
+        await world.patch("주소 1", **{field: "바꾼 값"})
+    # 같은 값을 다시 보내는 화면 저장은 막지 않는다.
+    await world.patch("주소 1", **{field: before[field]}, item_title="운영자 제목")
+    await world.refresh("주소 1", "주소 2")
+    assert (await world.snapshot()).item_count == 2
+
+
 async def test_rejected_brewery_is_left_alone(travel_admin: AsyncSession) -> None:
     world = await _Breweries.open(travel_admin)
     await world.refresh("주소 1", "주소 2")
