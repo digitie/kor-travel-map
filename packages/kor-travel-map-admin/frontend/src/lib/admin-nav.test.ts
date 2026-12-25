@@ -6,6 +6,7 @@ import {
   activeAdminNavItem,
   adminAreaFor,
   adminDocumentTitle,
+  adminSubpageDocumentTitle,
   formatAreaTitle,
   mapAdminMenu,
 } from "./admin-nav";
@@ -54,6 +55,18 @@ describe("admin nav 정본", () => {
     expect(adminDocumentTitle("/", "홈")).toBe(
       "개요 - 홈",
     );
+  });
+
+  it.each([
+    ["/features/abc-123", "Feature 관리 - Feature 상세 abc-123"],
+    ["/features/a%3Ab", "Feature 관리 - Feature 상세 a:b"],
+    ["/ops/collections/load", "수집 파이프라인 - 수집 부하"],
+    ["/ops/collections/some_schedule", "수집 파이프라인 - 수집 설명"],
+    ["/ops/collections", undefined],
+    ["/features", undefined],
+    ["/admin/features/new", undefined],
+  ])("%s의 탭 제목은 %j다", (pathname, title) => {
+    expect(adminSubpageDocumentTitle(pathname)).toBe(title);
   });
 
   it("수집 파이프라인 메뉴는 Common 정의를 Map 경로·순서·라벨로 고정한다", () => {

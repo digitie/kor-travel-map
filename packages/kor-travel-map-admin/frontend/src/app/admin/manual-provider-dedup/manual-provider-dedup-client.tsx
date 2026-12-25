@@ -361,7 +361,7 @@ function CaseDecisionPanel({
           <dl>
             <dt>결과</dt>
             <dd>{resolved.outcome}</dd>
-            <dt>판정 결과</dt>
+            <dt>판정 ID</dt>
             <dd>
               <code>{resolved.resolution_id}</code>
             </dd>

@@ -488,3 +488,15 @@ async def test_excluded_features_never_enter_the_plan(monkeypatch: pytest.Monkey
         await plan_module.run_mcst_theme_plan(
             engine, samples=0, excluded_feature_ids=frozenset({"m-1"})
         )
+
+    # 뺀 장소로 합쳐지는 장소가 남으면 그 장소를 건드리게 된다. 함께 빼면 통과한다.
+    entries[1] = PlanEntry(second, _BF, "collapse", first, {})
+    with pytest.raises(ValueError, match="함께 제외한다") as refused:
+        await plan_module.run_mcst_theme_plan(
+            engine, samples=0, excluded_feature_ids=frozenset({first})
+        )
+    assert second in str(refused.value)
+    _report, _retiring, both = await plan_module.run_mcst_theme_plan(
+        engine, samples=0, excluded_feature_ids=frozenset({first, second})
+    )
+    assert both.items == ()

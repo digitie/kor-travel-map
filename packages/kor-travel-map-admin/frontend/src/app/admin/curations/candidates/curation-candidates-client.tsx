@@ -398,7 +398,7 @@ function CandidateDetail({ candidate }: { candidate: ThemeCandidate }) {
     { label: "원천 항목", value: candidate.source_entity_key, mono: true },
     { label: "규칙", value: candidate.rule_id, mono: true },
     { label: "원천 기록", value: candidate.source_record_key, mono: true },
-    { label: "순위", value: candidate.rank_score, numeric: true },
+    { label: "순위 점수", value: candidate.rank_score, numeric: true },
     { label: "처분", value: statusLabel(candidate.disposition) },
   ];
   return (

@@ -381,6 +381,9 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
       }),
     });
     await page.goto(`/features/${FEATURE_ID}`);
+    // 여러 장소를 탭으로 열어도 구분되게, 화면이 준비된 뒤에도 탭 제목에 ID가 남는다.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Feature 관리 - Feature 상세");
+    await expect(page).toHaveTitle(`Feature 관리 - Feature 상세 ${FEATURE_ID}`);
 
     const detailView = page.getByTestId("feature-detail-view");
     await expect(detailView).toBeVisible();
@@ -527,7 +530,7 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
     await page.goto(`/features/${FEATURE_ID}`);
 
     await expect(page.getByText("주변", { exact: true })).toBeVisible();
-    await expect(page.getByText("nearby 호출 실패")).toBeVisible();
+    await expect(page.getByText("주변 장소를 불러오지 못했습니다")).toBeVisible();
     await expect(page.getByTestId("feature-detail-view")).toBeVisible();
   });
 

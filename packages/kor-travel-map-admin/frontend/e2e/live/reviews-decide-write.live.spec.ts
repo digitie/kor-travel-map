@@ -825,9 +825,9 @@ test.describe("dedup + enrichment reviews — 추가 필터 + score-band 경계 
       const wait = waitForListQuery(page, DEDUP.listPath, {
         provider: "datagokr",
       });
-      await page.getByLabel("dedup provider").fill("datagokr");
+      await page.getByLabel("제공자", { exact: true }).fill("datagokr");
       expect((await wait).status()).toBe(200);
-      await expect(page.getByLabel("dedup provider")).toHaveValue(
+      await expect(page.getByLabel("제공자", { exact: true })).toHaveValue(
         "datagokr",
         T,
       );
@@ -838,7 +838,7 @@ test.describe("dedup + enrichment reviews — 추가 필터 + score-band 경계 
       const wait = waitForListQuery(page, DEDUP.listPath, {
         dataset_key: "vworld",
       });
-      await page.getByLabel("dedup dataset").fill("vworld");
+      await page.getByLabel("데이터셋", { exact: true }).fill("vworld");
       expect((await wait).status()).toBe(200);
       await expectEmptyOrTable(page, DEDUP);
     });
@@ -848,7 +848,7 @@ test.describe("dedup + enrichment reviews — 추가 필터 + score-band 경계 
       const wait = waitForListQuery(page, DEDUP.listPath, {
         category: categoryCode,
       });
-      await page.getByLabel("dedup category").fill(categoryCode);
+      await page.getByLabel("카테고리", { exact: true }).fill(categoryCode);
       expect((await wait).status()).toBe(200);
       await expectEmptyOrTable(page, DEDUP);
     });

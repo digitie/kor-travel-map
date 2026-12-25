@@ -230,7 +230,7 @@ test.describe("/admin/issues live read + reversible status write", () => {
 
     await test.step("issue_type 입력 → ?issue_type=missing_address", async () => {
       const wait = waitForIssuesQuery(page, { issue_type: "missing_address" });
-      await page.getByLabel("issue type").fill("missing_address");
+      await page.getByLabel("이슈 유형", { exact: true }).fill("missing_address");
       expect((await wait).status()).toBe(200);
     });
 

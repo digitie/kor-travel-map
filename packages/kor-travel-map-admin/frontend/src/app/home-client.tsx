@@ -250,7 +250,7 @@ function useHomePageClientController() {
       },
       {
         id: "updated",
-        header: "수정",
+        header: "최근 시각",
         enableSorting: true,
         accessorFn: (row) =>
           row.finished_at ?? row.started_at ?? row.created_at,

@@ -745,30 +745,30 @@ function DedupReviewFiltersPanel({
       </FilterField>
       <ComboboxField label="제공자">
         <MultiFilterCombobox
-          ariaLabel="dedup provider"
+          ariaLabel="제공자"
           className="w-full"
           options={providerOptions}
-          placeholder="provider"
+          placeholder="제공자 선택"
           values={filters.providers}
           onChange={(providers) => onChange({ providers })}
         />
       </ComboboxField>
       <ComboboxField label="데이터셋">
         <MultiFilterCombobox
-          ariaLabel="dedup dataset"
+          ariaLabel="데이터셋"
           className="w-full"
           options={datasetOptions}
-          placeholder="dataset"
+          placeholder="데이터셋 선택"
           values={filters.datasetKeys}
           onChange={(datasetKeys) => onChange({ datasetKeys })}
         />
       </ComboboxField>
       <ComboboxField label="카테고리">
         <MultiFilterCombobox
-          ariaLabel="dedup category"
+          ariaLabel="카테고리"
           className="w-full"
           options={categoryOptions}
-          placeholder="category"
+          placeholder="카테고리 선택"
           values={filters.categories}
           onChange={(categories) => onChange({ categories })}
         />

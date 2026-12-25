@@ -299,7 +299,7 @@ async def run_mcst_theme_plan(
     ``exclusions``(:func:`parse_exclusions`)는 DB를 읽은 뒤 메모리에서만 적용한다 — 읽기 전용
     transaction은 그대로다. 퇴역 예정 계획 행(``--ids-out``)에서도 빠진다.
     ``excluded_feature_ids``(사람이 표본에서 뺀 장소)는 전환 목록에 아예 넣지 않는다.
-    MCST 장소가 아닌 id가 섞이면 ``ValueError``다 — 잘못 적은 id를 조용히 넘기지 않는다.
+    MCST 장소가 아닌 id가 섞이거나, 뺀 장소로 합쳐지는 장소가 남으면 ``ValueError``다.
     """
 
     async with AsyncSession(engine) as session, session.begin():
@@ -328,6 +328,13 @@ async def run_mcst_theme_plan(
         ),
         key=lambda entry: entry.feature_id,
     )
+    into_excluded = sorted(
+        entry.feature_id
+        for entry in retiring
+        if entry.target_feature_id in excluded_feature_ids
+    )
+    if into_excluded:
+        raise ValueError(f"제외한 장소로 합쳐지는 장소가 있다. 함께 제외한다: {into_excluded}")
     transition = build_transition_plan(
         movable,
         revisions={feature.feature_id: feature.row_revision for feature in features},
@@ -505,7 +512,7 @@ async def run_mcst_theme_transition_undo(
             skipped.extend(
                 asdict(item)
                 for item in result.outcomes
-                if item.status in {"changed", "later_item"}
+                if item.status in {"changed", "later_item", "conflict"}
             )
         await session.rollback()
     if feature_ids is not None and not errors and sum(totals.values()) != len(set(feature_ids)):

@@ -951,7 +951,7 @@ function AdminIssuesClientView({
           </FilterField>
           <FilterField className="w-40" label="이슈 유형">
             <Input
-              aria-label="issue type"
+              aria-label="이슈 유형"
               className="font-mono"
               placeholder="missing_address"
               value={issueType}

@@ -1135,7 +1135,7 @@ test.describe("/features map interactions", () => {
         ),
     ).toBeVisible();
     await expect(panel.getByText("이력", { exact: true })).toBeVisible();
-    const graph = panel.getByRole("img", { name: "price history graph" });
+    const graph = panel.getByRole("img", { name: "가격 이력 그래프" });
     await expect(graph).toBeVisible();
     await expect(graph.locator("circle")).toHaveCount(3);
     await expect(graph.locator("polyline")).toHaveCount(0);

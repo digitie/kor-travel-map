@@ -44,6 +44,7 @@ import { ADMIN_BRAND, ADMIN_RAIL_SERVICE } from "@/lib/admin-brand";
 import {
   mapAdminMenu,
   activeAdminNavItem,
+  adminSubpageDocumentTitle,
   type AppNavHref,
 } from "@/lib/admin-nav";
 import { cn } from "@/lib/utils";
@@ -187,6 +188,7 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
         />
       )}
       collapsedStorageKey={SIDEBAR_COLLAPSED_KEY}
+      documentTitle={adminSubpageDocumentTitle(pathname)}
       labels={SHELL_LABELS}
       mainId={MAIN_CONTENT_ID}
       menu={

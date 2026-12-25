@@ -7,6 +7,8 @@ link → 재활성화(원천 근거를 요구한다) → 공개 상태 → 큐�
 - 전환 뒤에 다른 변경이 있던 Feature는 ``changed``로 건너뛴다. 아무것도 쓰지 않는다.
 - 같은 대상에 나중에 합쳐진 Feature가 큐레이션 항목이나 사진을 함께 옮겼으면 그것을 먼저 되돌려야
   한다(``later_item``). 뒤에서부터 되돌리면 생기지 않는다.
+- 전환 뒤에 생긴 수동/provider 중복 판정 사건이 옮긴 link를 붙잡고 있으면 그 Feature만
+  ``conflict``로 건너뛴다. 나머지는 끝까지 되돌린다.
 - 행 버전·수정 시각과 이력은 되돌리지 않는다. PinVi M05 사건도 지우지 않는다(append-only).
 - 장부의 ``feature_id``는 하나뿐이라, 되돌린 Feature는 같은 실행기로 다시 전환할 수 없다.
 
@@ -37,7 +39,10 @@ from kortravelmap.infra.domain_command_repo import (
     lock_domain_command,
 )
 from kortravelmap.infra.feature_repo import lock_feature_curation_write
-from kortravelmap.infra.mcst_theme_transition_repo import TRANSITION_ACTOR
+from kortravelmap.infra.mcst_theme_transition_repo import (
+    DEDUP_CASE_LINK_FK,
+    TRANSITION_ACTOR,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,7 +60,7 @@ UNDO_ACTOR: Final[str] = "system:mcst-theme-transition-undo"
 UNDO_OPERATION: Final[str] = "system.mcst-theme-transition.undo.v1"
 _REASON: Final[str] = "mcst-transition-undo"
 
-UndoStatus = Literal["done", "not_retired", "changed", "later_item", "error"]
+UndoStatus = Literal["done", "not_retired", "changed", "later_item", "conflict", "error"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -403,6 +408,13 @@ async def undo_transition_batch(
             outcomes.append(UndoOutcome(feature_id, action, "changed", str(exc)))
         except (ValueError, DBAPIError) as exc:
             sqlstate = original_sqlstate(exc) if isinstance(exc, DBAPIError) else None
+            if sqlstate in {"23001", "23503"} and DEDUP_CASE_LINK_FK in str(exc):
+                # runtime은 사건 표를 읽을 권한이 없어 미리 거르지 못한다. savepoint가 이 Feature만
+                # 되감았다.
+                outcomes.append(
+                    UndoOutcome(feature_id, action, "conflict", "manual_provider_dedup_case")
+                )
+                continue
             detail = f"sqlstate={sqlstate}" if sqlstate else str(exc)[:200]
             outcomes.append(
                 UndoOutcome(feature_id, action, "error", f"{type(exc).__name__} {detail}")

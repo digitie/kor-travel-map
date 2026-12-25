@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { adminDocumentTitle } from "@/lib/admin-nav";
+import { adminSubpageDocumentTitle } from "@/lib/admin-nav";
 
 import { FeatureDetailPageClient } from "./feature-detail-page-client";
 
@@ -13,7 +13,7 @@ export async function generateMetadata({
 }: FeatureDetailPageProps): Promise<Metadata> {
   const { featureId } = await params;
   return {
-    title: adminDocumentTitle(`/features/${featureId}`, `Feature 상세 ${featureId}`),
+    title: adminSubpageDocumentTitle(`/features/${featureId}`),
   };
 }
 

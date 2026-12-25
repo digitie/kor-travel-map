@@ -721,7 +721,7 @@ test.describe("admin/ops pages", () => {
     await expect(page.getByLabel("이슈 상태 필터")).toBeVisible();
     await expect(page.getByLabel("이슈 심각도 필터")).toBeVisible();
     await expect(page.getByLabel("issue page size")).toBeVisible();
-    await expect(page.getByLabel("issue type")).toBeVisible();
+    await expect(page.getByLabel("이슈 유형", { exact: true })).toBeVisible();
     await expect(page.getByLabel("issue provider dataset ID")).toBeVisible();
     await expect(page.getByLabel("bbox")).toBeVisible();
     for (const column of [
@@ -742,7 +742,7 @@ test.describe("admin/ops pages", () => {
     // override(주소/좌표 보정) 대상 type으로 필터를 먼저 적용해 행을 고정한다.
     // (`missing_address`: docs/debug-ui-admin-workflows.md §issue type 표 —
     // "manual address 입력"으로 처리하는 정본 type.)
-    await page.getByLabel("issue type").fill("missing_address");
+    await page.getByLabel("이슈 유형", { exact: true }).fill("missing_address");
 
     const emptyRow = page.getByRole("row", { name: /issue가 없습니다/ });
     const addressIssueRow = page
@@ -1102,7 +1102,7 @@ test.describe("admin/ops pages", () => {
 
     await page.getByTestId("offline-upload-validate").click();
     await expect.poll(() => requests.validate).toBe(1);
-    await expect(page.getByText("1 valid / 0 error")).toBeVisible();
+    await expect(page.getByText("1행 통과 / 0행 오류")).toBeVisible();
 
     await page.getByLabel("offline upload status").selectOption("validated");
     const loadButton = page.getByTestId("offline-upload-load");
@@ -1112,7 +1112,7 @@ test.describe("admin/ops pages", () => {
     await expect.poll(() => requests.load).toBe(1);
     const launchAlert = page
       .getByRole("status")
-      .filter({ hasText: "Dagster load 실행됨" });
+      .filter({ hasText: "Dagster 적재를 실행했습니다" });
     await expect(launchAlert).toBeVisible();
     await expect(launchAlert).toContainText("시작됨");
 
@@ -1155,7 +1155,7 @@ test.describe("admin/ops pages", () => {
     await dialog.getByRole("button", { name: "삭제", exact: true }).click();
     await expect.poll(() => requests.delete).toBe(1);
     await expect(page.getByText("업로드 삭제됨")).toBeVisible();
-    await expect(page.getByText("offline upload가 없습니다.")).toBeVisible();
+    await expect(page.getByText("올린 파일이 없습니다.")).toBeVisible();
 
     await page.getByTestId("offline-upload-file-input").setInputFiles({
       buffer: Buffer.from("name,lon,lat\nSeoul Test POI,126.978,37.5665\n"),

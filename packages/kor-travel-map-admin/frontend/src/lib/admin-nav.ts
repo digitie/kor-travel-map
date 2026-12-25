@@ -211,3 +211,23 @@ export function formatAreaTitle(
 export function adminDocumentTitle(href: string, page: string): string {
   return formatAreaTitle(adminAreaFor(href), page);
 }
+
+/**
+ * 상단 바 제목과 다른 탭 제목을 쓰는 하위 화면. 여러 탭에서 구분되게 장소 ID나 화면 이름을 넣는다.
+ * 페이지 metadata와 셸(`documentTitle`)이 같은 값을 쓴다. 나머지 화면은 `undefined`다.
+ */
+export function adminSubpageDocumentTitle(pathname: string): string | undefined {
+  const feature = /^\/features\/([^/]+)$/.exec(pathname);
+  if (feature) return adminDocumentTitle(pathname, `Feature 상세 ${decodePathSegment(feature[1])}`);
+  if (pathname === `${MAP_COLLECTIONS_HREF}/load`) return adminDocumentTitle(pathname, "수집 부하");
+  if (pathname.startsWith(`${MAP_COLLECTIONS_HREF}/`)) return adminDocumentTitle(pathname, "수집 설명");
+  return undefined;
+}
+
+function decodePathSegment(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}

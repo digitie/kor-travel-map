@@ -964,12 +964,12 @@ test.describe("admin/dedup-reviews actions", () => {
     await page.goto("/admin/features/dedup-reviews");
     await page.getByLabel("dedup search").fill("filter");
     await page.getByLabel("dedup kind").selectOption("place");
-    await page.getByLabel("dedup provider").fill("python-mois-api");
-    await page.getByLabel("dedup provider").press("Enter");
-    await page.getByLabel("dedup dataset").fill("mois_license");
-    await page.getByLabel("dedup dataset").press("Enter");
-    await page.getByLabel("dedup category").fill("02020101");
-    await page.getByLabel("dedup category").press("Enter");
+    await page.getByLabel("제공자", { exact: true }).fill("python-mois-api");
+    await page.getByLabel("제공자", { exact: true }).press("Enter");
+    await page.getByLabel("데이터셋", { exact: true }).fill("mois_license");
+    await page.getByLabel("데이터셋", { exact: true }).press("Enter");
+    await page.getByLabel("카테고리", { exact: true }).fill("02020101");
+    await page.getByLabel("카테고리", { exact: true }).press("Enter");
     await page.getByLabel("dedup score filter").selectOption("high");
     await page.getByLabel("dedup page size").selectOption("25");
 

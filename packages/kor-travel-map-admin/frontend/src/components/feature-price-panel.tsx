@@ -136,7 +136,7 @@ export function PriceHistoryChart({ history }: { history: PricePoint[] }) {
       <EmptyState
         description="같은 계열의 관측이 2건 이상 쌓이면 선으로 이어 그립니다."
         size="sm"
-        title="그래프를 그릴 price history가 부족합니다."
+        title="그래프를 그릴 가격 이력이 부족합니다."
       />
     );
   }
@@ -166,7 +166,7 @@ export function PriceHistoryChart({ history }: { history: PricePoint[] }) {
   return (
     <div className="flex flex-col gap-2 rounded-panel border border-border bg-surface-subtle p-3">
       <svg
-        aria-label="price history graph"
+        aria-label="가격 이력 그래프"
         className="h-40 w-full text-text-secondary"
         preserveAspectRatio="none"
         role="img"
@@ -462,7 +462,7 @@ export function FeaturePricePanel({
               columns={historyColumns}
               data={history}
               emptyState={{
-                title: "price history가 없습니다.",
+                title: "가격 이력이 없습니다.",
                 description:
                   "가격 관측이 적재되면 계열별로 최근 이력이 표시됩니다.",
               }}

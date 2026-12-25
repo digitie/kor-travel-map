@@ -89,7 +89,7 @@ function SourceDetails({ item }: { item: FeatureSourceAssociation }) {
       value: entityLastSeenAt ? formatDateTime(entityLastSeenAt) : null,
     },
     { label: "관측", value: formatDateTime(item.observed_at) },
-    { label: "가져옴", value: formatDateTime(item.imported_at) },
+    { label: "적재", value: formatDateTime(item.imported_at) },
     { label: "연결", value: formatDateTime(item.linked_at) },
     { label: "만료", value: item.expires_at ? formatDateTime(item.expires_at) : null },
     { label: "현재", value: isCurrent ? "현재 관측" : "과거 관측" },
@@ -224,7 +224,7 @@ export function FeatureAssociations({
                     { label: "원천 항목", value: item.source_entity_key, mono: true },
                     { label: "원천 기록", value: item.source_record_key, mono: true },
                     { label: "일치", value: `${item.match_method} · ${item.confidence}` },
-                    { label: "가져옴", value: formatDateTime(item.fetched_at) },
+                    { label: "내려받음", value: formatDateTime(item.fetched_at) },
                   ]}
                   layout="inline"
                 />

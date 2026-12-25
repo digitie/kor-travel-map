@@ -114,7 +114,7 @@ ktmctl mcst-theme-transition plan.json \
 
 표본에서 틀렸거나 애매하다고 본 장소는 `--exclude-feature-ids <파일>`로 뺀다. 한 줄에 `feature_id` 하나를
 적는다(`#` 뒤는 주석). 전환 목록에 아예 들어가지 않으므로 실행기에는 다시 줄 것이 없다. 보고서
-`excluded_features`에 원래 판정이 남고, 활성 문체부 장소가 아닌 id가 있으면 거부한다. 이 파일은 저장소에 넣지 않는다.
+`excluded_features`에 원래 판정이 남고, 활성 문체부 장소가 아닌 id가 있으면 거부한다. 뺀 장소로 합쳐지는 장소가 남아도 거부하므로, 알려 준 장소를 함께 뺀다. 이 파일은 저장소에 넣지 않는다.
 
 ### 2.2 동결·해제 도구(`scripts/n150/dagster-freeze.py`)
 
@@ -177,7 +177,8 @@ python3 ~/dagster-freeze.py unfreeze --snapshot "$HOME/r4-freeze.json"        # 
   - 장부의 `before_state`·`evidence`로 link와 역할, 상태, 큐레이션 항목, 관광사진, 닫은 검토 행을
     되돌린다. 중간에 끊기면 다시 돌린다 — 이미 되돌린 Feature는 `not_retired`로 건너뛴다.
   - `changed`는 전환 뒤에 다른 변경이 있던 Feature다. 쓰지 않고 남기니 관리 화면에서 직접 본다.
-    `later_item`은 같은 대상에 나중에 합친 Feature를 먼저 되돌려야 한다는 뜻이다. 어느 하나라도 있으면
+    `later_item`은 같은 대상에 나중에 합친 Feature를 먼저 되돌려야 한다는 뜻이다. `conflict`는 합친 뒤에 생긴
+    중복 판정 사건이 옮긴 link를 붙잡아 되돌리지 못한 Feature다. 합쳐진 채로 남고 나머지는 계속 되돌린다. 어느 하나라도 있으면
     종료 코드가 1이다.
   - 행 버전·수정 시각과 이력은 전환 전으로 돌아가지 않는다. PinVi 사건도 지우지 않는다. 소비자가 꺼져
     있어도 사건은 남아, 나중에 켜면 되살린 Feature의 참조까지 옮긴다 — 켜기 전에 따로 정한다.

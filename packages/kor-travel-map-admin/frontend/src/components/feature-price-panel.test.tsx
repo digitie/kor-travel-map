@@ -63,7 +63,7 @@ describe("PriceHistoryChart", () => {
       />,
     );
 
-    const graph = screen.getByRole("img", { name: "price history graph" });
+    const graph = screen.getByRole("img", { name: "가격 이력 그래프" });
     expect(graph.querySelectorAll("circle")).toHaveLength(3);
     expect(graph.querySelectorAll("polyline")).toHaveLength(0);
     expect(
@@ -81,7 +81,7 @@ describe("PriceHistoryChart", () => {
       />,
     );
 
-    const graph = screen.getByRole("img", { name: "price history graph" });
+    const graph = screen.getByRole("img", { name: "가격 이력 그래프" });
     expect(graph.querySelectorAll("circle")).toHaveLength(2);
     expect(graph.querySelectorAll("polyline")).toHaveLength(1);
   });
@@ -110,7 +110,7 @@ describe("PriceHistoryChart", () => {
       />,
     );
 
-    const graph = screen.getByRole("img", { name: "price history graph" });
+    const graph = screen.getByRole("img", { name: "가격 이력 그래프" });
     expect(graph.querySelectorAll("circle")).toHaveLength(4);
     expect(graph.querySelectorAll("polyline")).toHaveLength(2);
     expect(graph.querySelectorAll(":scope > g")).toHaveLength(2);
@@ -144,7 +144,7 @@ describe("PriceHistoryChart", () => {
       />,
     );
 
-    const graph = screen.getByRole("img", { name: "price history graph" });
+    const graph = screen.getByRole("img", { name: "가격 이력 그래프" });
     expect(graph.querySelectorAll(":scope > g")).toHaveLength(1);
     expect(graph.querySelectorAll("polyline")).toHaveLength(1);
   });
@@ -160,7 +160,7 @@ describe("PriceHistoryChart", () => {
       />,
     );
 
-    const graph = screen.getByRole("img", { name: "price history graph" });
+    const graph = screen.getByRole("img", { name: "가격 이력 그래프" });
     expect(graph.querySelectorAll("circle")).toHaveLength(2);
     expect(consoleError.mock.calls.flat().join(" ")).not.toContain(
       "Encountered two children with the same key",

@@ -445,6 +445,45 @@ async def test_merge_moves_gallery_images_and_closes_marked_pairs(
     )
 
 
+async def _entity_key(session: AsyncSession, feature_id: str) -> str:
+    return str(
+        await session.scalar(
+            text(
+                "SELECT source_entity_key FROM provider_sync.source_links "
+                "WHERE feature_id = CAST(:id AS uuid)"
+            ),
+            {"id": feature_id},
+        )
+    )
+
+
+async def _hold_link(session: AsyncSession, feature_id: str, entity: str) -> None:
+    """수동/provider 중복 판정 사건이 이 link를 붙잡게 한다."""
+
+    # 사건의 다른 부모는 이 시험과 상관없어 FK를 잠시 끄고 심는다.
+    await session.execute(text("SET LOCAL session_replication_role = replica"))
+    await session.execute(
+        text(
+            """
+INSERT INTO ops.manual_provider_dedup_cases (manual_feature_id, manual_creation_command_id,
+    manual_feature_row_revision, provider_feature_id, provider_feature_row_revision,
+    provider_dataset_id, source_entity_key, source_record_key, source_record_raw_payload_hash,
+    source_head_observed_at, manual_feature_snapshot, provider_feature_snapshot, scorer_id,
+    scorer_input_sha256, name_score, spatial_score, category_score, total_score,
+    distance_meters, evidence_fingerprint, detector_causation, decision_fingerprint)
+SELECT x_extension.gen_random_uuid(), 1, 1, sl.feature_id, 1, se.provider_dataset_id,
+       sl.source_entity_key, 'record', 'a', now(), '{}', '{}', 'manual-provider-v1',
+       repeat('a', 64), 1, 1, 1, 1, 0, repeat('a', 64), '{}', repeat('a', 64)
+  FROM provider_sync.source_links AS sl
+  JOIN provider_sync.source_entities AS se USING (source_entity_key)
+ WHERE sl.feature_id = CAST(:feature_id AS uuid) AND sl.source_entity_key = :entity
+"""
+        ),
+        {"feature_id": feature_id, "entity": entity},
+    )
+    await session.execute(text("SET LOCAL session_replication_role = origin"))
+
+
 async def test_link_held_by_dedup_case_is_skipped_and_batch_continues(
     migrated_session: AsyncSession,
 ) -> None:
@@ -462,28 +501,7 @@ async def test_link_held_by_dedup_case_is_skipped_and_batch_continues(
     free_target = await _master_id(session, "tr-master-case-b")
     held = await _mcst_feature(session, "barrier_free_places_csv", "사건테스트박물관", 14005)
     free = await _mcst_feature(session, "independent_bookstores_csv", "사건테스트미술관", 15005)
-    # 사건의 다른 부모는 이 시험과 상관없어 FK를 잠시 끄고 심는다.
-    await session.execute(text("SET LOCAL session_replication_role = replica"))
-    await session.execute(
-        text(
-            """
-INSERT INTO ops.manual_provider_dedup_cases (manual_feature_id, manual_creation_command_id,
-    manual_feature_row_revision, provider_feature_id, provider_feature_row_revision,
-    provider_dataset_id, source_entity_key, source_record_key, source_record_raw_payload_hash,
-    source_head_observed_at, manual_feature_snapshot, provider_feature_snapshot, scorer_id,
-    scorer_input_sha256, name_score, spatial_score, category_score, total_score,
-    distance_meters, evidence_fingerprint, detector_causation, decision_fingerprint)
-SELECT x_extension.gen_random_uuid(), 1, 1, sl.feature_id, 1, se.provider_dataset_id,
-       sl.source_entity_key, 'record', 'a', now(), '{}', '{}', 'manual-provider-v1',
-       repeat('a', 64), 1, 1, 1, 1, 0, repeat('a', 64), '{}', repeat('a', 64)
-  FROM provider_sync.source_links AS sl
-  JOIN provider_sync.source_entities AS se USING (source_entity_key)
- WHERE sl.feature_id = CAST(:held AS uuid)
-"""
-        ),
-        {"held": held},
-    )
-    await session.execute(text("SET LOCAL session_replication_role = origin"))
+    await _hold_link(session, held, await _entity_key(session, held))
     # 계획기는 실행 로그인으로만 사건을 읽는다 — 다른 로그인이면 "확인 안 함"이다.
     assert await _dedup_case_provider_ids(session) is None
     async with as_api_runtime(session):

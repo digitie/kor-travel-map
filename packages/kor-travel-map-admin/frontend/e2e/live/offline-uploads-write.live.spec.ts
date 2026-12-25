@@ -354,7 +354,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
 
         // UI reflection: provider 필터가 여전히 걸려 있어 목록이 비고 empty 메시지가 뜬다.
         await expect(page.getByTestId("offline-upload-row")).toHaveCount(0, T);
-        await expect(page.getByText("offline upload가 없습니다.")).toBeVisible(T);
+        await expect(page.getByText("올린 파일이 없습니다.")).toBeVisible(T);
       });
     } finally {
       // UI 삭제가 확정되지 않았으면(중간 실패 포함) PROVIDER 전수 sweep으로 정리한다.
@@ -475,7 +475,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         await page.getByLabel("offline upload status").selectOption("loaded");
         await expect(page.getByTestId("offline-upload-row")).toHaveCount(0, T);
         await expect(page.getByText("0건", { exact: true })).toBeVisible(T);
-        await expect(page.getByText("offline upload가 없습니다.")).toBeVisible(T);
+        await expect(page.getByText("올린 파일이 없습니다.")).toBeVisible(T);
 
         // 다시 uploaded로 바꾸면 동일 업로드가 복귀한다.
         await page.getByLabel("offline upload status").selectOption("uploaded");
@@ -600,7 +600,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
           }, T)
           .toBe(404);
         await expect(page.getByTestId("offline-upload-row")).toHaveCount(0, T);
-        await expect(page.getByText("offline upload가 없습니다.")).toBeVisible(T);
+        await expect(page.getByText("올린 파일이 없습니다.")).toBeVisible(T);
       });
 
       await test.step("삭제로 멱등 가드가 풀려 같은 내용을 새 upload_id로 다시 만들 수 있다", async () => {

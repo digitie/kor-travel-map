@@ -838,7 +838,7 @@ function NearbyPanel({
         />
       ) : nearby.isError ? (
         <Alert variant="destructive">
-          <AlertTitle>nearby 호출 실패</AlertTitle>
+          <AlertTitle>주변 장소를 불러오지 못했습니다</AlertTitle>
           <AlertDescription>{nearby.error.message}</AlertDescription>
           <AlertActions>
             <Button

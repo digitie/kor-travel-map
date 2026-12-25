@@ -479,16 +479,16 @@ test.describe("reviews live — dedup search/filter/page-size dimensions", () =>
   test("/admin/features/dedup-reviews provider/dataset/category inputs", async ({ page }) => {
     await page.goto(DEDUP.route);
     await expectPageLoaded(page, DEDUP);
-    await page.getByLabel("dedup provider").fill("python-mois-api");
-    await page.getByLabel("dedup dataset").fill("mois_license");
-    await page.getByLabel("dedup category").fill("01070300");
-    await expect(page.getByLabel("dedup provider")).toHaveValue("python-mois-api", {
+    await page.getByLabel("제공자", { exact: true }).fill("python-mois-api");
+    await page.getByLabel("데이터셋", { exact: true }).fill("mois_license");
+    await page.getByLabel("카테고리", { exact: true }).fill("01070300");
+    await expect(page.getByLabel("제공자", { exact: true })).toHaveValue("python-mois-api", {
       timeout: T,
     });
-    await expect(page.getByLabel("dedup dataset")).toHaveValue("mois_license", {
+    await expect(page.getByLabel("데이터셋", { exact: true })).toHaveValue("mois_license", {
       timeout: T,
     });
-    await expect(page.getByLabel("dedup category")).toHaveValue("01070300", {
+    await expect(page.getByLabel("카테고리", { exact: true })).toHaveValue("01070300", {
       timeout: T,
     });
     await expectEmptyOrTable(page, DEDUP);

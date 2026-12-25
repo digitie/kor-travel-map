@@ -17,7 +17,9 @@ from kortravelmap.infra.mcst_theme_transition_undo_repo import (
 )
 from tests.integration.conftest import as_api_runtime
 from tests.integration.test_mcst_theme_transition import (
+    _entity_key,
     _events_for,
+    _hold_link,
     _mcst_feature,
     _plan,
     _run,
@@ -273,3 +275,42 @@ async def test_undo_one_feature_only(migrated_session: AsyncSession) -> None:
     assert result.counts() == {"attach:done": 1}
     assert await _state(session, one) == ("active", "published")
     assert await _state(session, other) == ("retired", "suppressed")
+
+
+async def test_undo_skips_only_the_feature_held_by_a_later_dedup_case(
+    migrated_session: AsyncSession,
+) -> None:
+    """합친 뒤 생긴 중복 판정 사건은 그 장소만 막는다. 같은 batch의 나머지는 되돌린다."""
+
+    session = migrated_session
+    await feature_repo.load_bundles(
+        session,
+        [
+            _master_bundle("붙잡힌박물관", _offset(27000), "undo-held"),
+            _master_bundle("안잡힌박물관", _offset(28000), "undo-free"),
+        ],
+    )
+    held_target = await _master_id(session, "undo-held")
+    free_target = await _master_id(session, "undo-free")
+    held = await _mcst_feature(session, "barrier_free_places_csv", "붙잡힌박물관", 27005)
+    free = await _mcst_feature(session, "independent_bookstores_csv", "안잡힌박물관", 28005)
+    entity = await _entity_key(session, held)
+    plan = await _plan(
+        session,
+        [
+            PlanEntry(held, "mcst_barrier_free_places_csv", "attach", held_target, {}),
+            PlanEntry(free, "mcst_independent_bookstores_csv", "attach", free_target, {}),
+        ],
+    )
+    assert (await _run(session, plan)).counts() == {"attach:done": 2}
+    await _hold_link(session, held_target, entity)
+    before = await _snapshot(session, held_target, held)
+
+    [result] = await _undo(session, plan.plan_sha256)
+
+    assert {(o.feature_id, o.status, o.detail) for o in result.outcomes} == {
+        (held, "conflict", "manual_provider_dedup_case"),
+        (free, "done", None),
+    }
+    assert await _snapshot(session, held_target, held) == before
+    assert await _state(session, free) == ("active", "published")

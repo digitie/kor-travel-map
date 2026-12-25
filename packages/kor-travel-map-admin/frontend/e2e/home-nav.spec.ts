@@ -651,7 +651,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await expect(
       page.getByRole("heading", { name: "최근 파이프라인 실행" }),
     ).toBeVisible();
-    for (const column of ["실행", "종류", "상태", "진행률", "수정"]) {
+    for (const column of ["실행", "종류", "상태", "진행률", "최근 시각"]) {
       await expect(
         page.getByRole("columnheader", { name: column }),
       ).toBeVisible();

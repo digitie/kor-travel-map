@@ -116,8 +116,8 @@ const optionalMappingFields: Array<keyof OfflineUploadColumnMapping> = [
   "default_place_kind",
 ];
 
-const LOAD_BLOCKED_REASON = "CSV/TSV는 validation 완료 후 load 가능";
-const DELETE_BLOCKED_REASON = "validation/load 진행 중에는 삭제 불가";
+const LOAD_BLOCKED_REASON = "CSV/TSV는 검증을 마친 뒤 적재할 수 있습니다";
+const DELETE_BLOCKED_REASON = "검증이나 적재가 진행 중이면 삭제할 수 없습니다";
 const MAPPING_INCOMPLETE_REASON =
   "필수 매핑(name · lon · lat)을 채우면 활성화됩니다.";
 
@@ -203,7 +203,7 @@ function UploadDetail({ upload }: { upload: OfflineUploadRecord | null }) {
       <SectionCard headingLevel={2} title="상세">
         <EmptyState
           title="선택된 업로드가 없습니다"
-          description="목록에서 업로드를 선택하면 저장 key, checksum, validation/load job 상태를 확인할 수 있습니다."
+          description="목록에서 업로드를 선택하면 저장 위치, 체크섬, 검증과 적재 작업의 상태를 확인할 수 있습니다."
         />
       </SectionCard>
     );
@@ -449,7 +449,7 @@ function ValidationPanel({
       <SectionCard headingLevel={2} title="CSV/TSV 검증">
         <EmptyState
           title="선택된 업로드가 없습니다"
-          description="CSV/TSV 업로드를 선택하면 column mapping과 validation 결과를 확인할 수 있습니다."
+          description="CSV/TSV 업로드를 선택하면 열 연결과 검증 결과를 확인할 수 있습니다."
         />
       </SectionCard>
     );
@@ -458,12 +458,12 @@ function ValidationPanel({
   if (!isTabular) {
     return (
       <SectionCard
-        description={`이 업로드는 ${uploadFormat(selected).toUpperCase() || "unknown"} 형식이라 JSON/JSONL FeatureBundle load gate를 따릅니다.`}
+        description={`이 업로드는 ${uploadFormat(selected).toUpperCase() || "unknown"} 형식이라 열 연결과 검증 단계가 없습니다.`}
         headingLevel={2}
         title="CSV/TSV 검증"
       >
         <p className="text-xs text-text-secondary">
-          column mapping 없이 목록의 load 버튼으로 바로 적재할 수 있습니다.
+          목록의 적재 단추로 바로 적재할 수 있습니다.
         </p>
       </SectionCard>
     );
@@ -480,7 +480,7 @@ function ValidationPanel({
       <div className="flex flex-col gap-2 border-t border-border pt-4">
         <p className="text-2xs text-text-secondary tabular-nums">
           <span className="font-medium">검증 결과</span> ·{" "}
-          {validationResult.meta.valid_rows} valid ·{" "}
+          {validationResult.meta.valid_rows}행 통과 ·{" "}
           <span
             className={
               validationResult.meta.error_rows > 0
@@ -488,7 +488,7 @@ function ValidationPanel({
                 : undefined
             }
           >
-            {validationResult.meta.error_rows} error
+            {validationResult.meta.error_rows}행 오류
           </span>{" "}
           · <span>{issues.length} issues</span>
         </p>
@@ -505,7 +505,7 @@ function ValidationPanel({
           containerClassName="max-h-72 overflow-auto"
           data={issues}
           emptyState={{
-            title: "validation issue가 없습니다.",
+            title: "검증 문제가 없습니다.",
             description: "표본 행이 모두 통과했습니다.",
           }}
           getRowId={(issue, index) =>
@@ -527,7 +527,7 @@ function ValidationPanel({
   function resolveValidationErrorLines() {
     return [
       preview.error ? `preview: ${preview.error.message}` : null,
-      validation.error ? `validation 조회: ${validation.error.message}` : null,
+      validation.error ? `검증 결과 조회: ${validation.error.message}` : null,
       validateUpload.error
         ? `검증 실행: ${validateUpload.error.message}`
         : null,
@@ -547,8 +547,8 @@ function ValidationPanel({
                   : "text-success",
               )}
             >
-              {validationResult.meta.valid_rows} valid /{" "}
-              {validationResult.meta.error_rows} error
+              {validationResult.meta.valid_rows}행 통과 /{" "}
+              {validationResult.meta.error_rows}행 오류
             </span>
           ) : (
             <span className="text-xs text-text-tertiary">검증 전</span>
@@ -633,7 +633,7 @@ function ValidationPanel({
 
         {validationErrorLines.length > 0 ? (
           <Alert variant="destructive">
-            <AlertTitle>validation 처리 실패</AlertTitle>
+            <AlertTitle>검증을 처리하지 못했습니다</AlertTitle>
             <AlertDescription>
               {validationErrorLines.map((line) => (
                 <p key={line}>{line}</p>
@@ -971,7 +971,7 @@ function useOfflineUploadListController() {
                 disabled={launchLoad.isPending || !loadEnabled}
                 disabledReason={
                   launchLoad.isPending
-                    ? "다른 load를 실행하는 중입니다"
+                    ? "다른 파일을 적재하는 중입니다"
                     : LOAD_BLOCKED_REASON
                 }
                 loading={loading}
@@ -1096,7 +1096,7 @@ export function OfflineUploadsClient() {
         <div className="flex flex-col gap-6">
           {errorLines.length > 0 ? (
             <Alert variant="destructive">
-              <AlertTitle>offline upload 처리 실패</AlertTitle>
+              <AlertTitle>업로드를 처리하지 못했습니다</AlertTitle>
               <AlertDescription>
                 {errorLines.map((line) => (
                   <p key={line}>{line}</p>
@@ -1171,7 +1171,7 @@ export function OfflineUploadsClient() {
               className="text-xs text-text-secondary"
               role="status"
             >
-              Dagster load 실행됨 ·{" "}
+              Dagster 적재를 실행했습니다 ·{" "}
               <span className="font-mono">
                 {shortId(launchLoad.data.meta.dagster_run_id, 18)}
               </span>{" "}
@@ -1193,7 +1193,7 @@ export function OfflineUploadsClient() {
               columns={uploadColumns}
               data={uploadItems}
               emptyState={{
-                title: "offline upload가 없습니다.",
+                title: "올린 파일이 없습니다.",
                 description:
                   "상태 필터를 전체로 바꾸거나 우측 폼에서 파일을 올려 보세요.",
               }}

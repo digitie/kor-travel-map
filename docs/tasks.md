@@ -368,6 +368,10 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   390px에서는 상태와 작업 단추가 표의 오른쪽 끝에 있어 옆으로 밀어야 보인다. 해제 조건은 acceptance.
 
+- [ ] T-ADMIN-ARIA-LABEL — **관리 화면의 접근성 이름을 보이는 한국어 라벨과 맞춘다**
+
+  중복 검토의 제공자·데이터셋·카테고리와 이슈 유형은 맞췄다. 나머지 필터에는 "dedup status"처럼 영어 이름이 남아 있다. 이 이름으로 칸을 찾는 시험도 함께 고친다. 해제 조건은 acceptance.
+
 **숲·산 이전(2026-12-22 소유자)** — 옮겨 간 weather·transport 문서 정리(`T-DOCS-MOVED`)는 `tasks-done.md`로 옮겼다. 전체 순서는 kor-travel-forest의 이전 계획이 정본이다.
 
 - [ ] T-FOREST-RETIRE — **숲·산 항목과 그 문서를 Map에서 지운다**
