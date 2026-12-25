@@ -25,6 +25,7 @@ import random
 from collections import Counter, defaultdict
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -60,6 +61,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "mcst_plan_dataset_configs",
+    "parse_excluded_feature_ids",
     "parse_exclusions",
     "plan_report",
     "run_mcst_theme_plan",
@@ -89,6 +91,23 @@ def mcst_plan_dataset_configs() -> dict[str, PlanDatasetConfig]:
         )
         for spec in MCST_FILE_DATASETS.values()
     }
+
+
+def parse_excluded_feature_ids(content: str) -> frozenset[str]:
+    """``--exclude-feature-ids`` 파일 → canonical UUID. 한 줄에 하나, ``#`` 뒤는 주석이다."""
+
+    found: list[str] = []
+    for number, line in enumerate(content.splitlines(), start=1):
+        value = line.partition("#")[0].strip()
+        if not value:
+            continue
+        try:
+            found.append(str(UUID(value)))
+        except ValueError:
+            raise ValueError(f"제외할 장소 파일의 {number}번째 줄이 UUID가 아니다") from None
+    if not found:
+        raise ValueError("제외할 장소 파일에 UUID가 없다")
+    return frozenset(found)
 
 
 def _dataset_aliases() -> dict[str, str]:
@@ -180,6 +199,7 @@ def plan_report(
     seed: int = 1121,
     exclusions: tuple[TransitionExclusion, ...] = (),
     held: frozenset[str] | None = frozenset(),
+    excluded_feature_ids: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """계획 결과를 보고서(JSON 직렬화 가능)로 만든다.
 
@@ -187,6 +207,7 @@ def plan_report(
     같은 숫자를 본다). 제외는 ``exclusions``(쌍마다 행 수)로 따로 싣고,
     ``retiring_feature_count``는 제외와 붙잡힌 행을 뺀 **실제 퇴역 예정** 수다.
     ``held_by_dedup_case``는 제외 뒤에도 남았을 행 가운데 사건이 붙잡은 것이다.
+    ``excluded_features``는 장소를 지정해 뺀 행과 그 판정이다.
     """
 
     by_id = {feature.feature_id: feature for feature in features}
@@ -248,17 +269,33 @@ def plan_report(
             if entry.action in _RETIRING_ACTIONS
             and (entry.dataset_key, entry.action) not in excluded
             and not _is_held(entry, held or frozenset())
+            and entry.feature_id not in excluded_feature_ids
         ),
+        "excluded_features": [
+            {
+                "feature_id": entry.feature_id,
+                "dataset_key": entry.dataset_key,
+                "action": entry.action,
+            }
+            for entry in sorted(entries, key=lambda entry: entry.feature_id)
+            if entry.feature_id in excluded_feature_ids
+        ],
     }
 
 
 async def run_mcst_theme_plan(
-    engine: AsyncEngine, *, samples: int, exclusions: tuple[TransitionExclusion, ...] = ()
+    engine: AsyncEngine,
+    *,
+    samples: int,
+    exclusions: tuple[TransitionExclusion, ...] = (),
+    excluded_feature_ids: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, Any], list[PlanEntry], TransitionPlan]:
     """읽기 전용 transaction에서 계획을 만든다. ``(보고서, 퇴역 예정 계획 행, 실행 계획)``.
 
     ``exclusions``(:func:`parse_exclusions`)는 DB를 읽은 뒤 메모리에서만 적용한다 — 읽기 전용
     transaction은 그대로다. 퇴역 예정 계획 행(``--ids-out``)에서도 빠진다.
+    ``excluded_feature_ids``(사람이 표본에서 뺀 장소)는 전환 목록에 아예 넣지 않는다.
+    MCST 장소가 아닌 id가 섞이면 ``ValueError``다 — 잘못 적은 id를 조용히 넘기지 않는다.
     """
 
     async with AsyncSession(engine) as session, session.begin():
@@ -267,9 +304,17 @@ async def run_mcst_theme_plan(
             session, datasets=mcst_plan_dataset_configs()
         )
         held = await _dedup_case_provider_ids(session)
+    unknown = excluded_feature_ids - {feature.feature_id for feature in features}
+    if unknown:
+        raise ValueError(f"제외할 장소 가운데 활성 MCST 장소가 아닌 것: {sorted(unknown)}")
     entries = plan_existing_features(features)
     excluded = frozenset(exclusions)
-    movable = [entry for entry in entries if not _is_held(entry, held or frozenset())]
+    movable = [
+        entry
+        for entry in entries
+        if not _is_held(entry, held or frozenset())
+        and entry.feature_id not in excluded_feature_ids
+    ]
     retiring = sorted(
         (
             entry
@@ -286,7 +331,12 @@ async def run_mcst_theme_plan(
         exclusions=exclusions,
     )
     report = plan_report(
-        features, entries, samples=samples, exclusions=transition.exclusions, held=held
+        features,
+        entries,
+        samples=samples,
+        exclusions=transition.exclusions,
+        held=held,
+        excluded_feature_ids=excluded_feature_ids,
     )
     report["plan_sha256"] = transition.plan_sha256
     return report, retiring, transition

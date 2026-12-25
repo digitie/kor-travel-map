@@ -407,6 +407,12 @@ def build_parser() -> argparse.ArgumentParser:
             "dataset은 dataset_key 또는 slug(_csv 생략 가능). 계획에 기록되고 plan_sha256에 든다."
         ),
     )
+    plan_p.add_argument(
+        "--exclude-feature-ids",
+        default=None,
+        metavar="FILE",
+        help="전환하지 않을 장소의 feature_id 목록 파일(한 줄에 하나, # 주석).",
+    )
     plan_p.set_defaults(func=_cmd_mcst_theme_plan)
 
     transition_p = sub.add_parser(
@@ -1067,18 +1073,35 @@ async def _cmd_reconcile_abandon(args: argparse.Namespace) -> int:
 async def _cmd_mcst_theme_plan(args: argparse.Namespace) -> int:
     import json
 
-    from kortravelmap.cli.mcst_theme_plan import parse_exclusions, run_mcst_theme_plan
+    from kortravelmap.cli.mcst_theme_plan import (
+        parse_excluded_feature_ids,
+        parse_exclusions,
+        run_mcst_theme_plan,
+    )
 
     try:
         exclusions = parse_exclusions(args.exclude)
-    except ValueError as exc:
+        excluded_feature_ids = (
+            parse_excluded_feature_ids(
+                Path(args.exclude_feature_ids).read_text(encoding="utf-8")  # noqa: ASYNC240
+            )
+            if args.exclude_feature_ids
+            else frozenset()
+        )
+    except (OSError, ValueError) as exc:
         print(f"mcst-theme-plan: {exc}", file=sys.stderr)
         return _EXIT_INVALID
     engine = make_async_engine(_resolve_dsn(args))
     try:
         report, retiring, transition = await run_mcst_theme_plan(
-            engine, samples=max(0, int(args.samples)), exclusions=exclusions
+            engine,
+            samples=max(0, int(args.samples)),
+            exclusions=exclusions,
+            excluded_feature_ids=excluded_feature_ids,
         )
+    except ValueError as exc:
+        print(f"mcst-theme-plan: {exc}", file=sys.stderr)
+        return _EXIT_INVALID
     finally:
         await engine.dispose()
     if args.plan_out:

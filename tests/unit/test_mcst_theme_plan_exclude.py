@@ -14,6 +14,7 @@ import pytest
 from kortravelmap.cli import mcst_theme_plan as plan_module
 from kortravelmap.cli.main import build_parser
 from kortravelmap.cli.mcst_theme_plan import (
+    parse_excluded_feature_ids,
     parse_exclusions,
     plan_report,
     run_mcst_theme_transition,
@@ -417,3 +418,72 @@ async def test_transition_runs_only_plan_items(monkeypatch: pytest.MonkeyPatch) 
         exclusions=plan.exclusions,
     )
     assert seen == ["f-bf-attach", "f-fi-collapse", "f-pet"]
+
+
+def test_excluded_feature_file_is_parsed_strictly() -> None:
+    value = "01a167f0-24d8-746e-aca8-94de82cac54f"
+    assert parse_excluded_feature_ids(f"# 표본\n{value.upper()}  # 다른 곳\n\n") == {value}
+    with pytest.raises(ValueError, match="2번째 줄"):
+        parse_excluded_feature_ids(f"{value}\nnope\n")
+    with pytest.raises(ValueError, match="UUID가 없다"):
+        parse_excluded_feature_ids("# 비었음\n")
+
+
+async def test_excluded_features_never_enter_the_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    entries = [
+        PlanEntry(f"00000000-0000-7000-8000-00000000000{i}", _BF, "attach", f"m-{i}", {})
+        for i in (1, 2)
+    ]
+    first, second = (entry.feature_id for entry in entries)
+    features = [
+        PlanFeature(
+            feature_id=entry.feature_id,
+            dataset_key=_BF,
+            name="장소",
+            created_at="2026-01-01",
+            place_list=False,
+            pet_business=False,
+            master_category_prefixes=None,
+            candidates=(),
+        )
+        for entry in entries
+    ]
+
+    async def fetch(_session: object, *, datasets: object) -> list[PlanFeature]:
+        return features
+
+    async def held(_session: object) -> frozenset[str]:
+        return frozenset()
+
+    class _ReadSession:
+        def __init__(self, _engine: object) -> None: ...
+
+        async def __aenter__(self) -> _ReadSession:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None: ...
+
+        def begin(self) -> _ReadSession:
+            return self
+
+        async def execute(self, _statement: object) -> None: ...
+
+    monkeypatch.setattr(plan_module, "AsyncSession", _ReadSession)
+    monkeypatch.setattr(plan_module, "fetch_mcst_plan_features", fetch)
+    monkeypatch.setattr(plan_module, "_dedup_case_provider_ids", held)
+    monkeypatch.setattr(plan_module, "plan_existing_features", lambda _features: entries)
+    engine = cast("AsyncEngine", object())
+
+    report, retiring, plan = await plan_module.run_mcst_theme_plan(
+        engine, samples=0, excluded_feature_ids=frozenset({first})
+    )
+    assert [item.feature_id for item in plan.items] == [second]
+    assert [entry.feature_id for entry in retiring] == [second]
+    assert report["retiring_feature_count"] == 1
+    assert report["excluded_features"] == [
+        {"feature_id": first, "dataset_key": _BF, "action": "attach"}
+    ]
+    with pytest.raises(ValueError, match="활성 MCST 장소가 아닌 것"):
+        await plan_module.run_mcst_theme_plan(
+            engine, samples=0, excluded_feature_ids=frozenset({"m-1"})
+        )

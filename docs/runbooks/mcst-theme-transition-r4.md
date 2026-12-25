@@ -112,6 +112,10 @@ ktmctl mcst-theme-transition plan.json \
   --execute --confirm-plan-sha256 <plan.json의 plan_sha256> --batch-size 200
 ```
 
+표본에서 틀렸거나 애매하다고 본 장소는 `--exclude-feature-ids <파일>`로 뺀다. 한 줄에 `feature_id` 하나를
+적는다(`#` 뒤는 주석). 전환 목록에 아예 들어가지 않으므로 실행기에는 다시 줄 것이 없다. 보고서
+`excluded_features`에 원래 판정이 남고, 활성 문체부 장소가 아닌 id가 있으면 거부한다. 이 파일은 저장소에 넣지 않는다.
+
 ### 2.2 동결·해제 도구(`scripts/n150/dagster-freeze.py`)
 
 n150 호스트에서 돌린다(설치·환경 변수·종료 코드는 [`scripts/n150/README.md`](../../scripts/n150/README.md)
