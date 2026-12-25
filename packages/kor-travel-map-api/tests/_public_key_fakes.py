@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -54,11 +55,14 @@ def public_api_keys_of(
         )
         for value in values
     ]
+    now = time.time()
     keys = PublicApiKeys(
         cast("AsyncEngine", _Engine(rows)),
         PUBLIC_API_KEY_TABLES,
         server_keys=server_keys,
-        # 목록을 한 번만 읽으므로 시계를 멈춘다. 느린 시험이 오래된 목록(503)으로 끝나지 않게 한다.
+        # 시계를 멈춘다. 목록을 한 번만 읽으므로 느린 시험이 오래된 목록(503)으로 끝나거나,
+        # 요청 사이에 분이 바뀌어 호출 한도가 새로 시작되는 일을 막는다.
+        clock=lambda: now,
         monotonic=lambda: 0.0,
     )
     assert asyncio.run(keys.refresh())

@@ -681,6 +681,13 @@ function boolLabel(value: boolean | null | undefined): string {
   return value ? "일치" : "불일치";
 }
 
+/** 화면 위에서 알릴 전이 오류. 보일 전이가 없으면 감사 전이 자리에서 알리므로 뺀다. */
+function transitionsPageError(
+  query: ReturnType<typeof useThemeCandidateTransitions>,
+) {
+  return query.data?.data.items.length ? query.error : null;
+}
+
 function TransitionTimeline({
   transitions,
   error,
@@ -771,8 +778,7 @@ export function CurationCandidatesClient() {
   const queryError =
     candidatesQuery.error ??
     detailQuery.error ??
-    // 받은 전이가 없으면 감사 전이 자리에서 알린다.
-    (transitionsQuery.data ? transitionsQuery.error : null) ??
+    transitionsPageError(transitionsQuery) ??
     collectionsQuery.error ??
     collectionDetailQuery.error;
 
