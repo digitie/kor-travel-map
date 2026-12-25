@@ -228,7 +228,7 @@ test.describe("/admin/poi-cache-targets (edge/depth)", () => {
     // 2페이지로 전진.
     await expect(page.getByRole("row", { name: /Page2 target/ })).toBeVisible();
     await expect(page.getByRole("row", { name: /Page1 target/ })).toHaveCount(0);
-    await expect(page.getByText("page 2 ·")).toBeVisible();
+    await expect(page.getByText("2쪽 ·")).toBeVisible();
 
     // 두 번째 GET이 keyset cursor='cursor-page-2'를 실었는지(docs/architecture/rest-api.md §1.6
     // page_size+cursor) — 캡처한 cursor 배열을 poll.

@@ -179,3 +179,4 @@ Back/Forward·programmatic history. 데이터셋은 그리드·검색·상태·�
 - 요청 번호는 응답 본문의 `request_id`를 먼저 쓰고, 없으면 `X-Request-ID` 헤더를 쓴다.
 - 짧은 정책 검사는 `ci.yml`의 `policy` job 하나가 공용 커밋 하나로 돌린다. 무엇을 볼지는 `kor-travel-common.policy.toml`에 적는다.
 - 배포한 migration의 해시는 `alembic/deployed.sha256`에 있다. 배포한 뒤에만 줄을 더하고, 이미 있는 줄은 고치지 않는다.
+- 탭 제목은 공용 `AdminShell`이 정하는 "영역 - 페이지"다. 화면의 metadata도 같은 글을 준다. 서비스 이름은 붙이지 않는다.

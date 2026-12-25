@@ -532,7 +532,8 @@ def test_common_policy_runs_locally_against_main() -> None:
     _, runner, invocation = shlex.split(line)[1:]
     assert runner == "host_py"
     assert invocation == (
-        'python -X utf8 "$COMMON_ROOT/tools/policy.py" --root . --base origin/main'
+        'python -X utf8 "${KTM_COMMON_ROOT:-$ROOT/../kor-travel-common}/tools/policy.py"'
+        " --root . --base origin/main"
     )
 
 

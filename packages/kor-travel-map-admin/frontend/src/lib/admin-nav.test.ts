@@ -47,12 +47,12 @@ describe("admin nav 정본", () => {
     expect(adminAreaFor("/login")).toBeUndefined();
   });
 
-  it("문서 제목은 상단 바와 같은 '영역 - 페이지'에 서비스 이름을 붙인다", () => {
+  it("문서 제목은 상단 바와 공용 셸이 정하는 '영역 - 페이지'와 같다", () => {
     expect(adminDocumentTitle("/admin/backups", "백업")).toBe(
-      "시스템 - 백업 | kor-travel-map",
+      "시스템 - 백업",
     );
     expect(adminDocumentTitle("/", "홈")).toBe(
-      "개요 - 홈 | kor-travel-map",
+      "개요 - 홈",
     );
   });
 

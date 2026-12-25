@@ -472,7 +472,8 @@ def test_policy_job_runs_every_common_check_at_one_commit() -> None:
     policy = tomllib.loads(_read("kor-travel-common.policy.toml"))
     assert policy["gate"] == {"workflow": ".github/workflows/ci.yml"}
     assert len(policy["adoption"]["lock"]) == 2
-    assert policy["adoption"]["palette"] and policy["adoption"]["ux"]
+    assert policy["adoption"]["palette"]
+    assert policy["adoption"]["ux"]
     assert [item["package"] for item in policy["frontend"]] == [
         "packages/kor-travel-map-admin/frontend/package.json"
     ]
@@ -563,7 +564,10 @@ def test_one_gate_waits_for_every_job_and_hides_no_skip() -> None:
         assert jobs[name]["if"] == f"needs.changes.outputs.{output} == 'true'"
 
     # PR에서 도는 workflow는 모두 ci.yml이 부른다. 불린 workflow의 조건은 gate에 보이지 않는다.
-    called = {job["uses"].rsplit("/", 1)[1] for job in jobs.values() if "uses" in job}
+    # 공용 저장소의 workflow는 `policy` 하나뿐이고, 그 안의 조건은 common이 지킨다.
+    uses = {name: job["uses"] for name, job in jobs.items() if "uses" in job}
+    assert {name for name, ref in uses.items() if not ref.startswith("./")} == {"policy"}
+    called = {ref.rsplit("/", 1)[1] for ref in uses.values() if ref.startswith("./")}
     others = {path.name for path in (ROOT / ".github/workflows").glob("*.yml")}
     assert called == others - {"ci.yml", "postgis-only.yml"}
     for name in called:

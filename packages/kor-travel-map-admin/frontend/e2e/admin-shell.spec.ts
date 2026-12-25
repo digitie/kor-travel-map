@@ -114,7 +114,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       // 앱 설명 문구(예전 rail 워드마크 옆 "admin")는 어디에도 없다.
       await expect(page.getByText("admin", { exact: true })).toHaveCount(0);
 
-      await expect(page).toHaveTitle("모니터링 - 로그·요청 타임라인 | kor-travel-map");
+      await expect(page).toHaveTitle("모니터링 - 로그·요청 타임라인");
       await expectAdminShellWidth(page, { width: viewport.width });
     });
   }
@@ -153,7 +153,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       expect(ssrHeadings((await response?.text()) ?? "")).toEqual([title]);
       const heading = page.getByRole("heading", { level: 1 });
       await expect(heading).toHaveText(title);
-      await expect(page).toHaveTitle(`${title} | kor-travel-map`);
+      await expect(page).toHaveTitle(title);
       await waitForAnimations(page);
       expect(
         await page.evaluate(
