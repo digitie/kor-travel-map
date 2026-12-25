@@ -245,8 +245,14 @@ test.describe("/admin/features/curated", () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
     );
 
-    page.once("dialog", async (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "항목 보관" }).last().click();
+    const archive = page.getByRole("button", { name: "항목 보관" }).last();
+    const confirm = page.getByRole("alertdialog", { name: /항목을 보관할까요\?$/ });
+    await archive.click();
+    await confirm.getByRole("button", { name: "취소" }).click();
+    await expect(confirm).toHaveCount(0);
+    expect(mutations.archived).toBe(0);
+    await archive.click();
+    await confirm.getByRole("button", { name: "항목 보관" }).click();
     await expect(page.getByText(/항목을 보관 처리했습니다/)).toBeVisible();
     expect(mutations.archived).toBe(1);
     expect(mutations.archiveIfMatch).toBe('"1"');

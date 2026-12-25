@@ -33,6 +33,7 @@ import {
 import { CurationQuarantinePanel } from "@/app/admin/features/curated/curation-quarantine-panel";
 import { AdminOnly } from "@/components/admin-only";
 import { AdminShell } from "@/components/admin-shell";
+import { useConfirm } from "@/components/confirm-dialog";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { CopyButton } from "@/components/copy-button";
 import { DetailList } from "@/components/detail-list";
@@ -125,6 +126,7 @@ function errorMessage(error: unknown): string {
 }
 
 function useCurationCollectionsClientController() {
+  const confirm = useConfirm();
   const collectionsQuery = useAdminCurationCollections({ page_size: 500 });
   const themesQuery = useAdminCuratedThemes({ limit: 500 });
   const sourcesQuery = useAdminCuratedSources({ limit: 500 });
@@ -290,15 +292,15 @@ function useCurationCollectionsClientController() {
       return;
     const removalWarning =
       importReport.data.removed > 0
-        ? `\nCSV에 없는 기존 항목 ${importReport.data.removed}개가 제거됩니다.`
-        : "";
-    if (
-      !window.confirm(
-        `${importReport.data.rows_total}개 행을 DB에 반영할까요?${removalWarning}`,
-      )
-    ) {
-      return;
-    }
+        ? `CSV에 없는 기존 항목 ${importReport.data.removed}개가 제거됩니다.`
+        : undefined;
+    const confirmed = await confirm({
+      title: `${importReport.data.rows_total}개 행을 DB에 반영할까요?`,
+      description: removalWarning,
+      confirmLabel: "전체 반영",
+      destructive: importReport.data.removed > 0,
+    });
+    if (!confirmed) return;
     setLocalError(null);
     setMessage(null);
     try {
@@ -357,9 +359,13 @@ function useCurationCollectionsClientController() {
     commandEtag: string,
   ) => {
     if (!activeCollectionId) return;
-    if (!window.confirm(`“${placeName}” 큐레이션 항목을 보관 처리할까요?`)) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: `“${placeName}” 항목을 보관할까요?`,
+      description: "보관한 항목은 이 큐레이션에서 빠집니다.",
+      confirmLabel: "항목 보관",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setLocalError(null);
     setMessage(null);
     try {

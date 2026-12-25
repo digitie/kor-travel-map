@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render as renderBare, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { AdminShellFrame } from "@/components/admin-shell";
+import { ConfirmDialogProvider } from "@/components/confirm-dialog";
+
+// 레이아웃과 같은 순서로 확인 창 안에서 그린다.
+const render = (ui: Parameters<typeof renderBare>[0]) =>
+  renderBare(ui, { wrapper: ConfirmDialogProvider });
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),

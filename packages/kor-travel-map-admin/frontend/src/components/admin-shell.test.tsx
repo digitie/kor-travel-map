@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderBare, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -38,7 +38,12 @@ import { readMapAccess } from "@/api/map-ops-actions";
 import { cancelPendingAdminLogout, isAdminLogoutPending } from "@/lib/admin-auth-events";
 import { ADMIN_NAV_GROUPS } from "@/lib/admin-nav";
 import { AdminShell, AdminShellFrame } from "./admin-shell";
+import { ConfirmDialogProvider } from "./confirm-dialog";
 import { ShellActionLabel } from "./shell-action-label";
+
+// 레이아웃과 같은 순서로 확인 창 안에서 그린다.
+const render = (ui: Parameters<typeof renderBare>[0]) =>
+  renderBare(ui, { wrapper: ConfirmDialogProvider });
 
 const STORAGE_KEY = "kor-travel-map:sidebar-collapsed";
 

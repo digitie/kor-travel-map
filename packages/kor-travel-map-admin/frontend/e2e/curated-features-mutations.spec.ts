@@ -250,13 +250,15 @@ test.describe("큐레이션 CSV import", () => {
     await expect(page.getByRole("button", { name: "전체 반영" })).toBeEnabled();
     expect(requests.preview).toBe(1);
 
-    page.once("dialog", async (dialog) => {
-      expect(dialog.message()).toBe(
-        "2개 행을 DB에 반영할까요?\nCSV에 없는 기존 항목 1개가 제거됩니다.",
-      );
-      await dialog.accept();
-    });
-    await page.getByRole("button", { name: "전체 반영" }).click();
+    const apply = page.getByRole("button", { name: "전체 반영" });
+    const confirm = page.getByRole("alertdialog", { name: "2개 행을 DB에 반영할까요?" });
+    await apply.click();
+    await expect(confirm.getByText("CSV에 없는 기존 항목 1개가 제거됩니다.")).toBeVisible();
+    await confirm.getByRole("button", { name: "취소" }).click();
+    await expect(confirm).toHaveCount(0);
+    expect(requests.commit).toBe(0);
+    await apply.click();
+    await confirm.getByRole("button", { name: "전체 반영" }).click();
 
     await expect(page.getByText("CSV 반영 완료: 신규 2개, 갱신 0개")).toBeVisible();
     await expect(report.getByText("반영 결과")).toBeVisible();
@@ -305,8 +307,8 @@ test.describe("큐레이션 CSV import", () => {
       buffer: Buffer.from("collection_key\nstale\n"),
     });
     await page.getByRole("button", { name: "매칭 미리보기" }).click();
-    page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "전체 반영" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "전체 반영" }).click();
 
     await expect(
       page.getByText(

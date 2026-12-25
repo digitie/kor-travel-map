@@ -213,8 +213,8 @@ test.describe("공식 큐레이션 collection live", () => {
           response.request().method() === "POST",
         { timeout: FLOW_TIMEOUT },
       );
-      page.once("dialog", async (dialog) => dialog.accept());
       await page.getByRole("button", { name: "전체 반영" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "전체 반영" }).click();
       expect((await commitResponse).status()).toBe(200);
       await expect(report.getByText("반영 결과", { exact: true })).toBeVisible();
       await expect(report.getByText(`전체 ${rows}`, { exact: true })).toBeVisible();
