@@ -3385,10 +3385,11 @@ async def create_admin_feature_with_field_overrides(
 def _reject_inconsistent_region_codes(values: Mapping[str, Any]) -> None:
     """법정동코드의 앞자리가 시도·시군구 코드와 다르면 거부한다.
 
-    ``Address``의 검사와 같은 규칙이다. 한쪽이 비어 있으면 보지 않는다.
+    ``Address``의 검사와 같은 규칙이다. 한쪽이 비어 있으면 보지 않는다. 문자열이 아닌 값은
+    DB의 형식 검사가 거절한다.
     """
     legal_dong_code = values.get("legal_dong_code")
-    if legal_dong_code is None:
+    if not isinstance(legal_dong_code, str):
         return
     for field, digits in (("sido_code", 2), ("sigungu_code", 5)):
         code = values.get(field)

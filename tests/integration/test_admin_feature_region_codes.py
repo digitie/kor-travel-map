@@ -13,6 +13,7 @@ from kortravelmap.infra.admin_feature_code_check_repo import (
 )
 from kortravelmap.infra.admin_feature_repo import (
     AdminManualFeatureValidationError,
+    FeatureFieldOverrideValidationError,
     author_admin_feature_field_overrides,
     create_admin_feature_with_field_overrides,
     patch_admin_feature_with_field_overrides,
@@ -78,12 +79,23 @@ async def test_field_override_command_checks_the_codes_too(scalar_engines) -> No
         await _patch(
             session, seed, sido_code="11", sigungu_code="11110", legal_dong_code="1111010100"
         )
+    for values, error, message in (
+        ({"core.sigungu_code": "26110"}, ValueError, "앞자리가 다릅니다"),
+        # 숫자로 온 코드는 앞자리를 보지 않고 DB의 형식 검사가 거절한다(API에서는 422).
+        ({"core.legal_dong_code": 1111010100}, FeatureFieldOverrideValidationError, None),
+    ):
+        await _reject_author(runtime, seed, values, error, message)
+
+
+async def _reject_author(  # type: ignore[no-untyped-def]
+    runtime, seed: dict[str, object], values: dict[str, object], error: type, message: str | None
+) -> None:
     async with AsyncSession(runtime) as session:
         await _gate(session)
         command = await _open_domain_command(
             session, actor=_ACTOR, operation="admin.feature.field_override.author"
         )
-        with pytest.raises(ValueError, match="앞자리가 다릅니다"):
+        with pytest.raises(error, match=message):
             await author_admin_feature_field_overrides(
                 session,
                 str(seed["feature"]),
@@ -91,7 +103,7 @@ async def test_field_override_command_checks_the_codes_too(scalar_engines) -> No
                 reason_code="operator_correction",
                 operator=_ACTOR,
                 command_id=command,
-                values={"core.sigungu_code": "26110"},
+                values=values,
                 geometry_wkt={},
             )
 
