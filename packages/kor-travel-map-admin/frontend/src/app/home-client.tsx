@@ -111,6 +111,62 @@ function sumValues(
 
 type FailureItem = { source: string; message: string | undefined };
 
+function PendingDedupList({
+  dedup,
+}: {
+  dedup: ReturnType<typeof useDedupReviews>;
+}) {
+  if (dedup.isLoading) {
+    return (
+      <div aria-busy="true" className="flex flex-col gap-2 py-1">
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-3 w-1/2" />
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-3 w-1/2" />
+      </div>
+    );
+  }
+  if (dedup.isError && !dedup.data) {
+    return (
+      <p className="text-xs text-destructive">
+        중복 후보를 불러오지 못했습니다 — {dedup.error.message}
+      </p>
+    );
+  }
+  const dedupItems = dedup.data?.data.items ?? [];
+  if (dedupItems.length === 0) {
+    return (
+      <EmptyState
+        description="새 후보가 생기면 여기에 표시됩니다."
+        size="sm"
+        title="pending dedup review가 없습니다."
+      />
+    );
+  }
+  return (
+    <ul className="divide-y divide-border">
+      {dedupItems.slice(0, 4).map((item) => (
+        <li key={item.review_id}>
+          <Link
+            className="-mx-2 flex flex-col gap-0.5 rounded-control px-2 py-2 text-sm text-text-primary transition-[color,background-color] hover:bg-surface-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus active:bg-surface-muted"
+            href="/admin/features/dedup-reviews"
+          >
+            <span className="truncate font-medium">
+              {item.feature_a.name} / {item.feature_b.name}
+            </span>
+            <span className="text-xs text-text-secondary tabular-nums">
+              점수 {item.total_score.toFixed(1)} ·{" "}
+              <span className="font-mono">
+                {shortId(item.review_id)}
+              </span>
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function useHomePageClientController() {
   const health = useHealth();
   const version = useVersion();
@@ -417,7 +473,6 @@ function HomePageClientView({
   version,
 }: ReturnType<typeof useHomePageClientController>) {
   const metricsLoading = metrics.isLoading || pipeline.isLoading;
-  const dedupItems = dedup.data?.data.items ?? [];
   const backendStatus =
     health.data?.data?.status ?? (health.isError ? "error" : "loading");
   const dagsterStatus =
@@ -605,45 +660,7 @@ function HomePageClientView({
               description="검토 대기 후보"
               title="중복 검수 대기"
             >
-              {dedup.isLoading ? (
-                <div aria-busy="true" className="flex flex-col gap-2 py-1">
-                  <Skeleton className="h-4 w-3/4" />
-                  <Skeleton className="h-3 w-1/2" />
-                  <Skeleton className="h-4 w-2/3" />
-                  <Skeleton className="h-3 w-1/2" />
-                </div>
-              ) : dedup.isError && !dedup.data ? (
-                <p className="text-xs text-destructive">
-                  중복 후보를 불러오지 못했습니다 — {dedup.error.message}
-                </p>
-              ) : dedupItems.length === 0 ? (
-                <EmptyState
-                  description="새 후보가 생기면 여기에 표시됩니다."
-                  size="sm"
-                  title="pending dedup review가 없습니다."
-                />
-              ) : (
-                <ul className="divide-y divide-border">
-                  {dedupItems.slice(0, 4).map((item) => (
-                    <li key={item.review_id}>
-                      <Link
-                        className="-mx-2 flex flex-col gap-0.5 rounded-control px-2 py-2 text-sm text-text-primary transition-[color,background-color] hover:bg-surface-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus active:bg-surface-muted"
-                        href="/admin/features/dedup-reviews"
-                      >
-                        <span className="truncate font-medium">
-                          {item.feature_a.name} / {item.feature_b.name}
-                        </span>
-                        <span className="text-xs text-text-secondary tabular-nums">
-                          점수 {item.total_score.toFixed(1)} ·{" "}
-                          <span className="font-mono">
-                            {shortId(item.review_id)}
-                          </span>
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <PendingDedupList dedup={dedup} />
             </SectionCard>
           </div>
         </section>
