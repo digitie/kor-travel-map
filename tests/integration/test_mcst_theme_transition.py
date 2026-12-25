@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import text
 
+from kortravelmap.cli.mcst_theme_plan import _dedup_case_provider_ids
 from kortravelmap.core.theme_attach import PlanEntry
 from kortravelmap.infra import feature_repo
 from kortravelmap.infra.mcst_theme_transition_repo import (
@@ -442,6 +443,67 @@ async def test_merge_moves_gallery_images_and_closes_marked_pairs(
     assert (closed["status"], closed["reviewed_by"], closed["decision_reason"]) == (
         "accepted", "reviewer", "같은 곳",
     )
+
+
+async def test_link_held_by_dedup_case_is_skipped_and_batch_continues(
+    migrated_session: AsyncSession,
+) -> None:
+    """중복 판정 사건이 붙잡은 link는 그 행만 ``conflict``로 남고 나머지 행은 끝까지 간다."""
+
+    session = migrated_session
+    await feature_repo.load_bundles(
+        session,
+        [
+            _master_bundle("사건테스트박물관", _offset(14000), "tr-master-case-a"),
+            _master_bundle("사건테스트미술관", _offset(15000), "tr-master-case-b"),
+        ],
+    )
+    held_target = await _master_id(session, "tr-master-case-a")
+    free_target = await _master_id(session, "tr-master-case-b")
+    held = await _mcst_feature(session, "barrier_free_places_csv", "사건테스트박물관", 14005)
+    free = await _mcst_feature(session, "independent_bookstores_csv", "사건테스트미술관", 15005)
+    # 사건의 다른 부모는 이 시험과 상관없어 FK를 잠시 끄고 심는다.
+    await session.execute(text("SET LOCAL session_replication_role = replica"))
+    await session.execute(
+        text(
+            """
+INSERT INTO ops.manual_provider_dedup_cases (manual_feature_id, manual_creation_command_id,
+    manual_feature_row_revision, provider_feature_id, provider_feature_row_revision,
+    provider_dataset_id, source_entity_key, source_record_key, source_record_raw_payload_hash,
+    source_head_observed_at, manual_feature_snapshot, provider_feature_snapshot, scorer_id,
+    scorer_input_sha256, name_score, spatial_score, category_score, total_score,
+    distance_meters, evidence_fingerprint, detector_causation, decision_fingerprint)
+SELECT x_extension.gen_random_uuid(), 1, 1, sl.feature_id, 1, se.provider_dataset_id,
+       sl.source_entity_key, 'record', 'a', now(), '{}', '{}', 'manual-provider-v1',
+       repeat('a', 64), 1, 1, 1, 1, 0, repeat('a', 64), '{}', repeat('a', 64)
+  FROM provider_sync.source_links AS sl
+  JOIN provider_sync.source_entities AS se USING (source_entity_key)
+ WHERE sl.feature_id = CAST(:held AS uuid)
+"""
+        ),
+        {"held": held},
+    )
+    await session.execute(text("SET LOCAL session_replication_role = origin"))
+    # 계획기는 실행 로그인으로만 사건을 읽는다 — 다른 로그인이면 "확인 안 함"이다.
+    assert await _dedup_case_provider_ids(session) is None
+    async with as_api_runtime(session):
+        assert await _dedup_case_provider_ids(session) == {held}
+    plan = await _plan(
+        session,
+        [
+            PlanEntry(held, "mcst_barrier_free_places_csv", "attach", held_target, {}),
+            PlanEntry(free, "mcst_independent_bookstores_csv", "attach", free_target, {}),
+        ],
+    )
+
+    result = await _run(session, plan)
+
+    assert result.counts() == {"attach:conflict": 1, "attach:done": 1}
+    [skipped] = [outcome for outcome in result.outcomes if outcome.status == "conflict"]
+    assert (skipped.feature_id, skipped.detail) == (held, "manual_provider_dedup_case")
+    assert await _state(session, held) == ("active", "published")
+    assert (await _state(session, free))[0] == "retired"
+    assert await _events_for(session, held) == []
 
 
 async def test_plan_file_tampering_is_rejected() -> None:

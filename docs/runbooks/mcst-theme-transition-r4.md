@@ -60,6 +60,12 @@ batch 안에서 Feature 하나라도 `error`면 그 batch를 **통째로 되감�
 리허설도 사건 sequence 번호를 소비한다(`nextval`은 되감기지 않는다). 사건 번호에 빈 칸이 생기는 것은
 정상이다 — PinVi 커서는 존재하는 사건만 따른다.
 
+수동 추가 장소와의 중복 판정 사건(`ops.manual_provider_dedup_cases`)이 원천 연결을 증거로 붙잡은 Feature는
+병합할 수 없다. 계획이 미리 찾아 빼고 보고서 `held_by_dedup_case`에 이름과 대상을 싣는다 — 4단계에서 이
+목록을 본다. 사건은 `ktm_feature_service` 로그인만 읽을 수 있으므로 계획(4)도 실행기와 같은 DSN으로 돌린다.
+값이 `null`이면 확인하지 못한 것이다. 계획 뒤에 생긴 사건은 실행기가 그 Feature만 `conflict`
+(`manual_provider_dedup_case`)로 건너뛰고 batch의 나머지는 계속한다.
+
 ### 2.1 정밀도 게이트 미달 쌍 제외(`--exclude`)
 
 표본 판정(5)에서 어떤 목록의 어떤 action이 정밀도 게이트(설계 §5.4, 0.97)를 못 넘으면 그 쌍만 빼고

@@ -87,6 +87,9 @@ TRANSITION_ACTOR: Final[str] = "system:mcst-theme-transition"
 TRANSITION_OPERATION: Final[str] = "system.mcst-theme-transition.batch.v1"
 _TRANSITION_ACTIONS: Final[frozenset[str]] = frozenset({"retire", "attach", "collapse"})
 _RETIRE_REASON: Final[str] = "mcst-pet-business"
+#: 수동/provider 중복 판정 사건이 provider link를 증거로 붙잡는 FK. 이 FK가 거절한 병합은
+#: 사건을 먼저 판정해야 하는 것이라 오류가 아니라 ``conflict``다.
+_DEDUP_CASE_LINK_FK: Final[str] = "fk_manual_provider_dedup_cases_provider_link"
 _IDEMPOTENCY_NAMESPACE: Final[uuid.UUID] = uuid.UUID("5b0f2c2e-1a21-4c1e-9b7e-2e4a1d0c7a21")
 
 
@@ -698,6 +701,19 @@ async def execute_transition_batch(
             )
         except (MergeError, DBAPIError) as exc:
             sqlstate = original_sqlstate(exc)
+            if (
+                isinstance(exc, DBAPIError)
+                and sqlstate in {"23001", "23503"}
+                and _DEDUP_CASE_LINK_FK in str(exc.orig)
+            ):
+                # runtime은 사건 표를 읽을 권한이 없어 미리 거르지 못한다. savepoint가 이 행만
+                # 되돌렸으므로 batch의 나머지는 그대로 간다.
+                outcomes.append(
+                    TransitionItemOutcome(
+                        item.feature_id, item.action, "conflict", "manual_provider_dedup_case"
+                    )
+                )
+                continue
             outcomes.append(
                 TransitionItemOutcome(
                     item.feature_id,

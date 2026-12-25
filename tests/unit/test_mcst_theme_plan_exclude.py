@@ -257,6 +257,39 @@ def test_plan_report_records_exclusions_and_actual_retiring_count() -> None:
     baseline = plan_report(features, _entries(), samples=0)
     assert baseline["retiring_feature_count"] == 5
     assert baseline["exclusions"] == []
+    assert baseline["held_by_dedup_case"] == []
+
+
+def test_report_lists_features_held_by_dedup_cases() -> None:
+    """사건이 붙잡은 병합 행은 따로 보이고 퇴역 예정 수에서 빠진다. retire와 제외된 행은 아니다."""
+
+    features = [
+        PlanFeature(
+            feature_id=entry.feature_id,
+            dataset_key=entry.dataset_key,
+            name=entry.feature_id,
+            created_at="2026-01-01",
+            place_list=False,
+            pet_business=False,
+            master_category_prefixes=None,
+            candidates=(),
+        )
+        for entry in _entries()
+    ]
+    everyone = frozenset(entry.feature_id for entry in _entries())
+    report = plan_report(features, _entries(), samples=0, exclusions=_R4, held=everyone)
+    merges = {
+        entry.feature_id
+        for entry in _entries()
+        if entry.action in ("attach", "collapse")
+        and (entry.dataset_key, entry.action) not in _R4
+    }
+    assert merges
+    assert {row["feature_id"] for row in report["held_by_dedup_case"]} == merges
+    assert report["retiring_feature_count"] == 3 - len(merges)
+    unchecked = plan_report(features, _entries(), samples=0, exclusions=_R4, held=None)
+    assert unchecked["held_by_dedup_case"] is None
+    assert unchecked["retiring_feature_count"] == 3
 
 
 # --- 실행기 ----------------------------------------------------------------------------------
