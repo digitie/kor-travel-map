@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "bba17f166aa0ed7dbd8edb79a0032b462b52bbdfcbca0fbf4d91708a841427de"
+      "sha256": "e82ec4c9d7b4211da007addaafc7bfd9ff1b45bf297c67a668874eb4e107f698"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -391,6 +391,11 @@
       "date": "2026-12-23",
       "task": "Map #1728, 수집 화면과 접근 키",
       "change": "admin만 바뀌었다. `/v1/ops/collections` 조회 5개와 접근 키의 `PATCH`·사용량 조회를 더했다. 주기를 바꾸던 `PATCH /v1/ops/pipeline/schedules/{schedule_name}`은 없앴고, 주기는 수집 화면의 동작으로만 바꾼다. 외부 서비스 키와 접근 키의 요청·응답 스키마를 공용 모양으로 바꿨다."
+    },
+    {
+      "date": "2026-12-25",
+      "task": "Map #1738, 운영 목록의 정렬",
+      "change": "admin만 바뀌었다. 중복 검토, 정합성 문제, 정합성 신고, 수집 작업 목록의 `sort`·`order`와 정합성 문제의 `provider`·`dataset_key` 필터를 더했다."
     }
   ],
   "surfaces": {

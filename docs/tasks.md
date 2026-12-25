@@ -32,8 +32,8 @@ ADR-126 개정 2026-11-30 뒤 Map이 읽지 않는 키, 설정 `extra="ignore"`�
 **읽기 성능 계획(2026-11-17)** — `T-READ-06`~`10`·`13`(목록 끝). 정본은
 [읽기 성능 계획](reports/2026-11-17-read-performance-plan.md) §8(단계 순), 해제 조건은 acceptance의 같은 ID 절이다.
 `T-READ-01`(기준선 [보고서](reports/2026-11-19-read-baseline.md))·`02`·`05`(채택 안 함)는 2026-11-19 `tasks-done.md`로
-옮겼다. 기준선으로 `T-READ-06`을 채택했으나 구현이 40% 기준에 못 미쳐 보류했다(브랜치 보존). 새 발견 `T-READ-09`·`10`은
-운영 반영됐고 조용한 창 probe 재측정을 기다린다(`T-READ-13`도), `T-READ-07`은 둘째 스냅샷(2026-12-03)으로 판정했고 alembic 469 PR이 운영 회전을 기다린다. `T-READ-12`는
+옮겼다. 기준선으로 `T-READ-06`을 채택했으나 구현이 40% 기준에 못 미쳐 보류했다(브랜치 보존). 새 발견 `T-READ-09`와
+`T-READ-13`은 2026-12-25 `tasks-done.md`로 옮겼고 `T-READ-10`은 장소·행사만 묶는 조회가 남았다. `T-READ-07`은 둘째 스냅샷(2026-12-03)으로 판정했고 alembic 469 PR이 운영 회전을 기다린다. `T-READ-12`는
 2026-11-23, `T-READ-03`·`04`는 2026-12-04 `tasks-done.md`로 옮겼다.
 
 **reconcile sensor 재시도(ADR-111 후속)** — `T-RECONCILE-RETRY`는 ADR-112(accepted) 결정 0-1(#1345)과 1~7 구현으로
@@ -133,12 +133,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   ADR-105가 정의 유지로 남겼고 API 재도입 방지 검사가 그 정의에 기댄다. 지우려면 그
   검사를 kind/provider 정체성만으로 다시 써야 한다.
 
-- [ ] T-LOAD-LOCK-WAIT — **동시 provider 적재가 `feature-curation-write`를 30초만 기다리고 55P03으로 죽는다**
-
-  1안(대기 상한)은 #1348, 2안(스트리밍 snapshot은 다 받은 뒤 짧게 쓴다, ADR-113)은 #1350으로 머지됐다. 3안(대기가 끝나면 받아
-  둔 입력으로 쓰기만 다시 연다, 총 예산 1시간 — 등산로 33분 보유 대응)은 브랜치 `fix/load-lock-wait-queue`. 해제 조건은 acceptance
-  §T-LOAD-LOCK-WAIT. 큐 경로 executor transaction의 받는 동안 `idle in transaction`은 남는다(ADR-113 결정 4).
-
 - [ ] T-DAGSTER-CLIENT-LOGGERS — **Manager `dagster.yaml` `managed_python_loggers`에 `kortravelmap.client`·`kortravelmap.infra` 추가**
 
   Map client·infra의 Python 로그(fence 다시 열기·잠금 대기 실패 등)가 Dagster event log에 닿지 않는다. 다시 열기 사건은
@@ -147,7 +141,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 - [ ] T-HERITAGE-ENRICH — **국가유산 Feature 보강: 누락 기록·설명·운영 정보·도로명 주소**
 
   안동 하회마을(국가민속문화유산) 기록이 없다. 국가유산 Feature에 설명·운영시간·요금·이미지·전화가 비어 있고 영월 고씨굴은
-  도로명 주소가 없다(2026-11 PinVi live e2e, 봉화·영주·안동). provider 응답에 있는 값부터 매핑한다. 해제 조건은 acceptance.
+  도로명 주소가 없다(2026-11 PinVi live e2e, 봉화·영주·안동). provider 응답에 있는 값부터 매핑한다. 해제 조건은 acceptance. 설명과 사진은 이미 싣는다. 나머지는 하회마을의 원천 응답을 먼저 확인해야 한다.
 
 - [ ] T-DEDUP-MEDIA-HERITAGE — **dedup 규칙 검토: 미디어 명소 vs 국가유산 중복**
 
@@ -160,11 +154,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-CURATION-PUBLIC-REVISION — **공개 명단의 버전을 공개 내용의 변화와 묶는다**
 
-  연결된 Feature만 바뀌면(지오코딩 갱신 등) 내용 해시는 바뀌는데 버전은 그대로라 PinVi가 갱신을 거절한다. 두 여행 명단은 항목 행의 변경까지만 반영한다. 방향과 해제 조건은 acceptance.
-
-- [ ] T-CURATION-EXTERNAL-ID-DUP — **`external_item_id`를 바꾼 양조장이 두 번 공개되지 않게 한다**
-
-  관리자 API로 항목의 `external_item_id`를 바꾸면 다음 수집이 같은 양조장을 새 항목으로 넣어 둘 다 공개된다. 바뀐 항목은 원천에서 빠져도 숨지 않는다. 해제 조건은 acceptance.
+  장소만 바뀌면 내용 해시는 바뀌는데 버전은 그대로라 PinVi가 갱신을 거절한다(잘못된 내용을 저장하지는 않는다). 먼저 정할 것 세 가지와 해제 조건은 acceptance.
 
 - [ ] T-FUEL-REF-MISSING — **`transport_ref`가 없는 주유소 56곳을 채우거나 퇴역시킨다**
 
@@ -174,13 +164,9 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   첫 적재는 끝났고, 새 교통 시설은 ADR-138 뒤 Map에 싣지 않는다. 남은 것은 운영 공개 검색 두 가지다. 해제 조건은 acceptance.
 
-- [ ] T-TRANSPORT-REF-OWNED — **`facility_info.transport_ref`를 원천 소유로(운영자 override·수동 생성이 위조 키를 공개하지 못하게)**
-
-  지금은 운영자 `place.facility_info` override나 수동 Feature가 임의 `transport_ref`를 실어 공개 상세에 낼 수 있고, override는 원천 갱신을 굳힌다. `visitor_info`(migration 460)처럼 다룬다. 해제 조건은 acceptance.
-
 - [ ] T-TRIP-DATA-GAPS — **#1459 여행 시나리오 공백 잔여: 관광지 원천·검색 별칭·concierge 분류**
 
-  지역 검색·좌표 fallback은 2026-11-09에 넣었다. TourAPI place 원천 부재·이름이 다른 명소의 별칭·concierge 해수욕장 제안 원인이 남았다. 해제 조건은 acceptance.
+  검색 별칭은 migration 490까지로 끝났다. TourAPI place 원천과 concierge 해수욕장 제안 원인이 남았다. 해제 조건은 acceptance.
 
 - [ ] T-TOURAPI-LOAD — **TourAPI 관광지·문화시설·레포츠 운영 적재·schedule 켜기(#1459)**
 
@@ -194,12 +180,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   2027-01-04 적재 전에 486을 배포하고 원본을 다시 받는다. 업종별 원본 행 수가 파일과 같고, 이미 있던 장소의 번호가
   그대로이며, 빠졌던 장소가 적재되면 끝난다. 절차는 `runbooks/mois-authority-identity.md`에 있다.
-
-- [ ] T-GEO-FORWARD-RETRY — **주소로 좌표를 찾지 못한 장소를 geo 자료가 바뀌면 다시 묻는다**
-
-  원천 좌표가 없는 행은 주소로 한 번 묻고, 찾지 못하거나 답의 시도가 달라 버리면 점 없이 적재한다. 내용이 같으면 다음
-  적재가 건너뛰어 geo 자료가 좋아져도 다시 묻지 않는다. 지금은 지오코딩 스탬프가 역지오코딩한 행만 구분하므로 "주소로
-  물었지만 버림"을 따로 남겨야 한다. 버린 수는 run 결과의 `geo_sido_conflicts`와 `mois_forward_geocode_misses`로 본다.
 
 - [ ] T-MOIS-LODGING-FIRST — **MOIS 숙박을 먼저 적재하고 통칭으로 찾는다**
 
@@ -227,32 +207,17 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   autovacuum이 한 번도 돌지 않아 all-visible이 58%다. 먼저 재고, 표 단위 autovacuum 설정을 migration으로 넣어
   적재 24시간 뒤 all-visible 95% 이상을 확인한다.
 
-- [ ] T-READ-09 — **100 km 근처 조회를 공개 읽기 마감 안으로** — 운영 반영됨, 조용한 창 재측정 대기
+- [ ] T-READ-10 — **전국 저배율 집계(sido, 전 kind) 단축**
 
-  기준선 p50 5,200 ms([기준선](reports/2026-11-19-read-baseline.md) §6.1). primary source를 page 행에만, 거리순 GiST KNN.
-  2026-12-04 점검: 남은 것은 소유자 승인 조용한 창의 harness·probe 재측정뿐이다. 해제 조건은 acceptance.
+  전체 종류의 전국 시도 묶음은 목표를 채웠다. 장소·행사만 묶는 조회는 아직 못 채웠다. 모든 행을 세므로 장소가 늘면 함께 늘어난다. 해제 조건은 acceptance.
 
-- [ ] T-READ-10 — **전국 저배율 집계(sido, 전 kind) 단축** — 454·455 운영 반영됨, 조용한 창 재측정 대기
-
-  기준선 p50 1,231 ms([기준선](reports/2026-11-19-read-baseline.md) §6.2). 454·455로 n150 합성 1,297 → 255 ms.
-  2026-12-04 점검: prod head 468이라 둘 다 적용됐다 — 소유자 승인 조용한 창 harness 재측정으로 해제(acceptance).
-
-- [ ] T-READ-13 — **관리자 대표 원천을 쓰기 시점에 유지(ADR-125, alembic 459)** — 운영 반영됨, 지연 측정 대기
-
-  `sort=provider` 2.7 s·드문 dataset 이름 정렬 19~44 s를 trigger 유지 사본의 색인 keyset으로 바꿨다. 2026-12-04 점검: F10
-  0건(11-30~12-03 보고). 남은 것은 관리자 목록 세 경우 100 ms 미만 측정(조용한 창). 해제 조건은 acceptance.
 - [ ] T-UNUSED-SEARCH-KEYS — **쓰지 않는 Kakao·NAVER·Google Places 키 설정 정리**
 
   설정 항목만 있고 읽는 코드가 없다. 쓸 계획이 없으면 설정, compose, 예시 파일에서 함께 뺀다.
 
-- [ ] T-SEOUL-BOOKS-KEY — **서울 책방 수집이 공공데이터포털 키에 막히지 않게 한다**
-
-  서울 열린데이터광장 키만 쓰는데도 공용 resource가 공공데이터포털 키를 먼저 확인한다.
-
 - [ ] T-VISITOR-INFO-FOLLOWUP — **방문 안내(ADR-126) 후속 3건 배포 확인 — 잘림 표시·override 원천 소유·신선도**
 
-  2026-12-04 점검: 460 루틴·op 요약 로그·freshness 6,668행·override 0건은 확인. 남은 것: 공개 상세 `truncated_fields`
-  확인(공개 키 없음 — service token 경로는 소유자 승인)과 서비스 목록 완전성 가드(코드). 해제 조건은 acceptance.
+  서비스 목록 완전성 확인까지 구현했다. 남은 것은 배포 뒤 공개 상세의 `truncated_fields`를 보는 일이다. 해제 조건은 acceptance.
 
 - [ ] T-PET-SHIM-REMOVE — **TourAPI 반려동물 op 제거(ADR-126 개정 2026-11-30)의 읽기 shim 제거**
 
@@ -263,21 +228,13 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   #1587(위키백과 보조 안내) 계약이 머지된 뒤 비대표 primary 원천의 `visitor_info`를 같은 목록에 더한다. 조건은 acceptance.
 
-- [ ] T-REPSRC-F11 — **정합성 검사 F11: base에 대표가 아닌 연결 원천 값(ADR-133 "확인" 첫 질의)**
-
-  ADR-133 리뷰 후속(등록만). 정합성 job에 넣어 0이 아닌 날을 보고한다. 조건은 acceptance.
-
-- [ ] T-REPSRC-QUEUE-AGE — **재투영 대기열 나이·보류 행 감시(ADR-133)**
-
-  ADR-133 리뷰 후속(등록만). 오래 남은 행·`attempts` 5 이상 보류 행을 경보로 낸다. 조건은 acceptance.
-
 - [ ] T-REPSRC-ADMIN-PROVENANCE — **관리자 API에 field별 base 출처(대표 원천·보조 관측) 노출(ADR-133)**
 
-  ADR-133 리뷰 후속(등록만). 지금은 runbook `representative-source-base.md`의 SQL로만 본다. 조건은 acceptance.
+  ADR-133 리뷰 후속(등록만). 지금은 runbook `representative-source-base.md`의 SQL로만 본다. 조건은 acceptance. 미루는 까닭: 관리자 API와 화면을 함께 바꿔야 한다.
 
 - [ ] T-REPSRC-FANOUT-BATCH — **ADR-133 fan-out 왕복을 chunk 단위로 묶기**
 
-  ADR-133 리뷰 후속(등록만). 지금은 바뀐 행마다 색인 조회 한 번 + 대상마다 procedure 한 번이다. 조건은 acceptance.
+  ADR-133 리뷰 후속(등록만). 지금은 바뀐 행마다 색인 조회 한 번 + 대상마다 procedure 한 번이다. 조건은 acceptance. 미루는 까닭: 지금은 얻는 것이 적다.
 
 - [ ] T-MOF-BEACH-129 — **해양수산부 해수욕장 안내(ADR-129) 배포 확인**
 
@@ -304,16 +261,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   보조 방문 안내 공개 계약(`T-SECONDARY-VISITOR-INFO`)이 정해진 뒤 공원구분·면적·시설·체험 프로그램 원문을 typed로 옮긴다.
   조건은 acceptance.
 
-- [ ] T-STD-REVIEW-LOWS — **표준데이터 공개 파일(ADR-132) 리뷰 잔여 Low 4건**
-
-  철회 entity 재부재 판정, 기관 부재 검사 해제 조건, 먼 거리 분할 키의 index 의존, 시군구 개칭 re-key. 리뷰 판정은 머지
-  가능 — 후속으로만 등록한다. 조건은 acceptance.
-
-- [ ] T-WRITER-DRAIN-RESTORE — **writer-drain restore가 멈춘 sensor를 원래 상태로 되돌리지 않고 다시 start한다**
-
-  `writer_drain_service.py` `_restore_instigations`는 pause 전 RUNNING 항목을 `startSensor`/`startSchedule`로 켤 뿐 이전
-  상태(코드 기본 RUNNING이면 `reset*`)·cursor를 복원하지 않는다. 수정 PR #1621(alembic 470·contract v2, 머지 대기). 해제 조건은 acceptance.
-
 - [ ] T-DAGSTER-FREEZE-ROTATION-RESET — **rotation freeze 스크립트가 `start*`로 되살려 코드 기본 STOPPED schedule 48개가 명시 RUNNING이다**
 
   n150 `~/freeze1122d.py`·`~/freeze_all.py`는 restore를 `start*`로 해 저장 RUNNING 행을 만든다(Map RUNNING 61개 전부
@@ -322,35 +269,20 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 - [ ] T-CONSISTENCY-DEDUP-STATUS — **정합성 보고 행에 dedup refresh 상태 남기기**
 
   보고가 dedup보다 먼저 도는 지금 `ops.feature_consistency_reports` 행만 보는 사람은 refresh 부분 실패를 못 본다. 직전 refresh
-  결과를 저장할 자리(새 표 또는 기존 행 갱신)가 필요해 스키마 변경을 따로 설계한다. 해제 조건은 acceptance.
+  결과를 저장할 자리(새 표 또는 기존 행 갱신)가 필요해 스키마 변경을 따로 설계한다. 해제 조건은 acceptance. 미루는 까닭: 지금은 얻는 것이 적다.
 
 - [ ] T-DEDUP-F7-BACKLOG — **2026-11-30 F7 32건을 관리자 UI에서 판정(북카페 병합·다시서점·더샵갤러리 거절)**
 
   재채점은 행을 닫지 않는다 — 판정은 관리자 몫이다. 목록과 지침은 runbook `dedup-review-rescore.md` §4, 해제 조건은 acceptance.
 
-- [ ] T-F1-THEME-EMPTY-SNAPSHOT — **MCST 테마 붙임 apply가 빈 snapshot을 받으면 판정이 전부 지워져 F1 면제가 사라진다**
-
-  enrichment link가 20개 미만인 dataset은 빈 snapshot이 `_loses_too_much`를 통과해 판정을 다 지우고, 옛
-  ambiguous·unresolved·부재 entity가 F1 ERROR로 돌아와 batch 게이트를 막는다(#1591 리뷰 N2, 등록만). 해제 조건은 acceptance.
-
-- [ ] T-F1-APPLY-WATERMARK — **F1 MCST 면제 경계를 판정 행이 아닌 dataset별 apply 워터마크로**
-
-  지금 경계는 그 dataset 판정 행의 최신 `decided_at`이라 판정이 지워지면 경계도 사라진다(손실 가드로 막을 뿐이다).
-  dataset별 `last_applied_at`을 따로 저장하고 F1이 그것을 읽게 한다(#1620 리뷰 근본 수정). 해제 조건은 acceptance.
-
-- [ ] T-MCST-FAILURE-ALERT — **`feature_place_mcst_culture_job` 실패를 알린다**
-
-  2026-11-02 실패가 8일 동안 아무도 몰랐다. failure sensor 또는 `ops.system_log` 기록으로 dataset 실패(손실 가드 거부
-  포함)가 운영자에게 보이게 한다(#1620 리뷰 후속). 해제 조건은 acceptance.
-
 - [ ] T-F1-PRICE-ENTITY-INDEX — **F1 가격 응답 면제용 `feature.feature_price_values.source_entity_key` 인덱스**
 
   F1의 가격 계보 면제가 `feature_price_values`를 `source_entity_key`로 찾는데 그 열에 인덱스가 없다(2026-11-30 prod F1 전체
-  약 0.2초라 지금은 등록만 — #1591 리뷰 후속). 가격 표가 커져 정합성 보고가 느려지면 집는다. 해제 조건은 acceptance.
+  약 0.2초라 지금은 등록만 — #1591 리뷰 후속). 가격 표가 커져 정합성 보고가 느려지면 집는다. 해제 조건은 acceptance. 미루는 까닭: 가격 자료가 더 늘지 않아 지금은 얻는 것이 적다.
 
 - [ ] T-MATCH-SELECTORS-REST — **선택자를 `/features` 목록·search·nearby로 넓히고 옛 `kind`·`category`를 없앤다(Map PR-3·5·7)**
 
-  서명 keyset cursor 설계가 선행이다. 단계·종료 조건(적중 14일 연속 0건)은 설계 문서 §8, 해제 조건은 acceptance.
+  서명 keyset cursor 설계가 선행이다. 단계·종료 조건(적중 14일 연속 0건)은 설계 문서 §8, 해제 조건은 acceptance. 미루는 까닭: 명세가 바뀌어 PinVi와 관리자 화면을 함께 고쳐야 한다.
 
 - [ ] T-H1-HEALTH-CURL — **HTTP healthcheck을 curl exec로, Dagster code-server는 heartbeat 파일로(H1)**
 
@@ -388,10 +320,9 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   runs.id LIMIT`)의 call당 `shared_blks_hit+read`가 두 자리(배포 전 84,173)이고 sensor tick이 실패 없이 watermark를 옮기는지 본다.
   근거·규칙은 `architecture/performance.md` §8.2a.
 
-- [ ] T-MA-ADMIN-SLOW — **관리자 지도 종류별 조회 배포 후 실측과 목록 검색 개선**
+- [ ] T-MA-ADMIN-SLOW — **관리자 지도의 시도 묶음 조회를 빠르게 한다**
 
-  지도에서 요청하지 않은 종류의 공간 연산을 생략한다. 목록의 2만 행 선조회는 로컬 실측에서 느려져 제외했다.
-  배포 뒤 시도 집계와 이름 정렬 목록의 운영 지연을 다시 측정한다. 후보 ILIKE 비용은 별도로 추적한다.
+  이름순 목록은 목표를 채웠고 관리자 시도 묶음은 못 채웠다. 관리자 묶음도 공개 지도처럼 좁은 집계 표 `feature_cluster_points`를 읽게 바꾸는 것이 다음 할 일이다.
 
 - [ ] T-GEO-OLD-SIDO — **geo가 옛 시도 이름(강원도·전라북도)을 못 찾는 문제**
 
@@ -403,7 +334,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-MAP-FIRST-LOAD-STATS — **경로·구역을 처음 한꺼번에 넣은 직후 전국 지도 목록이 느린 문제**
 
-  통계가 낡은 동안 전국 목록이 10초를 넘길 수 있다. 전부터 있던 약점이다. 처음 적재 뒤 `ANALYZE`를 돌리는 방법부터 본다. 해제 조건은 acceptance.
+  통계가 낡은 동안 전국 목록이 10초를 넘길 수 있다. 전부터 있던 약점이다. 처음 적재 뒤 `ANALYZE`를 돌리는 방법부터 본다. 해제 조건은 acceptance. 미루는 까닭: 숲·산 자료가 더 늘지 않아 지금은 얻는 것이 적다.
 
 - [ ] T-GEO-PARCEL-EUPMYEON — **geo의 지번 조회가 읍면을 비교하지 않는 문제**
 
@@ -412,10 +343,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 - [ ] T-GEO-GUESSED-CODES — **애매한 주소 답으로 저장된 행정코드를 세고 고칠지 정한다**
 
   2026-12-23 전의 적재는 geo가 하나로 정하지 못한 답의 행정코드도 저장했다. 원본이 그대로인 행에는 틀린 코드가 남는다. 해제 조건은 acceptance.
-
-- [ ] T-ADMIN-FEATURE-CODE-CHECK — **관리자가 넣은 행정코드와 좌표가 서로 맞는지 서버에서 확인한다**
-
-  지금은 화면만 막고 서버는 코드의 자릿수만 본다. 코드끼리 안 맞으면 422로 거절하고, 좌표와 안 맞으면 등록 뒤 점검 목록에 올린다. 해제 조건은 acceptance.
 
 - [ ] T-PARKING-IDENTITY — **공영주차장 대조를 배포하고 첫 적재 결과를 확인한다**
 
@@ -427,7 +354,15 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-PLACE-ATTRIBUTE-FILTER — **장소 속성 필터의 조회 방식 개선**
 
-  속성이 붙은 장소를 고르는 하위 조회를 정렬한 배열의 이분 탐색으로 바꾼다. 고치는 방법과 해제 조건은 acceptance.
+  구현했다. 배포 뒤 운영에서 필터를 켠 조회와 끈 조회를 한 번 재면 닫는다(`docs/deploy.md`의 마이그레이션 490 절).
+
+- [ ] T-STD-PARK-REP-NO-COORD — **같은 공원 묶음에서 좌표가 있는 행을 대표로 먼저 고른다**
+
+  좌표 없는 행의 기준일이 더 늦으면 그 행이 대표가 되어 식별 키가 그 행의 주소로 바뀐다. 전부터 있던 동작이다. 해제 조건은 acceptance.
+
+- [ ] T-REPSRC-QUEUE-NOTIFY — **재투영 대기열 경고를 운영 콘솔 알림으로 이을지 정한다**
+
+  지금은 정비 작업의 경고 기록과 metadata에만 남는다. 해제 조건은 acceptance.
 
 - [ ] T-DEDUP-REVIEW-MOBILE — **좁은 화면의 중복 검토에서 작업 단추를 바로 보이게 한다**
 
