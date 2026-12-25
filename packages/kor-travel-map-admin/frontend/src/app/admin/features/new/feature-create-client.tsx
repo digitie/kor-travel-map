@@ -22,6 +22,7 @@ import {
   type FormEvent,
 } from "react";
 
+import { failureMessage } from "@/api/error-message";
 import { useCategories, type CategorySummary } from "@/api/categories";
 import { ApiClientError } from "@/api/client";
 import {
@@ -408,13 +409,13 @@ function manualCreateErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) {
     switch (error.problem?.code) {
       case "MANUAL_FEATURE_EXACT_DUPLICATE":
-        return "같은 이름·종류·좌표의 수동 Feature가 이미 있습니다. 중복 후보를 확인하세요.";
+        return failureMessage("같은 이름·종류·좌표의 수동 Feature가 이미 있습니다. 중복 후보를 확인하세요.", error);
       case "FEATURE_IDENTITY_CONFLICT":
-        return "서버가 발급한 Feature identity가 기존 값과 충돌했습니다. 새로고침 후 다시 시도하세요.";
+        return failureMessage("서버가 발급한 Feature identity가 기존 값과 충돌했습니다. 새로고침 후 다시 시도하세요.", error);
       case "MANUAL_FEATURE_CREATE_NOT_READY":
-        return "수동 Feature 생성 기능이 아직 활성화되지 않았습니다.";
+        return failureMessage("수동 Feature 생성 기능이 아직 활성화되지 않았습니다.", error);
       case "ADMIN_FEATURE_CREATE_SCOPE_REQUIRED":
-        return "수동 Feature 생성 전용 권한을 확인하지 못했습니다.";
+        return failureMessage("수동 Feature 생성 전용 권한을 확인하지 못했습니다.", error);
       default:
         return error.message;
     }

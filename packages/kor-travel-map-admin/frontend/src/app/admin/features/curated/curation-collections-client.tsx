@@ -14,6 +14,7 @@ import {
 import { useRef, useState, type FormEvent, type MouseEvent } from "react";
 
 import { ApiClientError } from "@/api/client";
+import { failureMessage, responseErrorMessage } from "@/api/error-message";
 import { useAdminCuratedSources, useAdminCuratedThemes } from "@/api/curated";
 import {
   CURATION_IMPORT_TEMPLATE_URL,
@@ -394,7 +395,12 @@ function useCurationCollectionsClientController() {
           );
           return;
         }
-        throw new Error(`CSV 양식 다운로드 실패 (HTTP ${response.status})`);
+        throw new Error(
+          failureMessage(
+            "CSV 양식을 내려받지 못했습니다.",
+            new Error(responseErrorMessage(response, await response.text())),
+          ),
+        );
       }
       const blobUrl = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");

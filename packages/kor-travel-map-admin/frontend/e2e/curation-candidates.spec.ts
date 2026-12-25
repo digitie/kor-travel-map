@@ -324,6 +324,23 @@ test.describe("큐레이션 후보 검토", () => {
     expect(requests.promote).toBe(1);
   });
 
+  test("감사 전이를 읽지 못하면 기록이 없다고 하지 않고 요청 번호를 보인다", async ({ page }) => {
+    await installCandidateRoutes(page);
+    await page.route("**/api/proxy/v1/admin/theme-feature-candidates/*/transitions**", (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/problem+json",
+        body: JSON.stringify({ code: "INTERNAL", detail: "조회 실패", request_id: "req-transitions", status: 500 }),
+      }),
+    );
+    await page.goto("/admin/curations/candidates");
+    await page.getByText("여의도공원 산책", { exact: true }).click();
+    await expect(
+      page.getByText("감사 전이를 불러오지 못했습니다. (요청 번호 req-transitions)"),
+    ).toBeVisible();
+    await expect(page.getByText("기록된 전이가 없습니다.")).toHaveCount(0);
+  });
+
   test("stale CAS는 자동 재시도하지 않고 명시적 reload를 요구한다", async ({ page }) => {
     const requests = await installCandidateRoutes(page, { rejectStatus: 412 });
     await page.goto("/admin/curations/candidates");

@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 
+import { failureMessage } from "@/api/error-message";
 import { ApiClientError } from "@/api/client";
 import {
   type ThemeCandidate,
@@ -682,9 +683,11 @@ function boolLabel(value: boolean | null | undefined): string {
 
 function TransitionTimeline({
   transitions,
+  error,
   isLoading,
 }: {
   transitions: ThemeCandidateTransition[];
+  error: unknown;
   isLoading: boolean;
 }) {
   return (
@@ -698,6 +701,10 @@ function TransitionTimeline({
           <Skeleton className="h-4 w-2/3" />
           <Skeleton className="h-4 w-1/2" />
         </div>
+      ) : error && transitions.length === 0 ? (
+        <p className="text-xs text-destructive">
+          {failureMessage("감사 전이를 불러오지 못했습니다.", error)}
+        </p>
       ) : transitions.length === 0 ? (
         <p className="text-xs text-text-tertiary">기록된 전이가 없습니다.</p>
       ) : (
@@ -870,6 +877,7 @@ export function CurationCandidatesClient() {
           submitReject={submitReject}
         />
         <TransitionTimeline
+          error={transitionsQuery.error}
           isLoading={transitionsQuery.isLoading}
           transitions={transitionsQuery.data?.data.items ?? []}
         />

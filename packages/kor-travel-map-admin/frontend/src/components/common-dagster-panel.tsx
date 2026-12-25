@@ -7,6 +7,7 @@ import type { DagsterSnapshot } from "@kor-travel/ui/dagster-model";
 
 import { isOpsAccessDenied, OpsListError } from "@kor-travel/ui/ops";
 
+import { failureMessage } from "@/api/error-message";
 import { DagsterRunDetail } from "@/app/ops/pipeline/events-panel";
 import { MapRunControls } from "@/components/map-dagster-controls";
 import { MapOpsLinks } from "@/components/map-ops-controls";
@@ -68,7 +69,7 @@ export function CommonDagsterPanel() {
   return <section className="map-common-surface min-w-0" aria-label="Dagster 운영 상태" data-testid="pipeline-dagster-runs-panel">
     <MapOpsLinks />
     <DagsterOperations snapshot={query.data?.snapshot ?? null}
-      error={query.isError ? "Dagster 연결을 확인하지 못했습니다. 마지막 정상 조회를 표시합니다." : undefined}
+      error={query.isError ? failureMessage("Dagster 연결을 확인하지 못했습니다. 마지막 정상 조회를 표시합니다.", query.error) : undefined}
       loading={query.isFetching} onRefresh={() => { void query.refetch(); }}
       runUrl={id => `${base}/runs/${encodeURIComponent(id)}`}
       scheduleUrl={(name, repository) => `${base}/locations/${encodeURIComponent(`${repository.name}@${repository.locationName}`)}/schedules/${encodeURIComponent(name)}`}

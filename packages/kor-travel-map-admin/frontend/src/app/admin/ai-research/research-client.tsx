@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { RefreshCwIcon } from "lucide-react";
+import { failureMessage } from "@/api/error-message";
 import {
   changePlace,
   listPlaces,
@@ -162,19 +163,23 @@ function ChangeNotice({
   editing,
   pending,
   status,
+  error,
   onDiscard,
 }: {
   editing: boolean;
   pending: boolean;
   status: "idle" | "pending" | "error" | "success";
+  error: unknown;
   onDiscard: () => void;
 }) {
   return (
     <>
       {status === "error" && (
         <p role="alert" className="mb-3 text-sm text-destructive">
-          처리하지 못했습니다. 입력 형식과 권한을 확인하고 최신 내용을 다시
-          불러오세요.
+          {failureMessage(
+            "처리하지 못했습니다. 입력 형식과 권한을 확인하고 최신 내용을 다시 불러오세요.",
+            error,
+          )}
         </p>
       )}
       {status === "success" && (
@@ -279,12 +284,15 @@ export function ResearchClient() {
       </form>
       {list.isPending && <p role="status">조사 목록을 불러오는 중입니다.</p>}
       {list.isError && (
-        <p role="alert">조사 목록을 읽을 수 없습니다. 새로고침해 주세요.</p>
+        <p role="alert">
+          {failureMessage("조사 목록을 읽을 수 없습니다. 새로고침해 주세요.", list.error)}
+        </p>
       )}
       <ChangeNotice
         editing={editing !== null}
         pending={change.isPending}
         status={change.status}
+        error={change.error}
         onDiscard={() => void discard()}
       />
       {page && page.total === 0 && !editing && (

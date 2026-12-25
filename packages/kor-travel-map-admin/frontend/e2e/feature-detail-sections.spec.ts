@@ -465,6 +465,21 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
     await expect(detailView.getByText("데이터가 없습니다.")).toHaveCount(0);
   });
 
+  test("100건에서 잘린 이슈·파일은 전체 수가 아니라 처음 100건이라고 보인다", async ({ page }) => {
+    await mockFeatureDetail(page, {
+      data: makeDetailData({
+        issues: Array.from({ length: 100 }, (_, index) => makeIssue({ issue_id: `issue-${index}` })),
+        overrides: [makeOverride()],
+        files: Array.from({ length: 100 }, (_, index) => makeFile({ file_id: `file-${index}` })),
+      }),
+    });
+    await page.goto(`/features/${FEATURE_ID}`);
+    const detailView = page.getByTestId("feature-detail-view");
+    await expect(detailView.getByLabel("이슈 처음 100건", { exact: true })).toBeVisible();
+    await expect(detailView.getByLabel("파일 처음 100건", { exact: true })).toBeVisible();
+    await expect(detailView.getByLabel("보정값 1건", { exact: true })).toBeVisible();
+  });
+
   test("Nearby — self 제외 + distance 라벨 km/m 포맷 + 카운트 배지", async ({
     page,
   }) => {

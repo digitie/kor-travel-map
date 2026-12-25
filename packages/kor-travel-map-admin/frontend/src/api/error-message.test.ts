@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { responseErrorMessage } from "./error-message";
+import { failureMessage, responseErrorMessage } from "./error-message";
 
 const message = (status: number, body: string, headers?: HeadersInit) =>
   responseErrorMessage(new Response(null, { status, headers }), body);
@@ -21,4 +21,14 @@ it.each([
 ])("원문은 보이지 않는다: %s", (_, body) => {
   expect(message(500, body)).toBe("서버 내부에서 오류가 발생했습니다. (HTTP 500)");
   expect(message(418, body)).toBe("요청을 처리하지 못했습니다. (HTTP 418)");
+});
+
+it("화면이 정한 실패 문구에 받은 오류의 요청 번호를 붙인다", () => {
+  const received = new Error(message(500, "", { "X-Request-ID": "h-1" }));
+  expect(failureMessage("목록을 불러오지 못했습니다.", received)).toBe(
+    "목록을 불러오지 못했습니다. (요청 번호 h-1)",
+  );
+  for (const error of [new TypeError("Failed to fetch"), new Error(message(502, "")), null]) {
+    expect(failureMessage("목록을 불러오지 못했습니다.", error)).toBe("목록을 불러오지 못했습니다.");
+  }
 });

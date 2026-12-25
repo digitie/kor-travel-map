@@ -26,6 +26,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 
+import { failureMessage } from "@/api/error-message";
 import { mapAllowedActions } from "@/api/map-ops-actions";
 import {
   datasetKey,
@@ -228,7 +229,7 @@ function SelectedDetail({ selected, onClose }: { selected: NonNullable<Selected>
         links={LINKS}
         kindLabels={WORK_ITEM_KIND_LABELS}
         loading={detail.isLoading}
-        error={detail.isError ? "실행 상세를 불러오지 못했습니다." : null}
+        error={detail.isError ? failureMessage("실행 상세를 불러오지 못했습니다.", detail.error) : null}
         onRetry={() => void detail.refetch()}
         onClose={onClose}
         events={{
@@ -242,7 +243,7 @@ function SelectedDetail({ selected, onClose }: { selected: NonNullable<Selected>
           pageSize: eventPageSize,
           onPageSize: setEventPageSize,
           loading: eventQuery.isLoading,
-          error: eventQuery.isError ? "이벤트를 불러오지 못했습니다." : null,
+          error: eventQuery.isError ? failureMessage("이벤트를 불러오지 못했습니다.", eventQuery.error) : null,
           onRetry: () => void eventQuery.refetch(),
         }}
       />
@@ -252,7 +253,7 @@ function SelectedDetail({ selected, onClose }: { selected: NonNullable<Selected>
           items={historyQuery.data?.data.items ?? null}
           meta={historyQuery.data?.meta}
           loading={historyQuery.isLoading}
-          error={historyQuery.isError ? "동작 이력을 불러오지 못했습니다." : null}
+          error={historyQuery.isError ? failureMessage("동작 이력을 불러오지 못했습니다.", historyQuery.error) : null}
           onRetry={() => void historyQuery.refetch()}
           resolve={controls.actions.resolve}
           onResolved={onHistoryResolved}
@@ -387,7 +388,7 @@ export function WorkItemsPanel({ filters: urlFilters, selected, onSelect, onClos
           newerCount={pages.cursor ? (newer.data ?? null) : null}
           onJumpToFirst={pages.first}
           loading={list.isLoading}
-          error={list.isError ? "실행 목록을 불러오지 못했습니다." : null}
+          error={list.isError ? failureMessage("실행 목록을 불러오지 못했습니다.", list.error) : null}
           onRetry={() => void list.refetch()}
         />
       </div>

@@ -154,16 +154,21 @@ function CellDisclosure({
 function Section({
   title,
   count,
+  capped,
   description,
   actions,
   children,
 }: {
   title: string;
   count?: number;
+  /** 서버가 잘라 주는 목록의 상한. 상한에 닿으면 전체 수가 아니라 "최근 100건"처럼 보인다. */
+  capped?: { at: number; from: "최근" | "처음" };
   description?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const full = capped !== undefined && count !== undefined && count >= capped.at;
+  const countText = full ? `${capped.from} ${formatCount(count)}건` : formatCount(count);
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -173,10 +178,10 @@ function Section({
           </h3>
           {typeof count === "number" ? (
             <span
-              aria-label={`${title} ${formatCount(count)}건`}
+              aria-label={`${title} ${full ? countText : `${countText}건`}`}
               className="text-xs text-text-secondary tabular-nums"
             >
-              {formatCount(count)}
+              {countText}
             </span>
           ) : null}
         </div>
@@ -586,7 +591,7 @@ function IssuesTable({ data }: { data: AdminFeatureDetailData }) {
   );
 
   return (
-    <Section count={data.issues.length} title="이슈">
+    <Section capped={{ at: 100, from: "처음" }} count={data.issues.length} title="이슈">
       <DataTable
         columns={columns}
         data={data.issues}
@@ -660,7 +665,7 @@ function OverridesTable({ data }: { data: AdminFeatureDetailData }) {
   );
 
   return (
-    <Section count={data.overrides.length} title="보정값">
+    <Section capped={{ at: 100, from: "처음" }} count={data.overrides.length} title="보정값">
       <DataTable
         columns={columns}
         data={data.overrides}
@@ -748,7 +753,7 @@ function FilesTable({ data }: { data: AdminFeatureDetailData }) {
   );
 
   return (
-    <Section count={data.files.length} title="파일">
+    <Section capped={{ at: 100, from: "처음" }} count={data.files.length} title="파일">
       <DataTable
         columns={columns}
         data={data.files}
@@ -1211,7 +1216,7 @@ function FeatureStatePanel({
 
   function renderFeatureStatePanelSection0() {
     return (
-      <Section count={transitionRows.length} title="상태 축과 감사 이력">
+      <Section capped={{ at: 50, from: "최근" }} count={transitionRows.length} title="상태 축과 감사 이력">
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap gap-1">
             <FeatureStateBadges

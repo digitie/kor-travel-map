@@ -3,16 +3,17 @@
 
 import { OpsDashboard, opsStatus } from "@kor-travel/ui/ops";
 import { useState } from "react";
+import { failureMessage } from "@/api/error-message";
 import { usePipelineOverview } from "@/api/pipeline";
 import { MAP_OPS_ROUTES } from "@/lib/admin-nav";
 
 export function MapOverview() {
-  const { data: response, isError, refetch } = usePipelineOverview();
+  const { data: response, error, isError, refetch } = usePipelineOverview();
   const [search, setSearch] = useState("");
   if (isError)
     return (
       <p role="alert">
-        운영 개요를 불러오지 못했습니다.{" "}
+        {failureMessage("운영 개요를 불러오지 못했습니다.", error)}{" "}
         <button onClick={() => void refetch()}>다시 시도</button>
       </p>
     );

@@ -3,6 +3,7 @@
 
 import { providerKeyField, SecretSettingsForm, SettingsBoundary, SettingsSection } from "@kor-travel/ui/settings";
 
+import { failureMessage } from "@/api/error-message";
 import {
   updateAdminSettings,
   type AdminSettingsUpdate,
@@ -18,7 +19,7 @@ const SHOWN_ERRORS = new Set(["INVALID_PROVIDER_KEY", "PROVIDER_KEYS_BUSY", "SEC
 
 function errorMessage(error: unknown) {
   return error instanceof ApiClientError && SHOWN_ERRORS.has(error.problem?.code ?? "")
-    ? error.problem?.detail
+    ? failureMessage(error.problem?.detail ?? "", error)
     : null;
 }
 
@@ -34,7 +35,7 @@ export function ProviderCredentialSection({ canEdit, requireCurrentAdmin, sessio
     return (
       <SettingsSection title={TITLE}>
         <SettingsBoundary
-          errorMessage="외부 서비스 키 상태를 불러오지 못했습니다."
+          errorMessage={failureMessage("외부 서비스 키 상태를 불러오지 못했습니다.", settings.error)}
           loadingMessage="외부 서비스 키 상태를 불러오는 중입니다."
           onRetry={() => void settings.refetch()}
           sessionKey={sessionKey}

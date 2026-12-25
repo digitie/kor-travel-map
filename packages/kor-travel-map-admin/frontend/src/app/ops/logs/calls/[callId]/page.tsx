@@ -4,6 +4,7 @@ import { OpsListError, OutboundCallTable, publicOpsCall, useOpsQuery, type OpsCa
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
+import { failureMessage } from "@/api/error-message";
 import { mapOps } from "@/api/map-ops";
 import { useMapAccess } from "@/components/map-ops-controls";
 import { AdminShell } from "@/components/admin-shell";
@@ -27,7 +28,7 @@ function CallDetail({ showCalls }: { showCalls: boolean }) {
     <AdminShell title="API 호출 상세" description={callId}>
       {showCalls && <Link href="/ops/logs?tab=api" className="mb-4 inline-block underline">API 호출로 돌아가기</Link>}
       {query.failed ? (
-        <OpsListError message="호출 기록을 불러오지 못했습니다." onRetry={query.retry} />
+        <OpsListError message={failureMessage("호출 기록을 불러오지 못했습니다.", query.error)} onRetry={query.retry} />
       ) : (
         <OutboundCallTable
           calls={query.data ? [query.data] : []}
