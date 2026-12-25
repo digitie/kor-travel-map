@@ -1421,7 +1421,7 @@ def attribute_features_cte_sql(param: str = "attributes") -> str:
         AND attr_link.source_role IN ({_PLACE_ATTRIBUTE_ROLES_SQL})
     ) AS tagged
     GROUP BY tagged.feature_id
-    HAVING count(*) = (
+    HAVING count(tagged.attribute_code) = (
       SELECT count(DISTINCT wanted_attribute.code)
       FROM unnest(CAST(:{param} AS text[])) AS wanted_attribute(code)
     )

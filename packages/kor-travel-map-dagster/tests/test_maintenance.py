@@ -1568,7 +1568,7 @@ def test_default_city_park_tourapi_pair_scopes_park_code() -> None:
     ids=["empty", "at-limit", "old", "held"],
 )
 async def test_reprojection_queue_alert(
-    backlog: BaseReprojectionBacklog, reasons: list[str], caplog: pytest.LogCaptureFixture
+    backlog: BaseReprojectionBacklog, reasons: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = _Client()
 
@@ -1577,10 +1577,14 @@ async def test_reprojection_queue_alert(
 
     client.read_base_reprojection_backlog = _read  # type: ignore[method-assign]
     context = build_op_context(resources={"kor_travel_map_client": client})
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        context.log, "warning", lambda message, *args, **_kwargs: warnings.append(message)
+    )
     result = await maintenance_mod.check_base_reprojection_queue_op(context)  # type: ignore[misc]
     assert result["alert_reasons"] == reasons
     assert result["alert"] is bool(reasons)
-    assert ("base 재투영 대기열 alert" in caplog.text) is bool(reasons)
+    assert ["base 재투영 대기열 alert" in message for message in warnings] == [True] * bool(reasons)
 
 
 async def test_admin_feature_codes_are_compared_with_the_geocoded_code() -> None:

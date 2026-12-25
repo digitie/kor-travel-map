@@ -117,7 +117,8 @@ def test_attribute_filter_uses_primary_and_enrichment_links_only() -> None:
     cte = feature_repo.attribute_features_cte_sql()
     assert "attr_link.source_role IN ('primary', 'enrichment')" in cte
     # AND 의미: 요청한 서로 다른 코드 수와 Feature가 가진 요청 코드 수가 같다.
-    assert "HAVING count(DISTINCT attr_map.attribute_code)" in cte
+    assert "SELECT DISTINCT attr_link.feature_id, attr_map.attribute_code" in cte
+    assert "HAVING count(tagged.attribute_code) = (" in cte
     assert "unnest(CAST(:attributes AS text[]))" in cte
     # 정렬한 배열을 한 번 만들고 이분 탐색한다. ``IN (하위 조회)``는 ``work_mem``에 계획이 갈린다.
     assert "array_agg(feature_id ORDER BY feature_id)" in cte

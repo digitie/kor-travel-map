@@ -551,6 +551,7 @@ async def test_run_consistency_checks_evaluates_dynamic_cases_and_persists() -> 
             _FakeResult(scalar=0),  # F3 count
             _FakeResult(scalar=0),  # F6 count
             _FakeResult(scalar=0),  # F10 count (대표 원천 사본 drift)
+            _FakeResult(scalar=0),  # F11 count (대표가 아닌 원천의 base)
             _f4_counts(2),  # F4 pending count
             _FakeResult(rows=["rk-pending-1", "rk-pending-2"]),  # F4 samples
             _FakeResult(scalar=1),  # F5 stale count
@@ -624,8 +625,8 @@ async def test_run_consistency_checks_evaluates_dynamic_cases_and_persists() -> 
     by_code = {case["code"]: case for case in report.cases_json()}
     assert by_code["F4"]["metadata"]["pending_count"] == 2
     assert by_code["F7"]["sample_ids"][0].startswith("rk-regressed:f7-a:f7-b:95.00->")
-    # F2G·F10이 count 한 번씩을 더 쓴다(0건이라 sample 조회는 없다).
-    assert len(session.calls) == 14
+    # F2G·F10·F11이 count 한 번씩을 더 쓴다(0건이라 sample 조회는 없다).
+    assert len(session.calls) == 15
     assert session.calls[-1][1]["batch_id"] == "batch-unit"
     assert session.calls[-1][1]["severity_max"] == "ERROR"
 
