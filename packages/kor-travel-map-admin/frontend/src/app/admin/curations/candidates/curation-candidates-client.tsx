@@ -685,10 +685,12 @@ function TransitionTimeline({
   transitions,
   error,
   isLoading,
+  onRetry,
 }: {
   transitions: ThemeCandidateTransition[];
   error: unknown;
   isLoading: boolean;
+  onRetry: () => void;
 }) {
   return (
     <SectionCard
@@ -702,9 +704,14 @@ function TransitionTimeline({
           <Skeleton className="h-4 w-1/2" />
         </div>
       ) : error && transitions.length === 0 ? (
-        <p className="text-xs text-destructive">
-          {failureMessage("감사 전이를 불러오지 못했습니다.", error)}
-        </p>
+        <div className="flex flex-wrap items-center gap-2" role="alert">
+          <p className="text-xs text-destructive">
+            {failureMessage("감사 전이를 불러오지 못했습니다.", error)}
+          </p>
+          <Button size="sm" type="button" variant="outline" onClick={onRetry}>
+            다시 시도
+          </Button>
+        </div>
       ) : transitions.length === 0 ? (
         <p className="text-xs text-text-tertiary">기록된 전이가 없습니다.</p>
       ) : (
@@ -879,6 +886,7 @@ export function CurationCandidatesClient() {
         <TransitionTimeline
           error={transitionsQuery.error}
           isLoading={transitionsQuery.isLoading}
+          onRetry={() => void transitionsQuery.refetch()}
           transitions={transitionsQuery.data?.data.items ?? []}
         />
       </>

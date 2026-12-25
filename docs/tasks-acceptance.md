@@ -2418,6 +2418,10 @@ operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설�
 - [ ] "전체"를 고르면 열린 이슈와 닫힌 이슈가 함께 나온다. 실제 API를 거치는 시험으로 확인한다.
 - [ ] `status`를 보내지 않는 다른 호출자의 결과가 바뀌면 명세와 changelog에 적는다.
 
+## T-VERSION-COMMIT
+
+- [ ] 배포한 뒤 `/version`의 `commit`과 `data.commit`이 배포한 이미지의 `org.opencontainers.image.revision`과 같다.
+
 ## T-LEAVE-GUARD-DOUBLE-BACK
 
 - [ ] 저장이 끝나기 전에 뒤로 가서 확인 창을 띄우고, 저장이 끝난 뒤 한 번 더 뒤로 가면 창이 닫히고 화면이 이동한다. 브라우저 시험으로 남긴다.
