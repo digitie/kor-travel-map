@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -87,3 +88,25 @@ async def test_unknown_plan_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_parser_defaults_to_rehearsal() -> None:
     args = build_parser().parse_args(["mcst-theme-transition-undo", "a" * 64])
     assert (args.execute, args.last_batches, args.feature_id) == (False, None, None)
+
+
+async def test_pair_file_carries_its_own_fingerprint(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _ReadSession(_Session):
+        def begin(self) -> _ReadSession:
+            return self
+
+        async def execute(self, statement: object) -> None:
+            assert "READ ONLY" in str(statement)
+
+    async def pairs(_session: object, *, plan_sha256: str) -> tuple[tuple[str, str], ...]:
+        return (("a", "m"), ("b", "m"))
+
+    monkeypatch.setattr(module, "AsyncSession", _ReadSession)
+    monkeypatch.setattr(module, "list_transition_pairs", pairs)
+    document = await module.run_mcst_theme_transition_pairs(
+        cast("AsyncEngine", object()), plan_sha256="a" * 64
+    )
+    assert document["format"] == "kor-travel-map.feature-merge-pairs.v1"
+    assert document["pair_count"] == 2
+    assert document["pairs_sha256"] == hashlib.sha256(b"a\tm\nb\tm\n").hexdigest()
+    assert document["pairs"][1] == {"old_feature_uuid": "b", "new_feature_uuid": "m"}

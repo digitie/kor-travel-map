@@ -186,6 +186,17 @@ python3 ~/dagster-freeze.py unfreeze --snapshot "$HOME/r4-freeze.json"        # 
 
 ## 4. PinVi
 
+- Map은 내린 장소에 새 장소를 알려 주지 않는다. PinVi에 저장된 참조는 짝 파일로 옮긴다.
+
+  ```sh
+  ktmctl mcst-theme-transition-pairs <plan_sha256> --out pairs.json
+  ```
+
+  형식은 `kor-travel-map.feature-merge-pairs.v1`이다. 옛 UUID 순서로 정렬하고 `pair_count`와
+  `pairs_sha256`(`옛<TAB>새<LF>`를 이은 글자열의 SHA-256)을 싣는다. 옛 장소 여럿이 새 장소 하나로 갈 수 있다.
+  되돌린 짝이나 새 장소가 내려간 짝이 하나라도 있으면 만들지 않는다. 파일은 저장소에 넣지 않는다.
+- 합칠 때: 전환 실행 → 짝 파일 → PinVi 옮기기. 전환과 옮기기 사이에는 저장된 장소가 종료로 보이므로 이어서 한다.
+- 되돌릴 때: 전환 되돌리기 → PinVi 되돌리기(PinVi가 옮긴 기록으로). 새 장소는 계속 활성이라 그 사이에도 보인다.
 - 사건은 `ops.feature_reference_reconciliation_events`에 `origin_kind = 'mcst_theme_transition'`으로 쌓인다.
   payload 모양은 manual dedup 사건과 같고 `case_id`·`resolution_id`에 batch·item id가 들어간다.
 - PinVi 운영 M05 소비자는 기본 꺼짐이다. 꺼져 있는 동안 퇴역 id를 참조하는 PinVi 행(R2 실측

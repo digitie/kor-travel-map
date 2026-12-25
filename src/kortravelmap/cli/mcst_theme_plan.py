@@ -21,10 +21,12 @@ PinVi 참조 수는 다른 DB라 여기서 세지 않는다. ``--ids-out``이 �
 
 from __future__ import annotations
 
+import hashlib
 import random
 from collections import Counter, defaultdict
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Final
 from uuid import UUID
 
 from sqlalchemy import text
@@ -46,6 +48,7 @@ from kortravelmap.infra.mcst_theme_transition_repo import (
     build_transition_plan,
     check_plan_exclusions,
     execute_transition_batch,
+    list_transition_pairs,
 )
 from kortravelmap.infra.mcst_theme_transition_undo_repo import (
     list_transition_batches,
@@ -66,6 +69,7 @@ __all__ = [
     "plan_report",
     "run_mcst_theme_plan",
     "run_mcst_theme_transition",
+    "run_mcst_theme_transition_pairs",
     "run_mcst_theme_transition_undo",
 ]
 
@@ -515,4 +519,26 @@ async def run_mcst_theme_transition_undo(
         "skipped_items": len(skipped),
         "skipped": skipped[:200],
         "errors": errors[:200],
+    }
+
+
+PAIRS_FORMAT: Final = "kor-travel-map.feature-merge-pairs.v1"
+
+
+async def run_mcst_theme_transition_pairs(
+    engine: AsyncEngine, *, plan_sha256: str
+) -> dict[str, Any]:
+    """합친 장소의 옛·새 UUID 짝. PinVi가 저장된 참조를 옮길 때 읽는다(읽기 전용)."""
+
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(text("SET TRANSACTION READ ONLY"))
+        pairs = await list_transition_pairs(session, plan_sha256=plan_sha256)
+    material = "".join(f"{old}\t{new}\n" for old, new in pairs)
+    return {
+        "format": PAIRS_FORMAT,
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "plan_sha256": plan_sha256,
+        "pair_count": len(pairs),
+        "pairs_sha256": hashlib.sha256(material.encode("utf-8")).hexdigest(),
+        "pairs": [{"old_feature_uuid": old, "new_feature_uuid": new} for old, new in pairs],
     }

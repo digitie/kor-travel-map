@@ -473,6 +473,14 @@ def build_parser() -> argparse.ArgumentParser:
     undo_p.add_argument("--execute", action="store_true", help="commit한다.")
     undo_p.set_defaults(func=_cmd_mcst_theme_transition_undo)
 
+    pairs_p = sub.add_parser(
+        "mcst-theme-transition-pairs",
+        help="실행한 전환의 옛·새 장소 짝을 파일로 쓴다(읽기 전용) — PinVi 참조 옮기기 입력.",
+    )
+    pairs_p.add_argument("plan_sha256", help="실행한 전환 계획의 plan_sha256.")
+    pairs_p.add_argument("--out", required=True, help="짝 파일(JSON)을 쓸 경로.")
+    pairs_p.set_defaults(func=_cmd_mcst_theme_transition_pairs)
+
     return parser
 
 
@@ -1193,6 +1201,26 @@ async def _cmd_mcst_theme_transition_undo(args: argparse.Namespace) -> int:
         await engine.dispose()
     print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
     return 1 if summary["errors"] or summary["skipped_items"] else 0
+
+
+async def _cmd_mcst_theme_transition_pairs(args: argparse.Namespace) -> int:
+    import json
+
+    from kortravelmap.cli.mcst_theme_plan import run_mcst_theme_transition_pairs
+
+    engine = make_async_engine(_resolve_dsn(args))
+    try:
+        document = await run_mcst_theme_transition_pairs(engine, plan_sha256=args.plan_sha256)
+    except ValueError as exc:
+        print(f"mcst-theme-transition-pairs: {exc}", file=sys.stderr)
+        return _EXIT_INVALID
+    finally:
+        await engine.dispose()
+    Path(args.out).write_text(  # noqa: ASYNC240  # CLI 종료 직전 1회 쓰기
+        json.dumps(document, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    print(json.dumps({key: document[key] for key in ("pair_count", "pairs_sha256")}, indent=2))
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:

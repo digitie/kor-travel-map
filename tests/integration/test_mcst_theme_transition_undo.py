@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from kortravelmap.core.theme_attach import PlanEntry
 from kortravelmap.infra import feature_repo
+from kortravelmap.infra.mcst_theme_transition_repo import list_transition_pairs
 from kortravelmap.infra.mcst_theme_transition_undo_repo import (
     UndoBatchResult,
     list_transition_batches,
@@ -174,11 +175,16 @@ async def test_undo_restores_every_row_the_transition_changed(
         "attach:done": 2, "collapse:done": 1, "retire:done": 1,
     }
     assert await _snapshot(session, *ids) != before
+    assert await list_transition_pairs(session, plan_sha256=plan.plan_sha256) == tuple(
+        sorted([(attach, master), (second, master), (collapse, survivor)])
+    )
 
     [result] = await _undo(session, plan.plan_sha256)
 
     assert result.counts() == {"attach:done": 2, "collapse:done": 1, "retire:done": 1}
     assert await _snapshot(session, *ids) == before
+    with pytest.raises(ValueError, match="짝 3개"):
+        await list_transition_pairs(session, plan_sha256=plan.plan_sha256)
     # 이미 보낸 PinVi 사건은 남는다.
     assert len(await _events_for(session, attach)) == 1
 

@@ -7,3 +7,4 @@
 - **CHANGED** 문체부 목록의 장소를 같은 이름의 숙박업·목욕장 허가에 붙이지 않는다. 목록 쪽도 숙박·목욕 시설이면 붙인다. 한쪽 방향 휴게소는 이름에 방향이 있을 때만 붙인다.
 - **ADDED** 문체부 목록 전환을 되돌리는 명령 `ktmctl mcst-theme-transition-undo`를 더했다.
 - **ADDED** 전환 계획에서 장소를 하나씩 지정해 뺄 수 있다(`--exclude-feature-ids`).
+- **ADDED** 합친 장소의 옛·새 짝을 내보내는 명령 `ktmctl mcst-theme-transition-pairs`를 더했다.

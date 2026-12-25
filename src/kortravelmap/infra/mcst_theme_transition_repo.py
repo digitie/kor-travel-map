@@ -67,6 +67,7 @@ __all__ = [
     "build_transition_plan",
     "check_plan_exclusions",
     "execute_transition_batch",
+    "list_transition_pairs",
     "load_transition_plan",
 ]
 
@@ -735,3 +736,39 @@ async def execute_transition_batch(
         response_headers={},
     )
     return result
+
+
+_PAIRS_SQL = text(
+    """
+SELECT CAST(i.feature_id AS text) AS old_id, CAST(i.target_feature_id AS text) AS new_id,
+       old.lifecycle_state = 'retired' AND old.row_revision = i.row_revision_after AS old_ok,
+       new.lifecycle_state = 'active' AS new_ok
+  FROM ops.mcst_theme_transition_items AS i
+  JOIN ops.mcst_theme_transition_batches AS b USING (batch_id)
+  JOIN feature.features AS old ON old.feature_id = i.feature_id
+  JOIN feature.features AS new ON new.feature_id = i.target_feature_id
+ WHERE b.plan_sha256 = :plan_sha256
+ ORDER BY CAST(i.feature_id AS text) COLLATE "C"
+"""
+)
+
+
+async def list_transition_pairs(
+    session: AsyncSession, *, plan_sha256: str
+) -> tuple[tuple[str, str], ...]:
+    """실행한 계획의 ``(내린 Feature, 남은 Feature)``. 하나라도 그 상태가 아니면 ``ValueError``.
+
+    PinVi가 저장된 참조를 옮길 때 쓴다. 되돌렸거나 대상이 내려간 짝을 조용히 빼면 참조가 엉뚱한
+    곳에 남으므로 전부 거부한다.
+    """
+
+    rows = (await session.execute(_PAIRS_SQL, {"plan_sha256": plan_sha256})).all()
+    if not rows:
+        raise ValueError("이 계획으로 합친 장소가 없다")
+    stale = [row.old_id for row in rows if not (row.old_ok and row.new_ok)]
+    if stale:
+        raise ValueError(
+            f"내린 장소가 되살아났거나 바뀌었거나 남은 장소가 내려간 짝 {len(stale)}개"
+            f"(예: {', '.join(stale[:5])})"
+        )
+    return tuple((row.old_id, row.new_id) for row in rows)
