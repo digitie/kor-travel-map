@@ -2990,6 +2990,17 @@ async def author_admin_feature_field_overrides(
     _reject_operator_owned_facility_keys(values.get("place.facility_info"))
     if set(values) & set(geometry_wkt):
         raise ValueError("scalar와 geometry field path는 겹칠 수 없습니다.")
+    region_codes = {
+        field: values[path]
+        for field in ("sido_code", "sigungu_code", "legal_dong_code")
+        if (path := f"core.{field}") in values
+    }
+    # 코드를 바꾸는 요청만 저장된 값과 합쳐 본다. 저장된 코드가 이미 어긋난 장소도 이름은 고칠 수
+    # 있어야 한다. 장소가 없거나 판이 다르면 아래 procedure가 거절한다.
+    if region_codes:
+        state = await _state_for_conflict(session, feature_id)
+        if state is not None and int(state["row_revision"]) == expected_row_revision:
+            _reject_inconsistent_region_codes({**state, **region_codes})
     try:
         row = (
             await session.execute(
@@ -3407,7 +3418,6 @@ async def patch_admin_feature_with_field_overrides(
             feature_id=feature_id,
             expected=expected_row_revision,
         )
-    _reject_inconsistent_region_codes({**state, **payload})
     values, geometry_wkt = _override_payload_for_change(
         feature_id=feature_id,
         feature_uuid=str(state["feature_uuid"]),

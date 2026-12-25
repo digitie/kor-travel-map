@@ -691,3 +691,24 @@ async def _state_notice_representative(engine: AsyncEngine, feature_id: str) -> 
             ),
             {"feature": feature_id},
         )
+
+
+async def test_f11_reads_the_base_table_by_feature_only(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+    """base는 가장 큰 표 가운데 하나다. 전체 훑기나 색인 전체 읽기 없이 Feature마다 PK로 읽는다."""
+    _admin, runtime = scalar_engines
+    sql = next(case.sql for case in CONSISTENCY_CASES if case.code == "F11")
+    async with AsyncSession(runtime) as session:
+        await session.execute(text("SET LOCAL enable_seqscan = off"))
+        await session.execute(text("SET LOCAL enable_bitmapscan = off"))
+        plan = (await session.execute(text("EXPLAIN (FORMAT JSON) " + sql))).scalar_one()
+
+    def _nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
+        return [node, *(child for part in node.get("Plans", []) for child in _nodes(part))]
+
+    base = [
+        node
+        for node in _nodes(plan[0]["Plan"])
+        if node.get("Relation Name") == "feature_base_field_values"
+    ]
+    assert len(base) == 1
+    assert "feature_id = multi_primary.feature_id" in base[0]["Index Cond"]

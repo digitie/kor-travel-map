@@ -62,7 +62,7 @@ SELECT feature.feature_id::text AS feature_id,
         WHERE finding.violation_type = :violation_type
           AND finding.status = 'open'
    )
- ORDER BY feature.feature_id
+ ORDER BY md5(feature.feature_id::text || current_date::text)
  LIMIT :limit
 """
 )
@@ -82,7 +82,10 @@ SELECT 1
 async def list_admin_feature_code_checks(
     session: AsyncSession, *, days: int, limit: int
 ) -> list[AdminFeatureCodeCheck]:
-    """최근 ``days``일 안에 좌표나 법정동코드를 고친 Feature와 이미 목록에 오른 Feature."""
+    """최근 ``days``일 안에 좌표나 법정동코드를 고친 Feature와 이미 목록에 오른 Feature.
+
+    ``limit``을 넘으면 날마다 다른 순서로 잘라, 며칠에 걸쳐 모두 본다.
+    """
     rows = await session.execute(
         _LIST_SQL,
         {"days": days, "limit": limit, "violation_type": ADMIN_FEATURE_CODE_MISMATCH},

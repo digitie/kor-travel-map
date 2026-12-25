@@ -13,6 +13,7 @@ from kortravelmap.infra.admin_feature_code_check_repo import (
 )
 from kortravelmap.infra.admin_feature_repo import (
     AdminManualFeatureValidationError,
+    author_admin_feature_field_overrides,
     create_admin_feature_with_field_overrides,
     patch_admin_feature_with_field_overrides,
 )
@@ -67,6 +68,49 @@ async def test_patch_checks_the_merged_codes(scalar_engines) -> None:  # type: i
         await _patch(
             session, seed, sido_code="26", sigungu_code="26110", legal_dong_code="2611010100"
         )
+
+
+async def test_field_override_command_checks_the_codes_too(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+    admin, runtime = scalar_engines
+    seed = await _seed(admin, "place")
+    async with AsyncSession(runtime) as session, session.begin():
+        await _gate(session)
+        await _patch(
+            session, seed, sido_code="11", sigungu_code="11110", legal_dong_code="1111010100"
+        )
+    async with AsyncSession(runtime) as session:
+        await _gate(session)
+        command = await _open_domain_command(
+            session, actor=_ACTOR, operation="admin.feature.field_override.author"
+        )
+        with pytest.raises(ValueError, match="앞자리가 다릅니다"):
+            await author_admin_feature_field_overrides(
+                session,
+                str(seed["feature"]),
+                expected_row_revision=await _revision(session, seed),
+                reason_code="operator_correction",
+                operator=_ACTOR,
+                command_id=command,
+                values={"core.sigungu_code": "26110"},
+                geometry_wkt={},
+            )
+
+
+async def test_a_place_with_mismatched_codes_can_still_be_renamed(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+    admin, runtime = scalar_engines
+    seed = await _seed(admin, "place")
+    async with AsyncSession(admin) as session, session.begin():
+        await _gate(session)
+        await session.execute(
+            text(
+                "UPDATE feature.features SET sido_code = '26', legal_dong_code = '1111010100' "
+                "WHERE feature_id = CAST(:feature AS uuid)"
+            ),
+            {"feature": seed["feature"]},
+        )
+    async with AsyncSession(runtime) as session, session.begin():
+        await _gate(session)
+        await _patch(session, seed, name="이름만 고친 장소")
 
 
 async def test_create_rejects_inconsistent_codes_before_any_write(scalar_engines) -> None:  # type: ignore[no-untyped-def]
