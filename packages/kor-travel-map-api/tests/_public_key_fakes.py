@@ -55,7 +55,11 @@ def public_api_keys_of(
         for value in values
     ]
     keys = PublicApiKeys(
-        cast("AsyncEngine", _Engine(rows)), PUBLIC_API_KEY_TABLES, server_keys=server_keys
+        cast("AsyncEngine", _Engine(rows)),
+        PUBLIC_API_KEY_TABLES,
+        server_keys=server_keys,
+        # 목록을 한 번만 읽으므로 시계를 멈춘다. 느린 시험이 오래된 목록(503)으로 끝나지 않게 한다.
+        monotonic=lambda: 0.0,
     )
     assert asyncio.run(keys.refresh())
     return keys
