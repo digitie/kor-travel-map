@@ -47,7 +47,9 @@ batch 안에서 Feature 하나라도 `error`면 그 batch를 **통째로 되감�
 고친 뒤 같은 명령을 다시 돌린다 — commit된 batch는 건너뛰고(`(plan_sha256, batch_size, batch_index)`),
 크기를 바꿔 돌려도 이미 전환된 Feature는 건너뛴다(`feature_id` UNIQUE → `already_done`).
 
-전환되는 Feature를 가리키는 열린(`pending`) `ops.dedup_review_queue` 행은 `ignored`로 닫힌다(사유에 ADR-121).
+전환되는 Feature를 가리키는 열린 `ops.dedup_review_queue` 행은 `ignored`로 닫힌다(사유에 ADR-121).
+대기(`pending`)와 중복 표시(`accepted`)가 모두 해당한다. 병합되는 Feature의 관광사진
+(`feature.place_gallery_images`)은 대상으로 옮기고, 대상에 이미 있는 사진은 한 장만 남긴다.
 병합 대상(master·생존자)은 active·published·valid여야 한다 — 아니면 `stale_target`으로 건너뛴다.
 
 계획과 실행 사이에 Feature가 바뀌면 그 Feature는 `stale_revision`·`stale_target`으로, 병합 전제가 깨지면
@@ -57,6 +59,12 @@ batch 안에서 Feature 하나라도 `error`면 그 batch를 **통째로 되감�
 
 리허설도 사건 sequence 번호를 소비한다(`nextval`은 되감기지 않는다). 사건 번호에 빈 칸이 생기는 것은
 정상이다 — PinVi 커서는 존재하는 사건만 따른다.
+
+수동 추가 장소와의 중복 판정 사건(`ops.manual_provider_dedup_cases`)이 원천 연결을 증거로 붙잡은 Feature는
+병합할 수 없다. 계획이 미리 찾아 빼고 보고서 `held_by_dedup_case`에 이름과 대상을 싣는다 — 4단계에서 이
+목록을 본다. 사건은 `ktm_feature_service` 로그인만 읽을 수 있으므로 계획(4)도 실행기와 같은 DSN으로 돌린다.
+값이 `null`이면 확인하지 못한 것이다. 계획 뒤에 생긴 사건은 실행기가 그 Feature만 `conflict`
+(`manual_provider_dedup_case`)로 건너뛰고 batch의 나머지는 계속한다.
 
 ### 2.1 정밀도 게이트 미달 쌍 제외(`--exclude`)
 
@@ -152,10 +160,11 @@ python3 ~/dagster-freeze.py unfreeze --snapshot "$HOME/r4-freeze.json"        # 
 - **전체**: 3의 백업으로 map DB를 복원한다(그 뒤의 쓰기는 잃는다 — 동결 중이므로 전환뿐이다). PinVi가
   그 사이 M05 사건을 ACK했다면 PinVi 참조도 함께 되돌려야 한다 — PinVi 소비자가 꺼져 있으면(기본) 없다.
 - **부분**: `ops.mcst_theme_transition_items.before_state`에 퇴역 전 상태·link(역할 포함)·curation item
-  행 전체·퇴역 전 active override, 병합 대상의 병합 전 link·curation item이, `evidence`에 옮긴/버린 link
-  수·닫은 검토 행 id가 있다. 순서가 중요하다: ① link를 패자에게 되돌리고 역할을 `before_state.links`·
+  행 전체·관광사진 행 전체·퇴역 전 active override, 병합 대상의 병합 전 link·curation item·관광사진이,
+  `evidence`에 옮긴/버린 link·사진 수와 닫은 검토 행의 이전 값(`closed_reviews`)이 있다. 순서가 중요하다: ① link를 패자에게 되돌리고 역할을 `before_state.links`·
   `target_links`대로 복원 → ② 그 link를 근거로 관리자 재활성화(재활성화는 현재 원천 근거를 요구한다 —
-  link가 없으면 실패한다) → ③ curation item을 되돌린다 → ④ 닫은 검토 행을 필요하면 `pending`으로. 개별 Feature를 되살리려면 관리자 재활성화(lifecycle override 해제 → active)와 link 재지정을 손으로
+  link가 없으면 실패한다) → ③ curation item을 되돌린다 → ④ 관광사진을 `gallery_images`·`target_gallery_images`대로 되돌린다 → ⑤ 닫은 검토 행을
+  필요하면 `closed_reviews`의 값으로 되돌린다. 개별 Feature를 되살리려면 관리자 재활성화(lifecycle override 해제 → active)와 link 재지정을 손으로
   한다. 사건은 지우지 않는다 — 되살린 Feature를 가리키는 새 사건이 필요하면 별도 결정이다.
 
 ## 4. PinVi

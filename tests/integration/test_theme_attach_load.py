@@ -128,6 +128,7 @@ def _spec(slug: str) -> ThemeAttachSpec:
         provider=MCST_PROVIDER_NAME,
         dataset_key=spec.dataset_key,
         master_category_prefixes=spec.master_category_prefixes,
+        excluded_master_category_prefixes=spec.excluded_master_category_prefixes,
     )
 
 

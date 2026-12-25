@@ -6,6 +6,8 @@
    보유하므로 drop).
 2. loser의 ``feature.curation_items``와 전환기 legacy ``curated_features``를 master로
    재지정(같은 collection item 충돌은 master membership을 남긴다).
+   loser의 관광사진(``feature.place_gallery_images``)도 master로 옮긴다 — 퇴역한 장소는
+   공개되지 않아 남겨 두면 다음 사진 갱신까지 보이지 않는다.
 3. loser ``feature.features``를 typed lifecycle procedure로 retire/suppress한다.
 4. loser에 typed lifecycle override를 남겨 provider 재적재 부활을 차단한다.
 5. ``ops.feature_merge_history`` 1행 INSERT(ADR-016 이력 보존).
@@ -75,6 +77,8 @@ class MergeOutcome:
     - ``master_feature_id`` / ``loser_feature_id`` — 선정 결과.
     - ``source_links_moved`` — loser → master로 재지정된 source_link 수.
     - ``source_links_dropped`` — master가 이미 보유해 drop된 충돌 link 수.
+    - ``gallery_images_moved`` / ``gallery_images_dropped`` — 옮긴 관광사진 수 / master에 이미
+      있어 지운 수.
     - ``merge_id`` — ``feature_merge_history`` 행 id.
     - ``queue_updated`` — ``dedup_review_queue`` 행이 merged로 전이됐는지.
     """
@@ -85,6 +89,8 @@ class MergeOutcome:
     source_links_dropped: int
     merge_id: str
     queue_updated: bool
+    gallery_images_moved: int = 0
+    gallery_images_dropped: int = 0
 
 
 # ─── SQL 상수 (EXPLAIN 검증 대상) ───────────────────────────────────────────
@@ -204,6 +210,39 @@ RETURNING source_entity_key
 _DROP_LEFTOVER_LINKS_SQL: Final[str] = """
 DELETE FROM provider_sync.source_links WHERE feature_id = CAST(CAST(:loser AS text) AS uuid)
 RETURNING source_entity_key
+"""
+
+# 관광사진은 master의 사진 뒤에 원래 순서대로 붙인다. ``position``은 0~29이고(표 제약) 유일하지
+# 않아도 된다 — 읽는 쪽이 ``(position, gallery_content_id)``로 정렬한다.
+_MOVE_GALLERY_IMAGES_SQL: Final[str] = """
+WITH base AS (
+    SELECT COALESCE(max(position) + 1, 0) AS next_position
+    FROM feature.place_gallery_images
+    WHERE feature_id = CAST(CAST(:master AS text) AS uuid)
+), moving AS (
+    SELECT g.gallery_content_id,
+           row_number() OVER (ORDER BY g.position, g.gallery_content_id) - 1 AS ord
+    FROM feature.place_gallery_images AS g
+    WHERE g.feature_id = CAST(CAST(:loser AS text) AS uuid)
+      AND NOT EXISTS (
+          SELECT 1 FROM feature.place_gallery_images AS kept
+          WHERE kept.feature_id = CAST(CAST(:master AS text) AS uuid)
+            AND kept.gallery_content_id = g.gallery_content_id
+      )
+)
+UPDATE feature.place_gallery_images AS g
+SET feature_id = CAST(CAST(:master AS text) AS uuid),
+    position = CAST(LEAST(29, base.next_position + moving.ord) AS smallint)
+FROM moving, base
+WHERE g.feature_id = CAST(CAST(:loser AS text) AS uuid)
+  AND g.gallery_content_id = moving.gallery_content_id
+RETURNING g.gallery_content_id
+"""
+
+_DROP_LEFTOVER_GALLERY_IMAGES_SQL: Final[str] = """
+DELETE FROM feature.place_gallery_images
+WHERE feature_id = CAST(CAST(:loser AS text) AS uuid)
+RETURNING gallery_content_id
 """
 
 # master/loser를 잠그면서 kind와 lifecycle tuple/revision까지 같이 읽는다.
@@ -973,6 +1012,18 @@ async def apply_feature_merge(
     dropped = len(
         (await session.execute(text(_DROP_LEFTOVER_LINKS_SQL), {"loser": loser_id})).fetchall()
     )
+    gallery_moved = len(
+        (
+            await session.execute(
+                text(_MOVE_GALLERY_IMAGES_SQL), {"master": master_id, "loser": loser_id}
+            )
+        ).fetchall()
+    )
+    gallery_dropped = len(
+        (
+            await session.execute(text(_DROP_LEFTOVER_GALLERY_IMAGES_SQL), {"loser": loser_id})
+        ).fetchall()
+    )
     merge_actor = (merged_by or "system:feature-merge").strip()
     if not merge_actor:
         merge_actor = "system:feature-merge"
@@ -1120,6 +1171,8 @@ async def apply_feature_merge(
         source_links_dropped=dropped,
         merge_id=str(merge_id),
         queue_updated=queue_updated,
+        gallery_images_moved=gallery_moved,
+        gallery_images_dropped=gallery_dropped,
     )
 
 

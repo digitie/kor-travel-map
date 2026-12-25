@@ -1,7 +1,7 @@
 """``kortravelmap.core.theme_attach`` — MCST 테마 목록 행을 장소 Feature에 붙이는 규칙(ADR-121).
 
 설계 정본은 ``docs/architecture/place-theme-attributes.md`` §5다. 이 모듈이 규칙
-``theme-attach-v1``의 **유일한 구현**이다 — SQL은 거리 150m 안의 후보만 가져오고, 이름
+``theme-attach-v2``의 **유일한 구현**이다 — SQL은 거리 150m 안의 후보만 가져오고, 이름
 정규화·점수·채택·동점 판정은 여기서만 한다. ``core/scoring.py``의 Jaro-Winkler(dedup용)와는
 다른 척도이며 섞어 쓰지 않는다.
 
@@ -14,6 +14,8 @@
   붙인 trigram 집합의 Jaccard).
 - 채택: ``d ≤ 50m ∧ s ≥ 0.6`` 또는 ``d ≤ 150m ∧ s ≥ 0.8``. 일반명은 ``d ≤ 30m ∧ s ≥ 0.9``만.
 - 양쪽 지점 토큰이 다르면 후보에서 버린다.
+- 후보가 주차장인데 목록 행의 이름은 주차장이 아니면 버린다. 목록마다 정한 제외 분류의 tier 1
+  후보도 버린다(v2).
 - tier 1(비MCST master)이 하나라도 채택되면 tier 2(MCST)는 보지 않는다. tier 1의 1·2위가
   다른 Feature이고 점수 차 < 0.05면 ``ambiguous``(tier 2 동점은 같은 장소의 다른 목록이라 다툼이
   아니다). 채택된 suppressed 후보가 있으면 ``ambiguous``.
@@ -52,7 +54,7 @@ __all__ = [
     "trigram_similarity",
 ]
 
-THEME_ATTACH_RULE_VERSION: Final[str] = "theme-attach-v1"
+THEME_ATTACH_RULE_VERSION: Final[str] = "theme-attach-v2"
 """규칙 버전. 임계값·정규화가 바뀌면 올리고 전 행을 재판정한다."""
 
 SEARCH_RADIUS_M: Final[float] = 150.0
@@ -118,7 +120,11 @@ SUBFACILITY_SUFFIXES: Final[tuple[str, ...]] = (
 """한 이름이 다른 이름 뒤에 이 낱말을 붙인 꼴이면 부속 시설이다 — 같은 장소로 보지 않는다
 (2026-11-11 R4 표본: ``공원``↔``공원 농구장``, ``휴양림``↔``휴양림 야영장``)."""
 
+PARKING_CATEGORY_PREFIX: Final[str] = "0601"
+"""주차장 분류. 시설과 이름이 같은 부설 주차장이 흔해 이름만으로는 가를 수 없다."""
+
 _NUMBERED_TAIL: Final[re.Pattern[str]] = re.compile(r"[0-9a-z\-]+$")
+_DIGITS: Final[re.Pattern[str]] = re.compile(r"\d+")
 _HALL_TAIL: Final[re.Pattern[str]] = re.compile(r"^\d+관$")
 
 _CORPORATE_MARKERS: Final[re.Pattern[str]] = re.compile(
@@ -234,7 +240,7 @@ def pair_rejection(own: NormalizedName, other: NormalizedName, distance_m: float
     - 한쪽만 지점 토큰이 있으면 30m 안에서만 같은 장소로 본다(``X 2호점``↔``X``가 100m 넘게
       떨어진 체인 지점이었다).
     - 끝의 번호·영문 하나만 다르면 다른 동·호다(``숲의공원A``↔``B``, ``맨션 489-8``↔``489-10``,
-      ``농구장1``↔``농구장``).
+      ``농구장1``↔``농구장``). 번호가 이름 가운데 있어도 같다(``5구장``↔``6구장``).
     - 한 이름이 다른 이름에 부속 시설 낱말(:data:`SUBFACILITY_SUFFIXES`)이나 ``N관``을 붙인
       꼴이면 부속 시설이다(``JTN아트홀3관``↔``JTN아트홀``).
     """
@@ -249,6 +255,8 @@ def pair_rejection(own: NormalizedName, other: NormalizedName, distance_m: float
     stem_a, stem_b = _NUMBERED_TAIL.sub("", a), _NUMBERED_TAIL.sub("", b)
     if stem_a and stem_a == stem_b:
         return "numbered_unit"
+    if _DIGITS.sub("#", a) == _DIGITS.sub("#", b):
+        return "numbered_unit"
     shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
     if shorter and longer.startswith(shorter):
         tail = longer[len(shorter):]
@@ -257,9 +265,19 @@ def pair_rejection(own: NormalizedName, other: NormalizedName, distance_m: float
     return None
 
 
-def category_compatible(category: str, prefixes: Sequence[str] | None) -> bool:
-    """tier 1 master 분류 호환. ``None``이면 제한 없음."""
+def _parking_mismatch(own: NormalizedName, category: str) -> bool:
+    """주차장 후보인데 자기 이름은 주차장이 아니다 — 시설과 그 부설 주차장은 다른 장소다."""
 
+    return category.startswith(PARKING_CATEGORY_PREFIX) and "주차장" not in own.core
+
+
+def category_compatible(
+    category: str, prefixes: Sequence[str] | None, excluded: Sequence[str] = ()
+) -> bool:
+    """tier 1 master 분류 호환. ``prefixes``가 ``None``이면 ``excluded`` 말고는 제한 없음."""
+
+    if any(category.startswith(prefix) for prefix in excluded):
+        return False
     if prefixes is None:
         return True
     return any(category.startswith(prefix) for prefix in prefixes)
@@ -300,6 +318,7 @@ def decide_attach(
     candidates: Iterable[AttachCandidate],
     *,
     master_category_prefixes: Sequence[str] | None,
+    excluded_master_category_prefixes: Sequence[str] = (),
     exclude_feature_ids: frozenset[str] = frozenset(),
 ) -> AttachDecision:
     """행 이름과 거리 후보로 판정한다(§5).
@@ -314,8 +333,10 @@ def decide_attach(
         if candidate.feature_id in exclude_feature_ids:
             continue
         if candidate.tier == 1 and not category_compatible(
-            candidate.category, master_category_prefixes
+            candidate.category, master_category_prefixes, excluded_master_category_prefixes
         ):
+            continue
+        if _parking_mismatch(own, candidate.category):
             continue
         other = normalize_place_name(candidate.name)
         if pair_rejection(own, other, candidate.distance_m) is not None:
@@ -393,6 +414,7 @@ class PlanFeature:
     """계획 시점 ``row_revision`` — 전환 실행기가 낡은 계획을 거른다(0이면 모름)."""
     public: bool = True
     """published·valid인가 — 아니면 collapse 생존자가 될 수 없다(공개 색인 밖이다)."""
+    excluded_master_category_prefixes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -431,6 +453,7 @@ def plan_existing_features(features: Sequence[PlanFeature]) -> list[PlanEntry]:
             feature.name,
             feature.candidates,
             master_category_prefixes=feature.master_category_prefixes,
+            excluded_master_category_prefixes=feature.excluded_master_category_prefixes,
             exclude_feature_ids=retire | {feature.feature_id},
         )
         evidences[feature.feature_id] = decision.evidence
@@ -467,7 +490,11 @@ def plan_existing_features(features: Sequence[PlanFeature]) -> list[PlanEntry]:
         for candidate in feature.candidates:
             if candidate.feature_id != master:
                 continue
-            if not category_compatible(candidate.category, feature.master_category_prefixes):
+            if not category_compatible(
+                candidate.category,
+                feature.master_category_prefixes,
+                feature.excluded_master_category_prefixes,
+            ) or _parking_mismatch(own, candidate.category):
                 return False
             other = normalize_place_name(candidate.name)
             if pair_rejection(own, other, candidate.distance_m) is not None:

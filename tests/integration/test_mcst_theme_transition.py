@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import text
 
+from kortravelmap.cli.mcst_theme_plan import _dedup_case_provider_ids
 from kortravelmap.core.theme_attach import PlanEntry
 from kortravelmap.infra import feature_repo
 from kortravelmap.infra.mcst_theme_transition_repo import (
@@ -356,6 +357,153 @@ async def test_excluded_pair_is_left_untouched(migrated_session: AsyncSession) -
                 session, plan=plan, batch_size=1, batch_index=0, items=plan.excluded_items
             )
     assert await _state(session, held) == ("active", "published")
+
+
+async def test_merge_moves_gallery_images_and_closes_marked_pairs(
+    migrated_session: AsyncSession,
+) -> None:
+    """관광사진은 대상으로 옮기고(겹치면 한 장만), 중복 표시한 쌍도 닫고 이전 값을 남긴다."""
+
+    session = migrated_session
+    await feature_repo.load_bundles(
+        session, [_master_bundle("사진테스트박물관", _offset(12000), "tr-master-photo")]
+    )
+    master = await _master_id(session, "tr-master-photo")
+    loser = await _mcst_feature(session, "barrier_free_places_csv", "사진테스트박물관", 12005)
+    other = await _mcst_feature(session, "independent_bookstores_csv", "사진테스트책방", 12400)
+    for feature_id, content_id, position in (
+        (master, "photo-a", 0),
+        (loser, "photo-a", 0),
+        (loser, "photo-b", 1),
+        (loser, "photo-c", 2),
+    ):
+        await session.execute(
+            text(
+                "INSERT INTO feature.place_gallery_images (feature_id, gallery_content_id, "
+                "position, image_url, title, match_rule, match_evidence) VALUES "
+                "(CAST(:f AS uuid), :c, :p, 'https://example.invalid/' || :c, :c, 'test', '{}')"
+            ),
+            {"f": feature_id, "c": content_id, "p": position},
+        )
+    await session.execute(
+        text(
+            "INSERT INTO ops.dedup_review_queue (feature_id_a, feature_id_b, total_score, "
+            "name_score, spatial_score, category_score, status, reviewed_by, reviewed_at, "
+            "decision_reason) VALUES (LEAST(CAST(:a AS uuid), CAST(:b AS uuid)), "
+            "GREATEST(CAST(:a AS uuid), CAST(:b AS uuid)), 90, 90, 90, 90, 'accepted', "
+            "'reviewer', now(), '같은 곳')"
+        ),
+        {"a": loser, "b": other},
+    )
+    plan = await _plan(
+        session, [PlanEntry(loser, "mcst_barrier_free_places_csv", "attach", master, {})]
+    )
+
+    assert (await _run(session, plan)).counts() == {"attach:done": 1}
+
+    photos = (
+        await session.execute(
+            text(
+                "SELECT CAST(feature_id AS text), gallery_content_id "
+                "FROM feature.place_gallery_images "
+                "WHERE feature_id IN (CAST(:a AS uuid), CAST(:b AS uuid)) "
+                "ORDER BY position, gallery_content_id"
+            ),
+            {"a": master, "b": loser},
+        )
+    ).all()
+    assert [tuple(row) for row in photos] == [
+        (master, "photo-a"), (master, "photo-b"), (master, "photo-c"),
+    ]
+    status = (
+        await session.execute(
+            text(
+                "SELECT status FROM ops.dedup_review_queue "
+                "WHERE CAST(:id AS uuid) IN (feature_id_a, feature_id_b)"
+            ),
+            {"id": loser},
+        )
+    ).scalar_one()
+    assert status == "ignored"
+    before, evidence = (
+        await session.execute(
+            text(
+                "SELECT before_state, evidence FROM ops.mcst_theme_transition_items "
+                "WHERE feature_id = CAST(:id AS uuid)"
+            ),
+            {"id": loser},
+        )
+    ).one()
+    assert [row["gallery_content_id"] for row in before["gallery_images"]] == [
+        "photo-a", "photo-b", "photo-c",
+    ]
+    assert [row["gallery_content_id"] for row in before["target_gallery_images"]] == ["photo-a"]
+    assert (evidence["gallery_images_moved"], evidence["gallery_images_dropped"]) == (2, 1)
+    [closed] = evidence["closed_reviews"]
+    assert (closed["status"], closed["reviewed_by"], closed["decision_reason"]) == (
+        "accepted", "reviewer", "같은 곳",
+    )
+
+
+async def test_link_held_by_dedup_case_is_skipped_and_batch_continues(
+    migrated_session: AsyncSession,
+) -> None:
+    """중복 판정 사건이 붙잡은 link는 그 행만 ``conflict``로 남고 나머지 행은 끝까지 간다."""
+
+    session = migrated_session
+    await feature_repo.load_bundles(
+        session,
+        [
+            _master_bundle("사건테스트박물관", _offset(14000), "tr-master-case-a"),
+            _master_bundle("사건테스트미술관", _offset(15000), "tr-master-case-b"),
+        ],
+    )
+    held_target = await _master_id(session, "tr-master-case-a")
+    free_target = await _master_id(session, "tr-master-case-b")
+    held = await _mcst_feature(session, "barrier_free_places_csv", "사건테스트박물관", 14005)
+    free = await _mcst_feature(session, "independent_bookstores_csv", "사건테스트미술관", 15005)
+    # 사건의 다른 부모는 이 시험과 상관없어 FK를 잠시 끄고 심는다.
+    await session.execute(text("SET LOCAL session_replication_role = replica"))
+    await session.execute(
+        text(
+            """
+INSERT INTO ops.manual_provider_dedup_cases (manual_feature_id, manual_creation_command_id,
+    manual_feature_row_revision, provider_feature_id, provider_feature_row_revision,
+    provider_dataset_id, source_entity_key, source_record_key, source_record_raw_payload_hash,
+    source_head_observed_at, manual_feature_snapshot, provider_feature_snapshot, scorer_id,
+    scorer_input_sha256, name_score, spatial_score, category_score, total_score,
+    distance_meters, evidence_fingerprint, detector_causation, decision_fingerprint)
+SELECT x_extension.gen_random_uuid(), 1, 1, sl.feature_id, 1, se.provider_dataset_id,
+       sl.source_entity_key, 'record', 'a', now(), '{}', '{}', 'manual-provider-v1',
+       repeat('a', 64), 1, 1, 1, 1, 0, repeat('a', 64), '{}', repeat('a', 64)
+  FROM provider_sync.source_links AS sl
+  JOIN provider_sync.source_entities AS se USING (source_entity_key)
+ WHERE sl.feature_id = CAST(:held AS uuid)
+"""
+        ),
+        {"held": held},
+    )
+    await session.execute(text("SET LOCAL session_replication_role = origin"))
+    # 계획기는 실행 로그인으로만 사건을 읽는다 — 다른 로그인이면 "확인 안 함"이다.
+    assert await _dedup_case_provider_ids(session) is None
+    async with as_api_runtime(session):
+        assert await _dedup_case_provider_ids(session) == {held}
+    plan = await _plan(
+        session,
+        [
+            PlanEntry(held, "mcst_barrier_free_places_csv", "attach", held_target, {}),
+            PlanEntry(free, "mcst_independent_bookstores_csv", "attach", free_target, {}),
+        ],
+    )
+
+    result = await _run(session, plan)
+
+    assert result.counts() == {"attach:conflict": 1, "attach:done": 1}
+    [skipped] = [outcome for outcome in result.outcomes if outcome.status == "conflict"]
+    assert (skipped.feature_id, skipped.detail) == (held, "manual_provider_dedup_case")
+    assert await _state(session, held) == ("active", "published")
+    assert (await _state(session, free))[0] == "retired"
+    assert await _events_for(session, held) == []
 
 
 async def test_plan_file_tampering_is_rejected() -> None:

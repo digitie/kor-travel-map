@@ -1,6 +1,6 @@
 """``ktmctl mcst-theme-plan`` — 기존 MCST Feature 전환 dry-run 계획(ADR-121 §8.1, 읽기 전용).
 
-운영 MCST active Feature 전부를 붙임 규칙 ``theme-attach-v1``로 판정해
+운영 MCST active Feature 전부를 붙임 규칙 ``theme-attach-v2``로 판정해
 ``retire``/``attach``/``collapse``/``keep``/``ambiguous`` 개수를 dataset별로 낸다. DB에는 아무것도
 쓰지 않는다 — ``SET TRANSACTION READ ONLY`` 안에서 읽고 끝난다.
 
@@ -12,6 +12,10 @@ PinVi 참조 수는 다른 DB라 여기서 세지 않는다. ``--ids-out``이 �
 목록·action을 계획에서 빼는 정식 경로다(계획 파일을 손으로 고치지 않는다). 제외된 행은 실행
 계획의 ``excluded_items``에 원래 action 그대로 기록되고(``plan_sha256``에 포함), ``--ids-out``·
 ``retiring_feature_count``에서 빠진다. 실행기는 같은 ``--exclude``를 다시 받아 대조한다.
+
+수동/provider 중복 판정 사건이 원천 연결을 증거로 붙잡은 Feature는 병합할 수 없다. 계획기가
+미리 찾아 계획에서 빼고 보고서 ``held_by_dedup_case``에 싣는다. 사건은 ``ktm_feature_service``
+로그인만 읽을 수 있어, 다른 로그인이면 이 값이 ``null``(확인 안 함)이고 실행기가 그 행을 ``conflict``로 건너뛴다.
 """
 
 from __future__ import annotations
@@ -30,6 +34,9 @@ from kortravelmap.core.theme_attach import (
     PlanFeature,
     plan_existing_features,
 )
+from kortravelmap.infra.feature_reference_reconciliation_repo import (
+    list_manual_provider_dedup_cases,
+)
 from kortravelmap.infra.mcst_theme_transition_repo import (
     TransitionExclusion,
     TransitionPlan,
@@ -44,6 +51,8 @@ from kortravelmap.providers.mcst import MCST_FILE_DATASETS, MCST_PET_BUSINESS_CA
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
+    from kortravelmap.infra.feature_reference_reconciliation_repo import ManualProviderDedupCase
+
 __all__ = [
     "mcst_plan_dataset_configs",
     "parse_exclusions",
@@ -55,6 +64,7 @@ __all__ = [
 _RETIRING_ACTIONS = frozenset({"retire", "attach", "collapse"})
 TRANSITION_LOGIN = "ktm_feature_service"
 """전환 실행 DSN의 로그인 — 사건 writer(448)가 이 session_user만 받는다."""
+_CASE_PAGE_SIZE = 100
 
 
 def mcst_plan_dataset_configs() -> dict[str, PlanDatasetConfig]:
@@ -63,6 +73,7 @@ def mcst_plan_dataset_configs() -> dict[str, PlanDatasetConfig]:
     return {
         spec.dataset_key: PlanDatasetConfig(
             master_category_prefixes=spec.master_category_prefixes,
+            excluded_master_category_prefixes=spec.excluded_master_category_prefixes,
             attribute_list=spec.attribute_list,
             pet_business=(
                 MCST_PET_BUSINESS_CATEGORIES
@@ -129,6 +140,32 @@ def _target_view(by_id: dict[str, PlanFeature], entry: PlanEntry) -> dict[str, A
     return {"target_name": survivor.name if survivor else None, "target_distance_m": None}
 
 
+async def _dedup_case_provider_ids(session: AsyncSession) -> frozenset[str] | None:
+    """중복 판정 사건(대기·종결 모두)이 원천 연결을 붙잡은 provider Feature. 못 읽으면 ``None``."""
+
+    if await session.scalar(text("SELECT session_user::text")) != TRANSITION_LOGIN:
+        return None
+    held: set[str] = set()
+    after: ManualProviderDedupCase | None = None
+    while True:
+        page = await list_manual_provider_dedup_cases(
+            session,
+            status=None,
+            after_created_at=after.created_at if after else None,
+            after_case_id=after.case_id if after else None,
+            limit=_CASE_PAGE_SIZE,
+        )
+        held.update(str(case.provider_feature["feature_id"]) for case in page)
+        if len(page) < _CASE_PAGE_SIZE:
+            return frozenset(held)
+        after = page[-1]
+
+
+def _is_held(entry: PlanEntry, held: frozenset[str]) -> bool:
+    # retire는 연결을 옮기지 않으므로 사건과 부딪치지 않는다.
+    return entry.action in ("attach", "collapse") and entry.feature_id in held
+
+
 def plan_report(
     features: list[PlanFeature],
     entries: list[PlanEntry],
@@ -136,12 +173,14 @@ def plan_report(
     samples: int,
     seed: int = 1121,
     exclusions: tuple[TransitionExclusion, ...] = (),
+    held: frozenset[str] | None = frozenset(),
 ) -> dict[str, Any]:
     """계획 결과를 보고서(JSON 직렬화 가능)로 만든다.
 
     ``by_dataset``·``totals``·``samples``는 **판정** 그대로다(제외와 무관 — 표본 감사가 제외 전후로
     같은 숫자를 본다). 제외는 ``exclusions``(쌍마다 행 수)로 따로 싣고,
-    ``retiring_feature_count``는 제외를 뺀 **실제 퇴역 예정** 수다.
+    ``retiring_feature_count``는 제외와 붙잡힌 행을 뺀 **실제 퇴역 예정** 수다.
+    ``held_by_dedup_case``는 제외 뒤에도 남았을 행 가운데 사건이 붙잡은 것이다.
     """
 
     by_id = {feature.feature_id: feature for feature in features}
@@ -183,11 +222,26 @@ def plan_report(
             }
             for dataset_key, action in exclusions
         ],
+        "held_by_dedup_case": None
+        if held is None
+        else [
+            {
+                "feature_id": entry.feature_id,
+                "dataset_key": entry.dataset_key,
+                "action": entry.action,
+                "name": by_id[entry.feature_id].name,
+                "target_feature_id": entry.target_feature_id,
+                **_target_view(by_id, entry),
+            }
+            for entry in sorted(entries, key=lambda entry: entry.feature_id)
+            if _is_held(entry, held) and (entry.dataset_key, entry.action) not in excluded
+        ],
         "retiring_feature_count": sum(
             1
             for entry in entries
             if entry.action in _RETIRING_ACTIONS
             and (entry.dataset_key, entry.action) not in excluded
+            and not _is_held(entry, held or frozenset())
         ),
     }
 
@@ -206,24 +260,28 @@ async def run_mcst_theme_plan(
         features = await fetch_mcst_plan_features(
             session, datasets=mcst_plan_dataset_configs()
         )
+        held = await _dedup_case_provider_ids(session)
     entries = plan_existing_features(features)
     excluded = frozenset(exclusions)
+    movable = [entry for entry in entries if not _is_held(entry, held or frozenset())]
     retiring = sorted(
         (
             entry
-            for entry in entries
+            for entry in movable
             if entry.action in _RETIRING_ACTIONS
             and (entry.dataset_key, entry.action) not in excluded
         ),
         key=lambda entry: entry.feature_id,
     )
     transition = build_transition_plan(
-        entries,
+        movable,
         revisions={feature.feature_id: feature.row_revision for feature in features},
         rule_version=THEME_ATTACH_RULE_VERSION,
         exclusions=exclusions,
     )
-    report = plan_report(features, entries, samples=samples, exclusions=transition.exclusions)
+    report = plan_report(
+        features, entries, samples=samples, exclusions=transition.exclusions, held=held
+    )
     report["plan_sha256"] = transition.plan_sha256
     return report, retiring, transition
 
