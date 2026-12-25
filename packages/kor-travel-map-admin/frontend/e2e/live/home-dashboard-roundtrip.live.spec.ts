@@ -53,7 +53,7 @@ test.describe("홈 live canonical round-trip", () => {
       page.getByRole("heading", { name: "최근 파이프라인 실행" }),
     ).toBeVisible();
     await expect(page.getByTestId("service-dagster")).toContainText(
-      `${overviewBody.data.dagster.recent_runs?.length ?? 0} recent runs`,
+      `최근 실행 ${overviewBody.data.dagster.recent_runs?.length ?? 0}`,
     );
 
     const first = executionsBody.data.items[0];

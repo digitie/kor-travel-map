@@ -15,7 +15,8 @@ PinVi 참조 수는 다른 DB라 여기서 세지 않는다. ``--ids-out``이 �
 
 수동/provider 중복 판정 사건이 원천 연결을 증거로 붙잡은 Feature는 병합할 수 없다. 계획기가
 미리 찾아 계획에서 빼고 보고서 ``held_by_dedup_case``에 싣는다. 사건은 ``ktm_feature_service``
-로그인만 읽을 수 있어, 다른 로그인이면 이 값이 ``null``(확인 안 함)이고 실행기가 그 행을 ``conflict``로 건너뛴다.
+로그인만 읽을 수 있어, 다른 로그인이면 이 값이 ``null``(확인 안 함)이고 실행기가
+그 행을 ``conflict``로 건너뛴다.
 """
 
 from __future__ import annotations

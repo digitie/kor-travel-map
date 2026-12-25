@@ -328,7 +328,7 @@ test.describe("live/poi-cache-targets (read-only)", () => {
     await page.goto("/admin/poi-cache-targets");
     await expectHeading(page, HEADINGS.poi);
     await expect(
-      page.getByText("데이터가 없습니다.").or(page.getByText("주변 Feature")).first(),
+      page.getByText("데이터가 없습니다.").or(page.getByText("주변 Feature", { exact: true })).first(),
     ).toBeVisible({ timeout: 15000 });
   });
 
@@ -383,7 +383,7 @@ test.describe("live/poi-cache-targets (read-only)", () => {
   test("poi Nearby features card present", async ({ page }) => {
     await page.goto("/admin/poi-cache-targets");
     await expectHeading(page, HEADINGS.poi);
-    await expect(page.getByText("주변 Feature")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("주변 Feature", { exact: true })).toBeVisible({ timeout: 15000 });
   });
 
   test("poi nearby placeholder target select prompt visible", async ({ page }) => {
@@ -591,21 +591,21 @@ test.describe("live/poi-cache-targets (read-only)", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/admin/poi-cache-targets");
     await expectHeading(page, HEADINGS.poi);
-    await expect(page.getByText("주변 Feature")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("주변 Feature", { exact: true })).toBeVisible({ timeout: 15000 });
   });
 
   test("poi renders at tablet 768x1024", async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await page.goto("/admin/poi-cache-targets");
     await expectHeading(page, HEADINGS.poi);
-    await expect(page.getByText("주변 Feature")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("주변 Feature", { exact: true })).toBeVisible({ timeout: 15000 });
   });
 
   test("poi renders at mobile 390x844", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/admin/poi-cache-targets");
     await expectHeading(page, HEADINGS.poi);
-    await expect(page.getByText("주변 Feature")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("주변 Feature", { exact: true })).toBeVisible({ timeout: 15000 });
   });
 
 });

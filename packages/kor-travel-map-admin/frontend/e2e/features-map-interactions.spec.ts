@@ -970,7 +970,7 @@ test.describe("/features map interactions", () => {
     await expect(
       panel
         .locator('[data-slot="badge"]')
-        .filter({ hasText: /^place$/ })
+        .filter({ hasText: /^장소$/ })
         .first(),
     ).toBeVisible();
     await expect(

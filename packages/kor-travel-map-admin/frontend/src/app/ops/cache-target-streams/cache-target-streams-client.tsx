@@ -386,7 +386,7 @@ function StreamSummary({
             </span>
           ) : null,
           caption: snapshot
-            ? `${formatCount(snapshot.count)} rows`
+            ? `${formatCount(snapshot.count)}행`
             : "snapshot 없음",
         },
       ]}

@@ -158,6 +158,49 @@ function useResearch() {
   };
 }
 
+function ChangeNotice({
+  editing,
+  pending,
+  status,
+  onDiscard,
+}: {
+  editing: boolean;
+  pending: boolean;
+  status: "idle" | "pending" | "error" | "success";
+  onDiscard: () => void;
+}) {
+  return (
+    <>
+      {status === "error" && (
+        <p role="alert" className="mb-3 text-sm text-destructive">
+          처리하지 못했습니다. 입력 형식과 권한을 확인하고 최신 내용을 다시
+          불러오세요.
+        </p>
+      )}
+      {status === "success" && (
+        <p role="status" className="mb-3 text-sm">
+          변경 사항을 반영했습니다.
+        </p>
+      )}
+      {editing && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <p role="status">
+            저장하거나 수정을 취소한 뒤 다시 조사하거나 삭제할 수 있습니다.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={onDiscard}
+          >
+            수정 취소
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function ResearchClient() {
   const {
     list,
@@ -238,32 +281,12 @@ export function ResearchClient() {
       {list.isError && (
         <p role="alert">조사 목록을 읽을 수 없습니다. 새로고침해 주세요.</p>
       )}
-      {change.isError && (
-        <p role="alert" className="mb-3 text-sm text-destructive">
-          처리하지 못했습니다. 입력 형식과 권한을 확인하고 최신 내용을 다시
-          불러오세요.
-        </p>
-      )}
-      {change.isSuccess && (
-        <p role="status" className="mb-3 text-sm">
-          변경 사항을 반영했습니다.
-        </p>
-      )}
-      {editing && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-          <p role="status">
-            저장하거나 수정을 취소한 뒤 다시 조사하거나 삭제할 수 있습니다.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={change.isPending}
-            onClick={() => void discard()}
-          >
-            수정 취소
-          </Button>
-        </div>
-      )}
+      <ChangeNotice
+        editing={editing !== null}
+        pending={change.isPending}
+        status={change.status}
+        onDiscard={() => void discard()}
+      />
       {page && page.total === 0 && !editing && (
         <p className="py-6 text-sm text-muted-foreground">
           조건에 맞는 조사 요청이 없습니다.

@@ -780,7 +780,7 @@ test.describe("admin/ops pages", () => {
     ).toBeVisible();
     await expect(page.getByText("열린 이슈")).toBeVisible();
     await expect(page.getByText("점검 보고서")).toBeVisible();
-    await expect(page.getByText("정합성 이슈")).toBeVisible();
+    await expect(page.getByText("정합성 이슈", { exact: true })).toBeVisible();
     await expect(page.getByLabel("issue status")).toBeVisible();
   });
 
@@ -988,7 +988,7 @@ test.describe("admin/ops pages", () => {
       await expect(page.getByLabel(label)).toBeVisible();
     }
     await expect(page.getByLabel("대상 범위")).toBeVisible();
-    await expect(page.getByText("주변 Feature")).toBeVisible();
+    await expect(page.getByText("주변 Feature", { exact: true })).toBeVisible();
   });
 
   test("/v1/admin/poi-cache-targets mutation flow", async ({ page }) => {

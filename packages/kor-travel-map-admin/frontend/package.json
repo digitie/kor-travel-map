@@ -1,6 +1,7 @@
 {
   "name": "kor-travel-map-admin-frontend",
   "version": "0.2.0-dev",
+  "license": "GPL-3.0-or-later",
   "description": "Debug UI frontend for kor-travel-map (Next.js + MapLibre GL + VWorld style builder).",
   "private": true,
   "scripts": {

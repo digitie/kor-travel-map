@@ -517,7 +517,7 @@ test.describe("admin/features list depth", () => {
     await page.goto("/admin/features");
 
     await expect(page.getByText("feature가 없습니다.")).toBeVisible();
-    await expect(page.getByText("0 rows")).toBeVisible();
+    await expect(page.getByText("0개 · 1쪽")).toBeVisible();
     await expect(page.getByText("table에서 feature를 선택하면")).toBeVisible();
     await expect(page.getByRole("button", { name: "다음" })).toBeDisabled();
     await expect(

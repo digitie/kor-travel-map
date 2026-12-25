@@ -224,7 +224,7 @@ test.describe("admin/ops consistency drilldown (route-mocked depth)", () => {
     // latest_consistency_report.severity_max='critical' → 'Latest severity' stat이
     // 현행 한국어 '심각'을 렌더. 심각도 columnheader와 충돌하지 않도록 stat으로 scope.
     const latestSeverityStat = summaryStat(page, "stat-latest-severity");
-    await expect(latestSeverityStat.getByText("심각")).toBeVisible();
+    await expect(latestSeverityStat.getByText("심각", { exact: true })).toBeVisible();
 
     // reports 카드 — count Badge '2' + 두 report 행 모두 가시.
     const reportsCard = metricsCard(page, "점검 보고서");

@@ -1120,8 +1120,8 @@ function AdminFeaturesClientView({
               placement="top"
               summary={
                 <>
-                  {formatCount(items.length)} rows · page{" "}
-                  {formatCount(pageIndex)} · page size {formatCount(pageSize)}
+                  {formatCount(items.length)}개 · {formatCount(pageIndex)}쪽 · 한 쪽에{" "}
+                  {formatCount(pageSize)}개
                 </>
               }
               onFirst={goFirstPage}

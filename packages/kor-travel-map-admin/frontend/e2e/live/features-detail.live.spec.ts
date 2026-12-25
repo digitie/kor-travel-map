@@ -105,7 +105,7 @@ test.describe("features-detail LIVE — 섹션/헤딩 깊이(샘플 id)", () => 
 
       for (const section of DETAIL_SECTIONS) {
         await expect(
-          detailView.getByText(section, { exact: true }),
+          detailView.getByRole("heading", { name: section, exact: true }),
         ).toBeVisible(TIMEOUT);
       }
     });
@@ -139,7 +139,7 @@ test.describe("features-detail LIVE — 섹션/헤딩 깊이(샘플 id)", () => 
 
       for (const summary of RAW_SUMMARIES) {
         await expect(
-          detailView.getByText(summary, { exact: true }).first(),
+          detailView.locator("summary").getByText(summary, { exact: true }).first(),
         ).toBeVisible(TIMEOUT);
       }
     });

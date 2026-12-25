@@ -157,7 +157,7 @@ test.describe("/features/[featureId]", () => {
       "지도",
     ]) {
       await expect(
-        detailView.getByText(section, { exact: true }),
+        detailView.getByRole("heading", { name: section, exact: true }),
       ).toBeVisible();
     }
     // Raw <details> disclosure.
@@ -202,7 +202,7 @@ test.describe("/features/[featureId]", () => {
     await page.goto(`/features/${FEATURE_ID}`);
 
     await expect(
-      page.getByText("kind 전용 상세 화면이 아직 없는 feature"),
+      page.getByText("이 종류의 전용 상세 화면은 아직 없습니다."),
     ).toBeVisible();
     await expect(page.getByTestId("feature-weather-panel")).toHaveCount(0);
     expect(weatherRequests).toEqual([]);
@@ -251,7 +251,7 @@ test.describe("/features/[featureId]", () => {
       page.getByRole("heading", { name: "경포해수욕장" }),
     ).toBeVisible();
     await expect(
-      page.getByText("kind 전용 상세 화면이 아직 없는 feature"),
+      page.getByText("이 종류의 전용 상세 화면은 아직 없습니다."),
     ).toBeVisible();
     // detail disclosure는 기본으로 열려 있다 — 해수욕장 묶음 원문이 그대로 보인다.
     await expect(detailView.getByText(/"mof_beach"/)).toBeVisible();

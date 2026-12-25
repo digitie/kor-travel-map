@@ -568,7 +568,7 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
     // 4개 disclosure summary 텍스트.
     for (const summary of ["상세", "raw_refs", "urls", "주소"]) {
       await expect(
-        detailView.getByText(summary, { exact: true }),
+        detailView.locator("summary").getByText(summary, { exact: true }),
       ).toBeVisible();
     }
 

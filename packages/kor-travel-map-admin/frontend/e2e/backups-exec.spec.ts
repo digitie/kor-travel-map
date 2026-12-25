@@ -150,7 +150,7 @@ test.describe("admin/backups backup-only execution", () => {
     });
 
     await page.goto("/admin/backups");
-    await page.getByLabel("backup id").fill("manual-backup-001");
+    await page.getByLabel("백업 ID").fill("manual-backup-001");
     await page.getByRole("button", { name: "백업", exact: true }).click();
 
     await expect.poll(() => backupBody).not.toBeNull();

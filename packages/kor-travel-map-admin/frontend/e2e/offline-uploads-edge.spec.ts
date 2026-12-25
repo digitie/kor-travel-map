@@ -563,7 +563,7 @@ test.describe("admin/offline-uploads edge depth", () => {
     await row.click();
 
     // ValidationPanel: 비-tabular gate. heading 'CSV/TSV validation' + JSON gate 문단.
-    await expect(page.getByText("CSV/TSV validation")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "CSV/TSV 검증" })).toBeVisible();
     await expect(
       page.getByText(/JSON\/JSONL FeatureBundle load gate를 따릅니다\./),
     ).toBeVisible();
@@ -594,7 +594,7 @@ test.describe("admin/offline-uploads edge depth", () => {
 
     await expect(row.getByText("jsonl", { exact: true })).toBeVisible();
     await row.click();
-    await expect(page.getByText("CSV/TSV validation")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "CSV/TSV 검증" })).toBeVisible();
     await expect(
       page.getByText(/JSON\/JSONL FeatureBundle load gate를 따릅니다\./),
     ).toBeVisible();

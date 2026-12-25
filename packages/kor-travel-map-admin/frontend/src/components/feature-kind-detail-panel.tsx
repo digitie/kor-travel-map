@@ -344,7 +344,7 @@ function MoisPlaceDetailPanel({ feature }: { feature: FeatureKindDetail }) {
             ["관리번호", textValue(payload, "mng_no"), { mono: true }],
             ["개방자치단체", textValue(payload, "opn_authority_code"), { mono: true }],
             ["place_kind", textValue(detail, "place_kind"), { mono: true }],
-            ["category", feature.category, { mono: true }],
+            ["카테고리", feature.category, { mono: true }],
             ["MOIS 분류", textValue(facilityInfo, "category")],
             ["service_slug", textValue(facilityInfo, "service_slug"), { mono: true }],
             ["세부업종", textValue(facilityInfo, "subtype_name")],
@@ -396,12 +396,12 @@ function NoticeDetailPanel({ feature }: { feature: FeatureKindDetail }) {
 
 function GenericDetailPanel({ feature }: { feature: FeatureKindDetail }) {
   return (
-    <PanelShell description="kind 전용 상세 화면이 아직 없는 feature" title="Feature 상세">
+    <PanelShell description="이 종류의 전용 상세 화면은 아직 없습니다." title="Feature 상세">
       <InfoRows
         rows={[
-          ["kind", feature.kind, { mono: true }],
-          ["category", feature.category, { mono: true }],
-          ["updated", formatDateTime(feature.updated_at ?? null)],
+          ["종류", featureKindLabel(feature.kind)],
+          ["카테고리", feature.category, { mono: true }],
+          ["수정", formatDateTime(feature.updated_at ?? null)],
         ]}
       />
     </PanelShell>

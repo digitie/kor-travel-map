@@ -644,11 +644,11 @@ function HomePageClientView({
                 </div>
                 <p className="text-2xs text-text-secondary tabular-nums">
                   <span>
-                    {formatCount(dagsterData?.recent_runs?.length)} recent runs
+                    최근 실행 {formatCount(dagsterData?.recent_runs?.length)}
                   </span>
                   {" · "}
                   <span>
-                    {formatCount(dagsterData?.schedule_count)} schedules
+                    스케줄 {formatCount(dagsterData?.schedule_count)}
                   </span>
                 </p>
                 <div>

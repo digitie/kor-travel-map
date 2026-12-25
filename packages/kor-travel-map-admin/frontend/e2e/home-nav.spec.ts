@@ -661,7 +661,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await expect(jobRow.getByText("실행중", { exact: true })).toBeVisible();
     // shortId(job_id) — font-mono 텍스트.
     await expect(jobRow.getByText("import-job-0", { exact: false })).toBeVisible();
-    const requestRow = page.getByRole("row", { name: /update_request/ });
+    const requestRow = page.getByRole("row", { name: /갱신 요청/ });
     await expect(requestRow.getByText("update-reque", { exact: false })).toBeVisible();
     await expect(requestRow.getByText("-", { exact: true })).toBeVisible();
     await expect(requestRow.getByText("projected-job", { exact: false })).toHaveCount(0);
@@ -674,8 +674,8 @@ test.describe("home page (/) — nav + metric/status depth", () => {
 
     // ── Dagster status 카드 ──
     const dagsterCard = page.getByTestId("service-dagster");
-    await expect(dagsterCard.getByText("0 recent runs")).toBeVisible();
-    await expect(dagsterCard.getByText("1 schedules")).toBeVisible();
+    await expect(dagsterCard.getByText("최근 실행 0")).toBeVisible();
+    await expect(dagsterCard.getByText("스케줄 1")).toBeVisible();
     await expect(
       dagsterCard.getByRole("link", { name: "작업 자동화" }),
     ).toHaveAttribute("href", "/ops/pipeline?tab=schedules");
