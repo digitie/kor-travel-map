@@ -37415,8 +37415,19 @@
       },
       "PublicVersionResponse": {
         "additionalProperties": false,
-        "description": "``GET /version`` 응답.",
+        "description": "``GET /version`` 응답. ``commit``은 앱들이 함께 쓰는 자리이고 ``data.commit``과 같다.",
         "properties": {
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
           "data": {
             "$ref": "#/components/schemas/VersionData"
           },
@@ -66754,7 +66765,7 @@
     },
     "/version": {
       "get": {
-        "description": "배포 프로그램(admin)/메인 lib 버전 + commit(env ``KOR_TRAVEL_MAP_GIT_COMMIT``).",
+        "description": "배포 프로그램(admin)/메인 lib 버전 + 이미지를 만든 commit.",
         "operationId": "get_public_version_version_get",
         "responses": {
           "200": {

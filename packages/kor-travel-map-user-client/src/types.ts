@@ -539,7 +539,7 @@ export interface paths {
         };
         /**
          * public version
-         * @description 배포 프로그램(admin)/메인 lib 버전 + commit(env ``KOR_TRAVEL_MAP_GIT_COMMIT``).
+         * @description 배포 프로그램(admin)/메인 lib 버전 + 이미지를 만든 commit.
          */
         get: operations["get_public_version_version_get"];
         put?: never;
@@ -2249,9 +2249,11 @@ export interface components {
         };
         /**
          * PublicVersionResponse
-         * @description ``GET /version`` 응답.
+         * @description ``GET /version`` 응답. ``commit``은 앱들이 함께 쓰는 자리이고 ``data.commit``과 같다.
          */
         PublicVersionResponse: {
+            /** Commit */
+            commit?: string | null;
             data: components["schemas"]["VersionData"];
             meta: components["schemas"]["Meta"];
         };
