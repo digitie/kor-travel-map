@@ -11,3 +11,5 @@
 - **FIXED (ETL)** TourAPI 무장애, 반려동물 등 서비스 대상 목록이 선언한 건수보다 적게 오면 그 목록을 쓰지 않는다.
 - **FIXED (ETL)** 관리번호와 이름이 같은 먼 공원의 식별 키가 파일의 줄 순서에 따라 달라지지 않는다.
 - **ADDED** 정합성 검사 F11(대표가 아닌 원천의 값이 남은 장소)과 대표 원천 재투영 대기열의 나이·보류 경보.
+- **ADDED (API)** `GET /v1/ops/dedup-reviews`(관리자 경로 포함), `/v1/ops/consistency/issues`, `/v1/ops/consistency/reports`, `/v1/ops/pipeline/executions`가 `sort`와 `order`를 받는다. 생략하면 차례와 cursor가 전과 같다. 빈 값은 맨 뒤이고, 정렬이나 필터가 다른 cursor는 422다.
+- **ADDED (API)** `GET /v1/ops/consistency/issues`가 `provider`와 `dataset_key`(정확 일치)로 거른다. 전에는 두 이름을 보내도 무시했다.

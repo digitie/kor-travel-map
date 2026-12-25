@@ -44,6 +44,7 @@ from kortravelmap.infra.feature_subtype import (
     write_subtype,
 )
 from kortravelmap.infra.feature_update_active_repo import _driver_constraint_identity
+from kortravelmap.infra.list_sort import ListSort, SortColumn, resolve_list_sort
 from kortravelmap.infra.merge_repo import (
     MERGEABLE_REVIEW_STATUSES,
     MergeConflictError,
@@ -3648,7 +3649,24 @@ _REVIEW_PRIMARY_SOURCE_JOINS: Final[str] = primary_source_display_join_sql(
 ) + primary_source_display_join_sql("fb", row_alias="psb_row", dataset_alias="psb")
 
 
-_DEDUP_REVIEW_SQL: Final[str] = f"""
+def _dedup_review_sql(sort: ListSort | None = None) -> str:
+    # 기본 차례는 색인(``idx_dedup_status_score``) 안에서 자르고 정렬한다. 다른 칸은 두 장소를 붙인
+    # 뒤에만 값이 생기므로 마지막 SELECT에서 자르고 정렬한다.
+    reviews_tail = (
+        ""
+        if sort
+        else """
+      AND (
+        CAST(:cursor_review_id AS uuid) IS NULL
+        OR (q.total_score, q.review_id)
+           < (CAST(:cursor_score AS numeric), CAST(:cursor_review_id AS uuid))
+      )
+    ORDER BY q.total_score DESC, q.review_id DESC"""
+    )
+    key = f", {sort.key_sql} AS sort_key" if sort else ""
+    keyset = f"\n  AND {sort.keyset_sql}" if sort else ""
+    order_by = sort.order_by_sql if sort else "total_score DESC, review_id DESC"
+    return f"""
 WITH reviews AS MATERIALIZED (
     SELECT
         q.review_id,
@@ -3679,13 +3697,7 @@ WITH reviews AS MATERIALIZED (
       AND (
         CAST(:max_score AS numeric) IS NULL
         OR q.total_score <= CAST(:max_score AS numeric)
-      )
-      AND (
-        CAST(:cursor_review_id AS uuid) IS NULL
-        OR (q.total_score, q.review_id)
-           < (CAST(:cursor_score AS numeric), CAST(:cursor_review_id AS uuid))
-      )
-    ORDER BY q.total_score DESC, q.review_id DESC
+      ){reviews_tail}
 ),
 expanded AS (
     SELECT
@@ -3715,7 +3727,7 @@ expanded AS (
     JOIN feature.features AS fb ON fb.feature_id = r.feature_id_b
 {_REVIEW_PRIMARY_SOURCE_JOINS}
 )
-SELECT *
+SELECT *{key}
 FROM expanded
 WHERE (
     CAST(:q_like AS text) IS NULL
@@ -3752,10 +3764,23 @@ WHERE (
     CAST(:categories AS text[]) IS NULL
     OR category_a = ANY(CAST(:categories AS text[]))
     OR category_b = ANY(CAST(:categories AS text[]))
-  )
-ORDER BY total_score DESC, review_id DESC
+  ){keyset}
+ORDER BY {order_by}
 LIMIT :limit_plus_one
 """
+
+
+_DEDUP_REVIEW_SQL: Final[str] = _dedup_review_sql()
+
+#: 정렬 칸. 이름은 관리자 장소 목록과 같이 대소문자를 가리지 않는다.
+_DEDUP_REVIEW_SORTS: Final[dict[str, SortColumn]] = {
+    "total_score": SortColumn("total_score", "numeric", "desc"),
+    "distance_m": SortColumn("distance_m", "double precision", "asc"),
+    "status": SortColumn('status::text COLLATE "C"', "text", "asc"),
+    "feature_a_name": SortColumn("lower(name_a)", "text", "asc"),
+    "feature_b_name": SortColumn("lower(name_b)", "text", "asc"),
+    "created_at": SortColumn("created_at", "timestamptz", "desc"),
+}
 
 
 _DEDUP_REVIEW_COUNT_SQL: Final[str] = f"""
@@ -3956,6 +3981,8 @@ async def list_dedup_reviews(
     q: str | None = None,
     page_size: int = 50,
     cursor: str | None = None,
+    sort: str | None = None,
+    order: SortOrder | None = None,
 ) -> DedupReviewPage:
     """Dedup review 목록을 점수 내림차순 keyset cursor로 조회한다.
 
@@ -3994,8 +4021,19 @@ async def list_dedup_reviews(
             "page_size": effective_limit,
         },
     )
-    cursor_params = _review_cursor_params(
-        cursor, kind="dedup_review", fingerprint=fingerprint
+    list_sort = resolve_list_sort(
+        list_name="dedup_reviews_sorted",
+        columns=_DEDUP_REVIEW_SORTS,
+        id_columns=(("review_id", "uuid"),),
+        sort=sort,
+        order=order,
+        cursor=cursor,
+        filters=params,
+    )
+    cursor_params = (
+        list_sort.params
+        if list_sort is not None
+        else _review_cursor_params(cursor, kind="dedup_review", fingerprint=fingerprint)
     )
     total_count = int(
         (
@@ -4007,7 +4045,7 @@ async def list_dedup_reviews(
     )
     rows = (
         await session.execute(
-            text(_DEDUP_REVIEW_SQL),
+            text(_DEDUP_REVIEW_SQL if list_sort is None else _dedup_review_sql(list_sort)),
             {
                 **params,
                 **cursor_params,
@@ -4018,16 +4056,19 @@ async def list_dedup_reviews(
     has_more = len(rows) > effective_limit
     page_rows = rows[:effective_limit]
     items = tuple(_dedup_review_row(row) for row in page_rows)
-    next_cursor = (
-        _encode_review_cursor(
-            kind="dedup_review",
-            fingerprint=fingerprint,
-            review_id=str(page_rows[-1]["review_id"]),
-            score=str(page_rows[-1]["total_score"]),
+    next_cursor: str | None = None
+    if has_more and page_rows:
+        review_id = str(page_rows[-1]["review_id"])
+        next_cursor = (
+            list_sort.cursor(value=page_rows[-1]["sort_key"], ids=(review_id,))
+            if list_sort is not None
+            else _encode_review_cursor(
+                kind="dedup_review",
+                fingerprint=fingerprint,
+                review_id=review_id,
+                score=str(page_rows[-1]["total_score"]),
+            )
         )
-        if has_more and page_rows
-        else None
-    )
     return DedupReviewPage(
         items=items,
         total_count=total_count,

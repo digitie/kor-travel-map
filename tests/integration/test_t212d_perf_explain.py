@@ -1348,6 +1348,8 @@ async def test_t212d_ops_and_review_lists_use_expected_indexes(
             "severity": None,
             "violation_type": None,
             "provider_dataset_id": mois_dataset_id,
+            "provider": None,
+            "dataset_key": None,
             "feature_id": None,
             "q_like": None,
             "bbox_min_lon": None,
