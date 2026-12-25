@@ -200,6 +200,8 @@ MCST_FILE_DATASETS: Final[dict[str, McstDatasetSpec]] = {
             "무장애 관광지",
             "kcisa_common",
             attribute_code="barrier_free",
+            # 관광·문화·체육 시설 목록이다 — 시설 안 매점·카페의 영업 허가에 붙이지 않는다.
+            excluded_master_category_prefixes=("02",),
             attribute_list=True,
         ),
         _spec(

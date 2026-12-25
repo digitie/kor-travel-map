@@ -124,6 +124,7 @@ PARKING_CATEGORY_PREFIX: Final[str] = "0601"
 """주차장 분류. 시설과 이름이 같은 부설 주차장이 흔해 이름만으로는 가를 수 없다."""
 
 _NUMBERED_TAIL: Final[re.Pattern[str]] = re.compile(r"[0-9a-z\-]+$")
+_DIGITS: Final[re.Pattern[str]] = re.compile(r"\d+")
 _HALL_TAIL: Final[re.Pattern[str]] = re.compile(r"^\d+관$")
 
 _CORPORATE_MARKERS: Final[re.Pattern[str]] = re.compile(
@@ -239,7 +240,7 @@ def pair_rejection(own: NormalizedName, other: NormalizedName, distance_m: float
     - 한쪽만 지점 토큰이 있으면 30m 안에서만 같은 장소로 본다(``X 2호점``↔``X``가 100m 넘게
       떨어진 체인 지점이었다).
     - 끝의 번호·영문 하나만 다르면 다른 동·호다(``숲의공원A``↔``B``, ``맨션 489-8``↔``489-10``,
-      ``농구장1``↔``농구장``).
+      ``농구장1``↔``농구장``). 번호가 이름 가운데 있어도 같다(``5구장``↔``6구장``).
     - 한 이름이 다른 이름에 부속 시설 낱말(:data:`SUBFACILITY_SUFFIXES`)이나 ``N관``을 붙인
       꼴이면 부속 시설이다(``JTN아트홀3관``↔``JTN아트홀``).
     """
@@ -253,6 +254,8 @@ def pair_rejection(own: NormalizedName, other: NormalizedName, distance_m: float
         return None
     stem_a, stem_b = _NUMBERED_TAIL.sub("", a), _NUMBERED_TAIL.sub("", b)
     if stem_a and stem_a == stem_b:
+        return "numbered_unit"
+    if _DIGITS.sub("#", a) == _DIGITS.sub("#", b):
         return "numbered_unit"
     shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
     if shorter and longer.startswith(shorter):
