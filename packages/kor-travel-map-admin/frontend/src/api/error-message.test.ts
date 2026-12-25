@@ -8,7 +8,9 @@ const message = (status: number, body: string, headers?: HeadersInit) =>
 it("서버가 쓴 설명과 요청 번호만 보인다", () => {
   const body = JSON.stringify({ code: "BUSY", detail: "다른 작업이 진행 중입니다.", request_id: "r-1", status: 409 });
   expect(message(409, body)).toBe("다른 작업이 진행 중입니다. (요청 번호 r-1)");
-  expect(message(409, body, { "X-Request-ID": "h-1" })).toBe("다른 작업이 진행 중입니다. (요청 번호 h-1)");
+  // 본문의 번호가 먼저다. 본문에 없을 때만 헤더의 번호를 쓴다.
+  expect(message(409, body, { "X-Request-ID": "h-1" })).toBe("다른 작업이 진행 중입니다. (요청 번호 r-1)");
+  expect(message(409, "", { "X-Request-ID": "h-1" })).toMatch(/\(요청 번호 h-1\)$/);
 });
 
 it.each([

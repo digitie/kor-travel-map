@@ -302,7 +302,7 @@ export function PipelineEventsPanel({
         hasNext={Boolean(nextCursor)}
         isFetching={events.isFetching}
         isFirst={activeCursorStack.length === 0}
-        summary={`page ${activeCursorStack.length + 1} · 이 페이지 ${items.length}건`}
+        summary={`${activeCursorStack.length + 1}쪽 · 이 페이지 ${items.length}건`}
         onFirst={resetPage}
         onNext={() =>
           nextCursor

@@ -548,7 +548,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     await expect(page.getByLabel("첫 페이지")).toHaveCount(2);
     await expect(page.getByLabel("다음 페이지")).toHaveCount(2);
     await expect(
-      page.getByText(/page 1\s*·\s*총 51건\s*·\s*이 페이지 1개/),
+      page.getByText(/1쪽\s*·\s*총 51건\s*·\s*이 페이지 1개/),
     ).toHaveCount(2);
     await expect(page.getByRole("row", { name: /Page1 Review/ })).toBeVisible();
     await expect(page.getByLabel("첫 페이지").first()).toBeDisabled();
@@ -560,7 +560,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     await expect.poll(() => listCursors.some((c) => c !== null)).toBe(true);
 
     await expect(
-      page.getByText(/page 2\s*·\s*총 51건\s*·\s*이 페이지 1개/),
+      page.getByText(/2쪽\s*·\s*총 51건\s*·\s*이 페이지 1개/),
     ).toHaveCount(2);
     await expect(page.getByRole("row", { name: /Page2 Review/ })).toBeVisible();
     await expect(page.getByLabel("다음 페이지").first()).toBeDisabled();
@@ -569,7 +569,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     // 첫 페이지 복귀(cursor 제거). staleTime(15s) 캐시로 재요청이 없을 수 있어 UI로만 단언.
     await page.getByLabel("첫 페이지").first().click();
     await expect(
-      page.getByText(/page 1\s*·\s*총 51건\s*·\s*이 페이지 1개/),
+      page.getByText(/1쪽\s*·\s*총 51건\s*·\s*이 페이지 1개/),
     ).toHaveCount(2);
     await expect(page.getByRole("row", { name: /Page1 Review/ })).toBeVisible();
   });
@@ -719,7 +719,7 @@ test.describe("admin/enrichment-reviews actions", () => {
     await expect(page.getByLabel("첫 페이지").first()).toBeDisabled();
     await expect(page.getByLabel("다음 페이지").first()).toBeDisabled();
     await expect(
-      page.getByText(/page 1\s*·\s*총 0건\s*·\s*이 페이지 0개/),
+      page.getByText(/1쪽\s*·\s*총 0건\s*·\s*이 페이지 0개/),
     ).toHaveCount(2);
   });
 

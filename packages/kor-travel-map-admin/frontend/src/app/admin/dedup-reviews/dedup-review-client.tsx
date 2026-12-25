@@ -856,7 +856,7 @@ function DedupReviewPager({
       placement={placement}
       summary={
         <>
-          page {pageIndex.toLocaleString("ko-KR")}
+          {pageIndex.toLocaleString("ko-KR")}쪽
           {totalItems !== null ? (
             <> · 총 {totalItems.toLocaleString("ko-KR")}건</>
           ) : null}{" "}
@@ -1031,7 +1031,7 @@ function useDedupReviewColumns({
                 onClick={(event) => event.stopPropagation()}
               >
                 <span className="text-2xs text-text-secondary">
-                  master 선택 (병합 시 나머지는 master로 흡수)
+                  남길 장소 선택 (나머지는 이 장소로 합칩니다)
                 </span>
                 <div className="flex flex-wrap gap-1">
                   <Button

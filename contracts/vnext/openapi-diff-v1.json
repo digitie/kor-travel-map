@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "e82ec4c9d7b4211da007addaafc7bfd9ff1b45bf297c67a668874eb4e107f698"
+      "sha256": "2e1ea7131ef32426ef1c38bbca63e1c15130339c455a949ab816b2406882cc39"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -394,8 +394,8 @@
     },
     {
       "date": "2026-12-25",
-      "task": "Map #1738, 운영 목록의 정렬",
-      "change": "admin만 바뀌었다. 중복 검토, 정합성 문제, 정합성 신고, 수집 작업 목록의 `sort`·`order`와 정합성 문제의 `provider`·`dataset_key` 필터를 더했다."
+      "task": "Map #1738, 운영 목록의 정렬과 공용 1.16.0",
+      "change": "admin만 바뀌었다. 중복 검토, 정합성 문제, 정합성 신고, 수집 작업 목록의 `sort`·`order`와 정합성 문제의 `provider`·`dataset_key` 필터를 더했다. 수집 목록과 주기 창의 응답에는 겹침을 아직 세는 중인지 알리는 칸(`overlap_pending`, `recent_together_pending`, `recommended_pending`, `overlap`)이 생겼다."
     }
   ],
   "surfaces": {

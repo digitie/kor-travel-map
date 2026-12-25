@@ -312,7 +312,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         // <select>의 숨은 <option>은 영어 원문이므로 row scope으로 좁혀 한글 badge만 단언한다.
         await expect(row.getByText("업로드됨")).toBeVisible(T);
         await expect(row.getByText("jsonl", { exact: true })).toBeVisible(T);
-        await expect(page.getByText("1 rows")).toBeVisible(T);
+        await expect(page.getByText("1건", { exact: true })).toBeVisible(T);
       });
 
       await test.step("row를 선택하면 detail 패널이 같은 업로드(checksum)를 반영한다", async () => {
@@ -418,7 +418,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         await page.getByLabel("provider filter").fill(PROVIDER_MULTI);
         const rows = page.getByTestId("offline-upload-row");
         await expect(rows).toHaveCount(3, T);
-        await expect(page.getByText("3 rows")).toBeVisible(T);
+        await expect(page.getByText("3건", { exact: true })).toBeVisible(T);
         await expect(rows.nth(0)).toContainText(uploadFilename("multi-3"));
         await expect(rows.nth(2)).toContainText(uploadFilename("multi-1"));
       });
@@ -466,7 +466,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         await page.getByLabel("provider filter").fill(PROVIDER_STATUS);
         // 기본 status=uploaded → 우리 업로드 1건이 status badge(한글 '업로드됨')와 함께 보인다.
         await expect(page.getByTestId("offline-upload-row")).toHaveCount(1, T);
-        await expect(page.getByText("1 rows")).toBeVisible(T);
+        await expect(page.getByText("1건", { exact: true })).toBeVisible(T);
         await expect(
           page.getByTestId("offline-upload-row").getByText("업로드됨"),
         ).toBeVisible(T);
@@ -474,7 +474,7 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         // loaded로 바꾸면 backend가 0건을 돌려줘 목록이 비고 empty 메시지가 뜬다.
         await page.getByLabel("offline upload status").selectOption("loaded");
         await expect(page.getByTestId("offline-upload-row")).toHaveCount(0, T);
-        await expect(page.getByText("0 rows")).toBeVisible(T);
+        await expect(page.getByText("0건", { exact: true })).toBeVisible(T);
         await expect(page.getByText("offline upload가 없습니다.")).toBeVisible(T);
 
         // 다시 uploaded로 바꾸면 동일 업로드가 복귀한다.

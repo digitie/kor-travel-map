@@ -335,7 +335,7 @@ test.describe("live/poi-cache-targets (read-only)", () => {
   test("poi page 1 indicator visible", async ({ page }) => {
     await page.goto("/admin/poi-cache-targets");
     await expectHeading(page, HEADINGS.poi);
-    await expect(page.getByText("page 1 ·")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("1쪽 ·")).toBeVisible({ timeout: 15000 });
   });
 
   // 손으로 만들던 targets pager가 공용 CursorPager(+`previous`)로 바뀌면서 버튼 접근성

@@ -11,7 +11,7 @@ export const timelineLinks: OpsTimelineLinks = {
 
 export const loadTimeline: OpsLogConsoleProps["loadTimeline"] = async (id, signal) => {
   if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(id) || id === "." || id === "..") {
-    throw new Error("요청 ID를 확인하세요.");
+    throw new Error("요청 번호를 확인하세요.");
   }
   const { data, meta } = await mapOps.logs.loadTimeline(id, signal);
   if (data.request_id !== id) throw new Error("다른 요청의 타임라인입니다.");

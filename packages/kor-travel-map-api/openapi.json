@@ -23492,6 +23492,11 @@
               }
             ]
           },
+          "overlap_pending": {
+            "default": false,
+            "title": "Overlap Pending",
+            "type": "boolean"
+          },
           "problem": {
             "anyOf": [
               {
@@ -23517,6 +23522,11 @@
               }
             ],
             "title": "Recent Together"
+          },
+          "recent_together_pending": {
+            "default": false,
+            "title": "Recent Together Pending",
+            "type": "boolean"
           },
           "recommended": {
             "$ref": "#/components/schemas/OpsRecommendedCron"
@@ -23683,6 +23693,21 @@
             ],
             "title": "Before"
           },
+          "overlap": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overlap"
+          },
           "reason": {
             "anyOf": [
               {
@@ -23789,6 +23814,11 @@
               }
             ],
             "title": "Recommended Crowded Runs"
+          },
+          "recommended_pending": {
+            "default": false,
+            "title": "Recommended Pending",
+            "type": "boolean"
           },
           "usual": {
             "items": {
@@ -24173,6 +24203,16 @@
               }
             ],
             "title": "Day Reason"
+          },
+          "overlap": {
+            "default": "done",
+            "enum": [
+              "done",
+              "pending",
+              "failed"
+            ],
+            "title": "Overlap",
+            "type": "string"
           },
           "revision": {
             "title": "Revision",

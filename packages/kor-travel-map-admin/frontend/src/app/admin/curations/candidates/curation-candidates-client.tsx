@@ -567,7 +567,7 @@ function CandidateCommands({
         <SectionCard
           description="선택한 collection revision과 후보 CAS를 한 요청에 고정합니다."
           headingLevel={3}
-          title="canonical item으로 승격"
+          title="큐레이션 항목으로 승격"
         >
           <form className="flex flex-col gap-1" onSubmit={submitPromote}>
             <FormSelect
@@ -828,7 +828,7 @@ export function CurationCandidatesClient() {
         candidateEtag: candidate.candidate_etag,
         candidateId: candidate.candidate_id,
       });
-      setMessage("후보를 canonical collection item으로 승격했습니다.");
+      setMessage("후보를 큐레이션 항목으로 승격했습니다.");
     } catch {
       // mutationError가 RFC7807 detail을 표시한다.
     }
@@ -893,7 +893,7 @@ export function CurationCandidatesClient() {
   }
   return (
     <AdminShell
-      description="provider·rule이 만든 후보를 current evidence로 재검증해 거절하거나 canonical item으로 승격합니다."
+      description="provider·rule이 만든 후보를 지금 근거로 다시 확인해 거절하거나 큐레이션 항목으로 승격합니다."
       title="큐레이션 후보 검토"
       actions={
         <Link

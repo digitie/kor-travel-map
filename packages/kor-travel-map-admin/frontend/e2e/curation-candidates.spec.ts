@@ -319,7 +319,7 @@ test.describe("큐레이션 후보 검토", () => {
     await page.getByRole("button", { name: "승격 확정" }).click();
 
     await expect(
-      page.getByText("후보를 canonical collection item으로 승격했습니다."),
+      page.getByText("후보를 큐레이션 항목으로 승격했습니다."),
     ).toBeVisible();
     expect(requests.promote).toBe(1);
   });

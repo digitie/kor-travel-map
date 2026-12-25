@@ -790,10 +790,10 @@ function UploadFormPanel({
           <FormField
             hint={
               scopeOptions.length > 1
-                ? `이 dataset은 canonical scope가 여러 개입니다 — 직접 고르세요: ${scopeOptions.join(", ")}`
+                ? `이 dataset은 sync scope가 여러 개입니다 — 직접 고르세요: ${scopeOptions.join(", ")}`
                 : scopeOptions.length === 1
-                  ? `이 dataset의 canonical scope: ${scopeOptions[0]}`
-                  : "provider dataset을 먼저 고르면 canonical scope가 채워집니다."
+                  ? `이 dataset의 sync scope: ${scopeOptions[0]}`
+                  : "provider dataset을 먼저 고르면 sync scope가 채워집니다."
             }
             label="sync scope"
             list="offline-upload-sync-scope-options"
@@ -1184,8 +1184,7 @@ export function OfflineUploadsClient() {
               <span className="tabular-nums">
                 {formatCount(uploads.data ? uploadItems.length : null, {
                   loading: uploads.isLoading,
-                })}{" "}
-                rows
+                })}건
               </span>
             }
             title="업로드 목록"

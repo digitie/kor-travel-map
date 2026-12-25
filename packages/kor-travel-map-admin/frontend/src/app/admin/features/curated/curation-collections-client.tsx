@@ -316,7 +316,7 @@ function useCurationCollectionsClientController() {
       if (error instanceof ApiClientError && error.status === 412) {
         setImportReport(null);
         setLocalError(
-          "미리보기 이후 정본이 변경되었습니다. CSV와 provenance를 다시 미리보기하세요.",
+          "미리보기 이후 정본이 변경되었습니다. CSV와 출처 파일을 다시 미리보기하세요.",
         );
       }
     }
@@ -537,7 +537,7 @@ function CurationCollectionCommands({
         />
         {provenanceFile ? (
           <p className="text-xs text-text-secondary">
-            선택한 provenance:{" "}
+            선택한 출처 파일:{" "}
             <span className="font-mono">{provenanceFile.name}</span>
           </p>
         ) : null}

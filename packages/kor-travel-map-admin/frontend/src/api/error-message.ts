@@ -14,15 +14,5 @@ export function responseErrorMessage(response: Response, body: string, note = ""
     serverMessage?.trim() ||
     DEFAULT_STATUS_MESSAGES[response.status]?.title ||
     "요청을 처리하지 못했습니다.";
-  const id = requestId || bodyRequestId(body);
-  return `${text}${note} (${id ? `요청 번호 ${id}` : `HTTP ${response.status}`})`;
-}
-
-function bodyRequestId(body: string): string | null {
-  try {
-    const id = (JSON.parse(body) as { request_id?: unknown } | null)?.request_id;
-    return typeof id === "string" && id ? id : null;
-  } catch {
-    return null;
-  }
+  return `${text}${note} (${requestId ? `요청 번호 ${requestId}` : `HTTP ${response.status}`})`;
 }

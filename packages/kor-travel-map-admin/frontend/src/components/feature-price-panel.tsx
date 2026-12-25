@@ -134,7 +134,7 @@ export function PriceHistoryChart({ history }: { history: PricePoint[] }) {
   if (allPoints.length === 0) {
     return (
       <EmptyState
-        description="같은 series의 관측이 2건 이상 쌓이면 선으로 이어 그립니다."
+        description="같은 계열의 관측이 2건 이상 쌓이면 선으로 이어 그립니다."
         size="sm"
         title="그래프를 그릴 price history가 부족합니다."
       />
@@ -383,7 +383,7 @@ export function FeaturePricePanel({
           </h3>
           {data ? (
             <span
-              aria-label={`현재 가격 series ${formatCount(current.length)}건`}
+              aria-label={`현재 가격 계열 ${formatCount(current.length)}건`}
               className="text-xs text-text-secondary tabular-nums"
             >
               {formatCount(current.length)}
@@ -392,18 +392,18 @@ export function FeaturePricePanel({
         </div>
         {data ? (
           <StatusBadge
-            label={data.is_stale ? "stale" : "fresh"}
+            label={data.is_stale ? "오래됨" : "최신"}
             status={data.is_stale ? "stale" : "fresh"}
           />
         ) : null}
         <p className="basis-full text-xs text-text-secondary">
-          canonical dataset/domain/product series별 최신 가격과 최근 이력
+          데이터셋과 상품마다 최신 가격과 최근 이력을 보여 줍니다.
         </p>
       </div>
 
       {price.isError ? (
         <Alert variant="destructive">
-          <AlertTitle>price 호출 실패</AlertTitle>
+          <AlertTitle>가격을 불러오지 못했습니다</AlertTitle>
           <AlertDescription>{price.error.message}</AlertDescription>
           <AlertActions>
             <Button
@@ -464,7 +464,7 @@ export function FeaturePricePanel({
               emptyState={{
                 title: "price history가 없습니다.",
                 description:
-                  "가격 관측이 적재되면 series별로 최근 이력이 표시됩니다.",
+                  "가격 관측이 적재되면 계열별로 최근 이력이 표시됩니다.",
               }}
               getRowId={(point) => pricePointIdentity(point)}
               isLoading={price.isLoading}

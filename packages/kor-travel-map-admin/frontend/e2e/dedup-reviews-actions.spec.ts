@@ -577,7 +577,7 @@ test.describe("admin/dedup-reviews actions", () => {
 
     // inline master 선택 패널(mergeKey === review_id 분기)이 뜨고 bare accept/reject는 사라진다.
     await expect(
-      row.getByText("master 선택 (병합 시 나머지는 master로 흡수)"),
+      row.getByText("남길 장소 선택 (나머지는 이 장소로 합칩니다)"),
     ).toBeVisible();
     await expect(row.getByRole("button", { name: "중복 표시" })).toHaveCount(0);
     // feature_b는 좌표 보유 → 'B: DEDUP_B_beta · 좌표✓'; /^B:/로 좌표✓ suffix에 견고하게 매칭.
@@ -597,7 +597,7 @@ test.describe("admin/dedup-reviews actions", () => {
     // onSettled → setMergeKey(null), refetch는 status='merged' → '완료', 패널 사라짐.
     await expect(row.getByText("완료")).toBeVisible();
     await expect(
-      page.getByText("master 선택 (병합 시 나머지는 master로 흡수)"),
+      page.getByText("남길 장소 선택 (나머지는 이 장소로 합칩니다)"),
     ).toHaveCount(0);
   });
 
@@ -635,14 +635,14 @@ test.describe("admin/dedup-reviews actions", () => {
 
     await row.getByRole("button", { name: "병합" }).click();
     await expect(
-      row.getByText("master 선택 (병합 시 나머지는 master로 흡수)"),
+      row.getByText("남길 장소 선택 (나머지는 이 장소로 합칩니다)"),
     ).toBeVisible();
 
     await row.getByRole("button", { name: "취소" }).click();
 
     // 패널이 닫히고 기본 actions 분기(bare 'accept')로 복귀.
     await expect(
-      page.getByText("master 선택 (병합 시 나머지는 master로 흡수)"),
+      page.getByText("남길 장소 선택 (나머지는 이 장소로 합칩니다)"),
     ).toHaveCount(0);
     await expect(row.getByRole("button", { name: "중복 표시" })).toBeVisible();
     expect(handle.requests.patch).toBe(0);
@@ -1027,7 +1027,7 @@ test.describe("admin/dedup-reviews actions", () => {
 
     // keyset CursorPager: 첫 페이지/다음만, 요약은 `page N · 총 X건 · 이 페이지 Y개`.
     await expect(
-      page.getByText(/page 1\s*·\s*총 26건\s*·\s*이 페이지 25개/),
+      page.getByText(/1쪽\s*·\s*총 26건\s*·\s*이 페이지 25개/),
     ).toHaveCount(2);
     await expect(page.getByLabel("dedup 첫 페이지")).toHaveCount(2);
     await expect(page.getByLabel("dedup 다음 페이지")).toHaveCount(2);
@@ -1039,7 +1039,7 @@ test.describe("admin/dedup-reviews actions", () => {
       .poll(() => handle.requests.lastListUrl?.searchParams.get("cursor"))
       .toBe("25");
     await expect(
-      page.getByText(/page 2\s*·\s*총 26건\s*·\s*이 페이지 1개/),
+      page.getByText(/2쪽\s*·\s*총 26건\s*·\s*이 페이지 1개/),
     ).toHaveCount(2);
     await expect(
       page.getByRole("row", { name: /DEDUP_A_page_25/ }),
@@ -1053,7 +1053,7 @@ test.describe("admin/dedup-reviews actions", () => {
     // 서빙되므로 새 HTTP 요청이 없다(lastListUrl는 page-2 cursor=25로 stale). 따라서
     // lastListUrl HTTP 단언 대신 렌더 상태(page-1 데이터·요약)로 복귀를 검증한다.
     await expect(
-      page.getByText(/page 1\s*·\s*총 26건\s*·\s*이 페이지 25개/),
+      page.getByText(/1쪽\s*·\s*총 26건\s*·\s*이 페이지 25개/),
     ).toHaveCount(2);
     await expect(
       page.getByRole("row", { name: /DEDUP_A_page_0(?!\d)/ }),
@@ -1077,7 +1077,7 @@ test.describe("admin/dedup-reviews actions", () => {
     await expect(page.getByLabel("dedup 첫 페이지").first()).toBeDisabled();
     await expect(page.getByLabel("dedup 다음 페이지").first()).toBeDisabled();
     await expect(
-      page.getByText(/page 1\s*·\s*총 0건\s*·\s*이 페이지 0개/),
+      page.getByText(/1쪽\s*·\s*총 0건\s*·\s*이 페이지 0개/),
     ).toHaveCount(2);
     for (const column of ["리뷰", "점수", "후보 A", "후보 B", "작업"]) {
       await expect(

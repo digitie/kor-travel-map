@@ -854,7 +854,7 @@ test.describe("admin/ops pages", () => {
     const apiLogTable = page.getByRole("table", { name: "인바운드 요청" });
     await expect(apiLogTable.getByText("GET /v1/ops/logs")).toBeVisible();
 
-    await page.getByLabel("요청 ID", { exact: true }).fill("11111111-2222-4333-8444-555555555555");
+    await page.getByLabel("요청 번호", { exact: true }).fill("11111111-2222-4333-8444-555555555555");
     await page.getByRole("button", { name: "타임라인 보기" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "요청 타임라인" })).toBeVisible();
     await expect(page.getByText("mocked timeline log")).toBeVisible();

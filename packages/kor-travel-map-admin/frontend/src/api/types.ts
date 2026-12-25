@@ -12745,12 +12745,22 @@ export interface components {
             /** Next Run Missing */
             next_run_missing?: ("not_registered" | "unread") | null;
             often?: components["schemas"]["OpsCollectionOften"] | null;
+            /**
+             * Overlap Pending
+             * @default false
+             */
+            overlap_pending: boolean;
             /** Problem */
             problem: string | null;
             /** Provides */
             provides: string;
             /** Recent Together */
             recent_together: number | null;
+            /**
+             * Recent Together Pending
+             * @default false
+             */
+            recent_together_pending: boolean;
             recommended: components["schemas"]["OpsRecommendedCron"];
             /** Revision */
             revision: number;
@@ -12789,6 +12799,8 @@ export interface components {
             at: string;
             /** Before */
             before: string | null;
+            /** Overlap */
+            overlap?: ("pending" | "failed") | null;
             /** Reason */
             reason: string | null;
         };
@@ -12821,6 +12833,11 @@ export interface components {
             loop_runs?: components["schemas"]["OpsLoopRun"][];
             /** Recommended Crowded Runs */
             recommended_crowded_runs: number | null;
+            /**
+             * Recommended Pending
+             * @default false
+             */
+            recommended_pending: boolean;
             /** Usual */
             usual: components["schemas"]["OpsCollectionUsual"][];
         };
@@ -12933,6 +12950,12 @@ export interface components {
             daily_share: number | null;
             /** Day Reason */
             day_reason?: ("crowded" | "not_today") | null;
+            /**
+             * Overlap
+             * @default done
+             * @enum {string}
+             */
+            overlap: "done" | "pending" | "failed";
             /** Revision */
             revision: number;
             timeline: components["schemas"]["OpsCollectionTimeline"] | null;

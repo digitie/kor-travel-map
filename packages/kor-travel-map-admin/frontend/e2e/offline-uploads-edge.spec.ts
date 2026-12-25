@@ -730,7 +730,7 @@ test.describe("admin/offline-uploads edge depth", () => {
     // 단일 행 + 'N rows' 배지(1 rows).
     const uploadRow = page.getByTestId("offline-upload-row");
     await expect(uploadRow).toBeVisible();
-    await expect(page.getByText("1 rows")).toBeVisible();
+    await expect(page.getByText("1건", { exact: true })).toBeVisible();
     // active(loading) status의 사용자 가시 라벨이 보인다. bare getByText는 status
     // 필터 <select>의 숨은 <option value="loading">와도 매칭되므로 row scope으로
     // 좁혀 행의 StatusBadge만 단언한다(option은 hidden → toBeVisible 실패).

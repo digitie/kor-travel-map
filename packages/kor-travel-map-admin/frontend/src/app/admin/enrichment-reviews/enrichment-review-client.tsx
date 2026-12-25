@@ -860,7 +860,7 @@ export function EnrichmentReviewClient() {
       placement={placement}
       summary={
         <>
-          page {pageIndex.toLocaleString("ko-KR")}
+          {pageIndex.toLocaleString("ko-KR")}쪽
           {totalItems !== null ? (
             <> · 총 {totalItems.toLocaleString("ko-KR")}건</>
           ) : null}{" "}

@@ -504,11 +504,10 @@ function PoiCacheTargetsClientView({
               }}
               summary={
                 <>
-                  page {cursorStack.length + 1} ·{" "}
+                  {cursorStack.length + 1}쪽 ·{" "}
                   {formatCount(
                     targets.data ? targets.data.data.items.length : null,
-                  )}{" "}
-                  rows
+                  )}건
                 </>
               }
               onFirst={goToFirstPage}

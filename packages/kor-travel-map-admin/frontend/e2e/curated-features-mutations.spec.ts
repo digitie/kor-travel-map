@@ -312,7 +312,7 @@ test.describe("큐레이션 CSV import", () => {
 
     await expect(
       page.getByText(
-        "미리보기 이후 정본이 변경되었습니다. CSV와 provenance를 다시 미리보기하세요.",
+        "미리보기 이후 정본이 변경되었습니다. CSV와 출처 파일을 다시 미리보기하세요.",
       ),
     ).toBeVisible();
     await expect(page.getByTestId("curation-import-report")).toHaveCount(0);
