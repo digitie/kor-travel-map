@@ -817,6 +817,7 @@ function NearbyPanel({
       {
         accessorKey: "distance_m",
         header: "거리",
+        enableSorting: false,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
           <span className="tabular-nums">
@@ -862,7 +863,6 @@ function NearbyPanel({
           }}
           getRowId={(row) => row.feature_id}
           isLoading={nearby.isLoading}
-          manualSorting={false}
           skeletonRowCount={4}
         />
       )}

@@ -111,43 +111,6 @@ function fitMapToPoints(map: MapLibreMap, points: readonly MapPoint[]) {
   );
 }
 
-/**
- * 비교 마커 색은 design.md `--compare-a/--compare-b` 토큰을 읽는다(M21). VWorldMarker는 `#hex`
- * 또는 팔레트 코드만 받으므로 canvas fillStyle 직렬화(브라우저 표준: 불투명 색 → `#rrggbb`)로
- * OKLCH → sRGB hex를 얻는다. 해석 실패 시 null → 마커 기본색.
- */
-function resolveCssColorHex(variable: string): string | null {
-  if (typeof document === "undefined") return null;
-  const raw = getComputedStyle(document.documentElement)
-    .getPropertyValue(variable)
-    .trim();
-  if (!raw) return null;
-  if (/^#[0-9a-f]{6}$/i.test(raw)) return raw;
-  const context = document.createElement("canvas").getContext("2d");
-  if (!context) return null;
-  const sentinel = "#000001";
-  context.fillStyle = sentinel;
-  context.fillStyle = raw;
-  const resolved = context.fillStyle;
-  return typeof resolved === "string" &&
-    /^#[0-9a-f]{6}$/i.test(resolved) &&
-    resolved !== sentinel
-    ? resolved
-    : null;
-}
-
-/**
- * 비교 dialog는 사용자 상호작용 뒤 클라이언트에서만 마운트되므로(SSR 마크업 없음) lazy state
- * 초기화로 한 번만 토큰을 읽는다 — effect 안 setState(cascading render)를 피한다.
- */
-function useCompareMarkerColors(): { a: string | null; b: string | null } {
-  const [colors] = useState<{ a: string | null; b: string | null }>(() => ({
-    a: resolveCssColorHex("--compare-a"),
-    b: resolveCssColorHex("--compare-b"),
-  }));
-  return colors;
-}
-
 function scoreBounds(value: ScoreFilter): { min?: number; max?: number } {
   const found = SCORE_FILTERS.find((item) => item.value === value);
   return {
@@ -317,7 +280,6 @@ function EnrichmentDetailDialog({
 }) {
   const target = detail?.target;
   const source = detail?.source;
-  const markerColors = useCompareMarkerColors();
   const hasMap = resolveHasMap();
   const acceptBlockedReason = resolveAcceptBlockedReason();
   function renderEnrichmentDetailDialogState() {
@@ -415,13 +377,13 @@ function EnrichmentDetailDialog({
           >
             <VWorldMarker
               lngLat={[target.lon ?? 0, target.lat ?? 0]}
-              markerColor={markerColors.a}
+              markerColor="var(--compare-a)"
               selected
               title={`datagokr: ${target.name}`}
             />
             <VWorldMarker
               lngLat={[detail.source_lon ?? 0, detail.source_lat ?? 0]}
-              markerColor={markerColors.b}
+              markerColor="var(--compare-b)"
               title={`visitkorea: ${detail.source_name}`}
             />
           </VWorldMapView>

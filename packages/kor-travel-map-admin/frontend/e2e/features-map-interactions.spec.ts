@@ -498,6 +498,22 @@ test.describe("/features map interactions", () => {
     await expect(page.getByTestId("map-canvas-container")).toBeAttached();
   });
 
+  test("서버 상한에서 잘린 목록은 테이블에서 정렬하지 않는다", async ({ page }) => {
+    await mockFeatureRoutes(page);
+    await page.route("**/v1/admin/features/in-bounds**", async (route) => {
+      const response = makeAdminFeaturesInBoundsResponse([makeAdminFeatureMapItem()]);
+      await fulfillJson(route, { ...response, data: { ...response.data, truncated: true } });
+    });
+
+    await page.goto("/features");
+    await setMapZoom(page, 14, [126.978, 37.5665]);
+    await expect(page.getByTestId("features-partial-indicator")).toBeVisible();
+    await page.getByRole("tab", { name: "테이블" }).click();
+    const table = page.getByRole("table", { name: "feature", exact: true });
+    await expect(table.getByRole("cell", { name: MOCK_NAME })).toBeVisible();
+    await expect(table.getByRole("columnheader").getByRole("button")).toHaveCount(0);
+  });
+
   test("고zoom 기본 notice 조회는 geometry SQL을 요청하지 않는다", async ({
     page,
   }) => {

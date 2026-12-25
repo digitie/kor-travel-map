@@ -281,6 +281,35 @@ test.describe("admin/ops consistency drilldown (route-mocked depth)", () => {
     // 행 클릭/detail aside 단언을 하지 않는다.
   });
 
+  test("두 표의 열 정렬은 서버에 sort와 order를 보낸다", async ({ page }) => {
+    const queries: Record<"reports" | "issues", string[]> = { reports: [], issues: [] };
+    await page.route("**/v1/ops/metrics**", (route) => fulfillJson(route, makeOpsMetrics()));
+    await page.route("**/v1/ops/consistency/*", async (route) => {
+      const url = new URL(route.request().url());
+      const name = url.pathname.endsWith("/reports") ? "reports" : "issues";
+      queries[name].push(`${url.searchParams.get("sort")} ${url.searchParams.get("order")}`);
+      await fulfillJson(
+        route,
+        name === "reports"
+          ? reportsList([makeConsistencyReport()])
+          : issuesList([makeIntegrityIssue()]),
+      );
+    });
+
+    await page.goto("/ops/consistency");
+    for (const [name, header, field] of [
+      ["reports", "완료", "finished_at"],
+      ["issues", "감지", "detected_at"],
+    ] as const) {
+      await expect.poll(() => queries[name]).toContain("null null");
+      const column = page.getByRole("columnheader", { name: header });
+      await column.getByRole("button").click();
+      await expect(column).toHaveAttribute("aria-sort", /ascending|descending/);
+      const order = (await column.getAttribute("aria-sort")) === "ascending" ? "asc" : "desc";
+      await expect.poll(() => queries[name]).toContain(`${field} ${order}`);
+    }
+  });
+
   test("issue status filter re-queries issues endpoint with status param", async ({
     page,
   }) => {

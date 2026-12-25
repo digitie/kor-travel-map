@@ -463,6 +463,15 @@ test.describe("admin/dedup-reviews actions", () => {
     await expect(dialog).toContainText("DEDUP_A_detail detail");
     await expect(dialog).toContainText("DEDUP_B_detail detail");
     await expect(page.getByTestId("dedup-detail-map")).toBeVisible();
+    // 두 후보의 마커는 색으로 구분된다.
+    const [colorA, colorB] = await Promise.all(
+      ["A: DEDUP_A_detail", "B: DEDUP_B_detail"].map((name) =>
+        dialog
+          .getByTitle(`Feature ${name}`)
+          .evaluate((element) => getComputedStyle(element).backgroundColor),
+      ),
+    );
+    expect(colorA).not.toBe(colorB);
   });
 
   test("중복 표시한 행은 합치지 않은 채 남고 이어서 병합할 수 있다", async ({

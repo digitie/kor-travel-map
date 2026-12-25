@@ -879,6 +879,7 @@ function FeatureMapWorkspace({
   showAreaGeometry,
   status,
   tableSorting,
+  truncated,
   updateViewportFromMap,
   viewport,
 }: Pick<
@@ -897,10 +898,16 @@ function FeatureMapWorkspace({
   | "showAreaGeometry"
   | "status"
   | "tableSorting"
+  | "truncated"
   | "updateViewportFromMap"
   | "viewport"
 > & { clusterScope: string }) {
   const activeQuery = clusterMode ? clustersQuery : featuresQuery;
+  // 서버 상한에서 잘린 목록은 일부뿐이라 열 정렬을 끈다.
+  const unsortedColumns = useMemo(
+    () => featureColumns.map((column) => ({ ...column, enableSorting: false })),
+    [featureColumns],
+  );
   const mapItems = useMemo(() => featureItems.map((item) => {
     const group = travelGroup(item);
     if (!group) return item;
@@ -1008,8 +1015,8 @@ function FeatureMapWorkspace({
             />
           ) : (
             <DataTable
-              ariaLabel="이름순 feature"
-              columns={featureColumns}
+              ariaLabel={truncated ? "feature" : "이름순 feature"}
+              columns={truncated ? unsortedColumns : featureColumns}
               containerClassName={WORKSPACE_HEIGHT_CLASS}
               data={featureItems}
               emptyState={{
@@ -1026,7 +1033,7 @@ function FeatureMapWorkspace({
               manualSorting={false}
               onRowClick={(feature) => setSelectedFeatureId(feature.feature_id)}
               onSortingChange={setTableSorting}
-              sorting={tableSorting}
+              sorting={truncated ? [] : tableSorting}
               virtualized
             />
           )}
@@ -1127,6 +1134,7 @@ function FeaturesClientView({
           setTableSorting={setTableSorting}
           showAreaGeometry={showAreaGeometry}
           tableSorting={tableSorting}
+          truncated={truncated}
           updateViewportFromMap={updateViewportFromMap}
           viewport={viewport}
         />

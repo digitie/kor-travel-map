@@ -219,7 +219,7 @@ function useHomePageClientController() {
       {
         accessorKey: "kind",
         header: "종류",
-        enableSorting: true,
+        enableSorting: false,
         cell: ({ row }) => (
           <span className="text-xs text-text-secondary">
             {WORK_ITEM_KIND_LABELS[row.original.kind] ?? row.original.kind}
@@ -229,13 +229,13 @@ function useHomePageClientController() {
       {
         accessorKey: "status",
         header: "상태",
-        enableSorting: true,
+        enableSorting: false,
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
         accessorKey: "progress",
         header: "진행률",
-        enableSorting: true,
+        enableSorting: false,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         // progress 없음은 e2e(home-nav.spec)가 "-" 텍스트로 단언하므로 그대로 둔다(스펙 갱신 시 NULL_GLYPH로).
         cell: ({ row }) => (
@@ -251,7 +251,7 @@ function useHomePageClientController() {
       {
         id: "updated",
         header: "최근 시각",
-        enableSorting: true,
+        enableSorting: false,
         accessorFn: (row) =>
           row.finished_at ?? row.started_at ?? row.created_at,
         cell: ({ row }) => (
@@ -598,7 +598,6 @@ function HomePageClientView({
                 }}
                 getRowId={canonicalPipelineRootRowId}
                 isLoading={pipelineExecutions.isLoading}
-                manualSorting={false}
               />
             )}
           </SectionCard>

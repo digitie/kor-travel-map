@@ -1,12 +1,14 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (dashboard) · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import { type ColumnDef, type SortingState } from "@kor-travel/ui/virtual-table";
 import { RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 
 import {
+  type ConsistencyReportsListParams,
   type IntegrityIssueStatus,
+  type IntegrityIssuesListParams,
   type OpsConsistencyReportRecord,
   type OpsIntegrityIssueRecord,
   useConsistencyReports,
@@ -168,14 +170,30 @@ const STAT_TEST_ID = {
   openIssues: "stat-open-issues",
 } as const;
 
+/** 표의 정렬을 서버의 `sort`/`order`로 바꾼다. 정렬할 수 있는 열의 id는 서버의 칸 이름과 같다. */
+function sortParams<Sort>(sorting: SortingState): {
+  sort?: Sort;
+  order?: "asc" | "desc";
+} {
+  const first = sorting[0];
+  if (!first) return {};
+  return { sort: first.id as Sort, order: first.desc ? "desc" : "asc" };
+}
+
 export function ConsistencyClient() {
+  const [reportSorting, setReportSorting] = useState<SortingState>([]);
+  const [issueSorting, setIssueSorting] = useState<SortingState>([]);
   const [status, setStatus] = useState<IntegrityIssueStatus | "all">("open");
   const metrics = useOpsMetrics();
   const metricsData = metrics.data?.data;
-  const reports = useConsistencyReports({ page_size: 20 });
+  const reports = useConsistencyReports({
+    page_size: 20,
+    ...sortParams<ConsistencyReportsListParams["sort"]>(reportSorting),
+  });
   const issues = useIntegrityIssues({
     status: status === "all" ? undefined : status,
     page_size: 100,
+    ...sortParams<IntegrityIssuesListParams["sort"]>(issueSorting),
   });
 
   const refreshAll = () => {
@@ -291,7 +309,8 @@ export function ConsistencyClient() {
                 description:
                   "consistency batch가 끝나면 리포트가 여기에 쌓입니다.",
               }}
-              manualSorting={false}
+              onSortingChange={setReportSorting}
+              sorting={reportSorting}
               skeletonRowCount={5}
             />
           </SectionCard>
@@ -332,7 +351,8 @@ export function ConsistencyClient() {
                     ? "기록된 정합성 이슈가 없습니다."
                     : "상태 필터를 전체로 바꾸면 다른 상태의 이슈를 볼 수 있습니다.",
               }}
-              manualSorting={false}
+              onSortingChange={setIssueSorting}
+              sorting={issueSorting}
               skeletonRowCount={5}
             />
           </SectionCard>

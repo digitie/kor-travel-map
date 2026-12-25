@@ -898,11 +898,13 @@ function useOfflineUploadListController() {
       {
         accessorKey: "status",
         header: "상태",
+        enableSorting: false,
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
         id: "format",
         header: "형식",
+        enableSorting: false,
         accessorFn: (row) => uploadFormat(row),
         cell: ({ row }) => (
           <span className="font-mono text-xs">
@@ -939,12 +941,14 @@ function useOfflineUploadListController() {
       {
         accessorKey: "byte_size",
         header: "크기",
+        enableSorting: false,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => formatBytes(row.original.byte_size),
       },
       {
         accessorKey: "updated_at",
         header: "수정",
+        enableSorting: false,
         cell: ({ row }) => (
           <span className="text-text-secondary">
             {formatDateTime(row.original.updated_at)}
@@ -1200,7 +1204,6 @@ export function OfflineUploadsClient() {
               getRowId={(row) => row.upload_id}
               isLoading={uploads.isLoading}
               isRowActive={(upload) => upload.upload_id === selectedUploadId}
-              manualSorting={false}
               onRowClick={(upload) => setSelectedUploadId(upload.upload_id)}
               rowTestId={() => "offline-upload-row"}
             />
