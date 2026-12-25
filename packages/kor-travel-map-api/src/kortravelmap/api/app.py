@@ -916,7 +916,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     Returns
     -------
     FastAPI
-        liveness ``/health``·``/version``(public) + ``/v1/features/...``·``/admin/...``·
+        ``/health``·``/readyz``·``/version``(public) + ``/v1/features/...``·``/admin/...``·
         ``/ops/...`` 라우터가 설정 flag에 따라 마운트된 app.
 
     Notes
@@ -1401,9 +1401,9 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
                 request_id=_request_id(request),
             )
 
-    # public liveness/version은 의존 없는 정적 응답 — 항상 mount (T-213h).
+    # public liveness/version은 의존 없는 정적 응답, readiness는 DB 점검 — 항상 mount (T-213h).
     # `/debug/health`·`/debug/version`은 이와 중복이라 제거(T-214h/ADR-048 clean cut) —
-    # 상태확인은 `/health`·`/version`(public) + `/ops/health-deep`(readiness)로 수렴.
+    # 상태확인은 `/health`·`/readyz`·`/version`(public) + `/ops/health-deep`(컴포넌트별)로 수렴.
     application.include_router(public_status_router)
 
     if settings.features_routes_enabled:

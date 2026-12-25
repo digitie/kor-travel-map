@@ -845,7 +845,7 @@ class ApiSettings(BaseSettings):
             "운영 인증의 1차 책임은 여전히 infra 계층의 reverse proxy/Cloudflare). "
             "단 production profile은 features surface 활성 시 이 token을 앞뒤 공백 "
             "없는 32자 이상으로 필수화한다(ADR-066 T-VN-01). "
-            "``/health`` · ``/version`` · ``/debug`` · ``/admin`` · ``/ops``는 면제(liveness/"
+            "``/health`` · ``/readyz`` · ``/version`` · ``/admin`` · ``/ops``는 면제(상태 확인/"
             "operator는 proxy SSO). env ``KOR_TRAVEL_MAP_API_SERVICE_TOKEN``."
         ),
     )
