@@ -1105,7 +1105,7 @@ function useDedupReviewColumns({
                 onClick={() => onDecide(item.review_id, "accepted")}
               >
                 <CheckIcon data-icon="inline-start" />
-                accept
+                중복 표시
               </Button>
               <Button
                 disabled={decisionPending}
@@ -1117,7 +1117,7 @@ function useDedupReviewColumns({
                 onClick={() => onDecide(item.review_id, "rejected")}
               >
                 <XIcon data-icon="inline-start" />
-                reject
+                거절
               </Button>
               {isAdmin ? (
                 <Button
@@ -1129,7 +1129,7 @@ function useDedupReviewColumns({
                   onClick={() => onSelectMerge(item.review_id)}
                 >
                   <MergeIcon data-icon="inline-start" />
-                  merge
+                  병합
                 </Button>
               ) : null}
               <Button
@@ -1141,7 +1141,7 @@ function useDedupReviewColumns({
                 variant="ghost"
                 onClick={() => onDecide(item.review_id, "ignored")}
               >
-                ignore
+                무시
               </Button>
             </div>
           );
@@ -1220,7 +1220,7 @@ function DedupReviewTable({
               onClick={() => decideBulk("accepted")}
             >
               <CheckIcon data-icon="inline-start" />
-              선택 accept
+              선택 중복 표시
             </Button>
             <Button
               disabled={decisionPending}
@@ -1231,7 +1231,7 @@ function DedupReviewTable({
               onClick={() => decideBulk("rejected")}
             >
               <XIcon data-icon="inline-start" />
-              선택 reject
+              선택 거절
             </Button>
           </div>
         );
@@ -1404,7 +1404,7 @@ export function DedupReviewClient() {
           <ShellActionLabel>새로고침</ShellActionLabel>
         </Button>
       }
-      description="중복 후보를 검토해 채택·거절·무시하거나 병합합니다."
+      description="중복 후보를 검토해 한 쌍씩 병합하거나, 합치지 않고 판정만 표시합니다."
       title="중복 검토"
     >
       <div className="flex flex-col gap-4">
@@ -1448,6 +1448,13 @@ export function DedupReviewClient() {
           onFirst={() => dispatch({ type: "first-page" })}
           onNext={goNextPage}
         />
+
+        <p className="text-sm text-text-secondary">
+          ‘중복 표시’는 두 장소를 합치지 않고 상태만 ‘수락됨’으로 바꿉니다. 중복
+          표시·거절·무시한 쌍은 검수 대기 목록에서 빠지고, 이 화면에서 다시 대기로
+          돌리거나 병합할 수 없습니다. 합치려면 관리자가 한 쌍씩 ‘병합’을 눌러야
+          합니다.
+        </p>
 
         <DedupReviewTable
           columns={columns}
