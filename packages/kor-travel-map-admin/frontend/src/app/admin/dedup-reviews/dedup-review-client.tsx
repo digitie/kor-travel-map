@@ -1188,6 +1188,7 @@ function DedupReviewTable({
   detailReviewId,
   decisionPending,
   isLoading,
+  isLoadingError,
   rowSelection,
   onDecide,
   onOpenDetail,
@@ -1198,11 +1199,15 @@ function DedupReviewTable({
   detailReviewId: string | null;
   decisionPending: boolean;
   isLoading: boolean;
+  /** 전에 읽은 목록 없이 실패했다. */
+  isLoadingError: boolean;
   rowSelection: RowSelectionState;
   onDecide: (reviewId: string, decision: DedupDecision) => void;
   onOpenDetail: (reviewId: string) => void;
   onRowSelectionChange: (update: RowSelectionUpdate) => void;
 }) {
+  // 읽지 못한 것과 후보가 없는 것은 다르다. 오류는 화면 위쪽에서 알린다.
+  if (isLoadingError) return null;
   return (
     <DataTable
       columns={columns}
@@ -1471,8 +1476,8 @@ export function DedupReviewClient() {
 
         <p className="text-sm text-text-secondary">
           ‘중복 표시’는 장소를 합치지 않고 대기 목록에서만 뺍니다. 합치려면
-          관리자가 한 쌍씩 ‘병합’을 누르세요(표시한 뒤에도 가능). 거절·무시는
-          되돌릴 수 없습니다.
+          관리자가 한 쌍씩 ‘병합’을 누르세요. 표시한 쌍은 상태를 ‘중복 표시’로
+          바꾸면 다시 보이고, 병합만 할 수 있습니다. 판정은 되돌릴 수 없습니다.
         </p>
 
         <DedupReviewTable
@@ -1481,6 +1486,7 @@ export function DedupReviewClient() {
           detailReviewId={state.detailReviewId}
           decisionPending={decision.isPending}
           isLoading={reviews.isLoading}
+          isLoadingError={reviews.isLoadingError}
           rowSelection={state.rowSelection}
           onDecide={decide}
           onOpenDetail={openDetail}

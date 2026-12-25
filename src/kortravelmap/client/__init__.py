@@ -3642,7 +3642,8 @@ class AsyncKorTravelMapClient:
         ``infra.merge_repo.merge_from_review``를 한 transaction에서 실행: loser의
         source_link를 master로 재지정, loser feature soft-delete, ``feature_merge_history``
         기록, 큐 행 ``merged`` 전이. master는 ``select_master``(좌표 → source 우선순위 →
-        updated_at)로 결정. 큐 행이 없거나 이미 검토됐으면 ``MergeError``.
+        updated_at)로 결정. ``pending``과 ``accepted``(중복 표시) 행만 병합한다. 큐 행이 없거나
+        거절·무시·병합으로 닫혔으면 ``MergeError``.
 
         **중복 실행 직렬화(ADR-039)는 호출 측 책임** — CLI ``dedup-merge``가
         ``dedup-merge:{review_id}`` advisory lock으로 감싼다(본 메서드는 lock 미적용).

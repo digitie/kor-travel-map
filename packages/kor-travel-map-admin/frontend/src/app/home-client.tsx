@@ -126,44 +126,49 @@ function PendingDedupList({
       </div>
     );
   }
-  if (dedup.isError && !dedup.data) {
-    return (
-      <p className="text-xs text-destructive">
-        중복 후보를 불러오지 못했습니다 — {dedup.error.message}
-      </p>
-    );
-  }
+  const failure = dedup.isError ? (
+    <p className="text-xs text-destructive">
+      중복 후보를 불러오지 못했습니다 — {dedup.error.message}
+    </p>
+  ) : null;
+  // 읽지 못한 것과 후보가 없는 것은 다르다. 전에 읽은 목록이 있으면 오류와 함께 남긴다.
+  if (failure && !dedup.data) return failure;
   const dedupItems = dedup.data?.data.items ?? [];
   if (dedupItems.length === 0) {
     return (
-      <EmptyState
-        description="새 후보가 생기면 여기에 표시됩니다."
-        size="sm"
-        title="pending dedup review가 없습니다."
-      />
+      failure ?? (
+        <EmptyState
+          description="새 후보가 생기면 여기에 표시됩니다."
+          size="sm"
+          title="pending dedup review가 없습니다."
+        />
+      )
     );
   }
   return (
-    <ul className="divide-y divide-border">
-      {dedupItems.slice(0, 4).map((item) => (
-        <li key={item.review_id}>
-          <Link
-            className="-mx-2 flex flex-col gap-0.5 rounded-control px-2 py-2 text-sm text-text-primary transition-[color,background-color] hover:bg-surface-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus active:bg-surface-muted"
-            href="/admin/features/dedup-reviews"
-          >
-            <span className="truncate font-medium">
-              {item.feature_a.name} / {item.feature_b.name}
-            </span>
-            <span className="text-xs text-text-secondary tabular-nums">
-              점수 {item.total_score.toFixed(1)} ·{" "}
-              <span className="font-mono">
-                {shortId(item.review_id)}
+    <>
+      {failure}
+      <ul className="divide-y divide-border">
+        {dedupItems.slice(0, 4).map((item) => (
+          <li key={item.review_id}>
+            <Link
+              className="-mx-2 flex flex-col gap-0.5 rounded-control px-2 py-2 text-sm text-text-primary transition-[color,background-color] hover:bg-surface-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus active:bg-surface-muted"
+              href="/admin/features/dedup-reviews"
+            >
+              <span className="truncate font-medium">
+                {item.feature_a.name} / {item.feature_b.name}
               </span>
-            </span>
-          </Link>
-        </li>
-      ))}
-    </ul>
+              <span className="text-xs text-text-secondary tabular-nums">
+                점수 {item.total_score.toFixed(1)} ·{" "}
+                <span className="font-mono">
+                  {shortId(item.review_id)}
+                </span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -292,6 +297,9 @@ function useHomePageClientController() {
         : null,
       pipelineExecutions.isError
         ? { source: "최근 실행", message: pipelineExecutions.error?.message }
+        : null,
+      dedup.isError
+        ? { source: "중복 검수 대기", message: dedup.error?.message }
         : null,
     ];
     const failures = failureCandidates.filter(

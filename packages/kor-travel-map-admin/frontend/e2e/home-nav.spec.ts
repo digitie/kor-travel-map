@@ -797,6 +797,9 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     await page.reload();
     await expect(page.getByText(/중복 후보를 불러오지 못했습니다/)).toBeVisible();
     await expect(page.getByText("pending dedup review가 없습니다.")).toHaveCount(0);
+    await expect(
+      page.getByRole("alert").getByText("중복 검수 대기", { exact: true }),
+    ).toBeVisible();
   });
 
   test("metrics 로딩 → skeleton, resolve → metric 카드", async ({ page }) => {

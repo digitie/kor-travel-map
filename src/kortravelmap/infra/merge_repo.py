@@ -947,12 +947,20 @@ async def apply_feature_merge(
     )
     if loser_state is None:
         raise MergeConflictError(f"loser feature 없음 — {loser_id!r}")
+    if str(loser_state["lifecycle_state"]) != "active":
+        # 이미 퇴역하거나 병합된 장소는 다시 합치지 않는다. 중복 표시(accepted)한 쌍은
+        # 뒤늦게 병합될 수 있어 그사이 한쪽이 퇴역했을 수 있다.
+        raise MergeConflictError(
+            f"loser feature가 active가 아님(이미 퇴역했거나 병합됨) — {loser_id!r}"
+        )
     master_state = next(
         (row for row in locked_rows if str(row["feature_id"]) == master_id), None
     )
     if master_state is None or str(master_state["lifecycle_state"]) != "active":
         # 퇴역한 master로 link·큐레이션을 옮기면 둘 다 공개 색인 밖으로 사라진다(ADR-121 R4 리뷰).
-        raise MergeConflictError(f"master feature가 active가 아님 — {master_id!r}")
+        raise MergeConflictError(
+            f"master feature가 active가 아님(이미 퇴역했거나 병합됨) — {master_id!r}"
+        )
     await session.execute(
         text(_LOCK_CURATION_COLLECTIONS_SQL),
         {"master": master_id, "loser": loser_id},
@@ -1052,27 +1060,26 @@ async def apply_feature_merge(
     merge_reason = (reason or "feature merge").strip() or "feature merge"
     lifecycle_revision = int(loser_state["row_revision"])
     source_lifecycle = str(loser_state["lifecycle_state"])
-    if source_lifecycle != "retired":
-        transition = (
-            await session.execute(
-                text(_TRANSITION_LOSER_LIFECYCLE_SQL),
-                {
-                    "feature_id": loser_id,
-                    "quality_state": loser_state["quality_state"],
-                    "expected_row_revision": lifecycle_revision,
-                    "state_context": json.dumps(
-                        {
-                            "transition_kind": "merge",
-                            "reason_code": "merge_loser",
-                            "principal": merge_actor,
-                            "causation_ref": review_id,
-                        },
-                        ensure_ascii=False,
-                    ),
-                },
-            )
-        ).mappings().one()
-        lifecycle_revision = int(transition["o_row_revision"])
+    transition = (
+        await session.execute(
+            text(_TRANSITION_LOSER_LIFECYCLE_SQL),
+            {
+                "feature_id": loser_id,
+                "quality_state": loser_state["quality_state"],
+                "expected_row_revision": lifecycle_revision,
+                "state_context": json.dumps(
+                    {
+                        "transition_kind": "merge",
+                        "reason_code": "merge_loser",
+                        "principal": merge_actor,
+                        "causation_ref": review_id,
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+        )
+    ).mappings().one()
+    lifecycle_revision = int(transition["o_row_revision"])
     await session.execute(
         text(_AUTHOR_LOSER_LIFECYCLE_OVERRIDE_SQL),
         {

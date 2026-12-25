@@ -510,8 +510,36 @@ test.describe("admin/dedup-reviews actions", () => {
     await row.getByRole("button", { name: "병합" }).click();
     await row.getByRole("button", { name: /^B:/ }).click();
     await expect.poll(() => handle.requests.patch).toBe(2);
-    expect(handle.requests.bodies[1]).toMatchObject({ decision: "merged" });
+    expect(handle.requests.bodies[1]).toMatchObject({
+      decision: "merged",
+      master_feature_id: FEATURE_B_ID,
+    });
     await expect(row.getByText("완료")).toBeVisible();
+  });
+
+  test("관리자가 아니면 병합할 수 없고, 중복 표시한 행은 완료로 보인다", async ({
+    page,
+  }) => {
+    // 나중에 건 것이 먼저 답한다 — beforeEach의 관리자 대신 운영자로 본다.
+    await installInertOpsLiveWebSocket(page, {
+      identityRoles: ["viewer", "operator"],
+    });
+    const handle = await mockDedupReviews(page);
+
+    await page.goto("/admin/features/dedup-reviews");
+    const identity = page.getByTestId("map-admin-identity");
+    await expect(identity).toContainText("운영자");
+    await expect(identity).not.toContainText("관리자");
+    await page.getByLabel("dedup status").selectOption("all");
+
+    const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
+    await expect(row.getByRole("button", { name: "중복 표시" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "병합" })).toHaveCount(0);
+
+    await row.getByRole("button", { name: "중복 표시" }).click();
+    await expect.poll(() => handle.requests.patch).toBe(1);
+    await expect(row.getByText("완료")).toBeVisible();
+    await expect(row.getByRole("button", { name: "병합" })).toHaveCount(0);
   });
 
   test("reject decision PATCHes decision=rejected without master_feature_id", async ({
@@ -1108,6 +1136,8 @@ test.describe("admin/dedup-reviews actions", () => {
     ).toBeVisible();
     // AlertDescription = reviews.error.message; 전체 로컬라이즈 메시지 결합을 피해 부분 매칭.
     await expect(page.getByText(/오류가 발생했습니다\. \(HTTP 500\)/)).toBeVisible();
+    // 읽지 못한 것을 "없다"고 하지 않는다.
+    await expect(page.getByText("dedup review가 없습니다.")).toHaveCount(0);
     // 헤딩 + AdminShell 새로고침 버튼은 그대로 남는다.
     await expect(
       page.getByRole("heading", { level: 1, name: "중복 검토" }),
@@ -1149,6 +1179,7 @@ test.describe("admin/dedup-reviews actions", () => {
     // 누르기 전에 합치지 않는다는 것과 되돌릴 수 없다는 것이 보인다.
     await expect(page.getByText(/장소를 합치지 않고/)).toBeVisible();
     await expect(page.getByText(/한 쌍씩 ‘병합’/)).toBeVisible();
+    await expect(page.getByText(/판정은 되돌릴 수 없습니다/)).toBeVisible();
 
     await page.getByRole("button", { name: "선택 중복 표시" }).click();
 
