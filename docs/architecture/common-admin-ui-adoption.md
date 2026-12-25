@@ -172,3 +172,10 @@ Back/Forward·programmatic history. 데이터셋은 그리드·검색·상태·�
 - Map의 `actor`는 해시가 아니라 계정 이름이다. 그래서 `actor_name`을 따로 저장하지 않는다.
 - Dagster 실행 상태 `SUSPENDED`는 받아 온 상태를 가를 때만 끝나지 않은 실행으로 센다. 조회 조건에 넣으면 이 값을 모르는 옛 host가 조회 전체를 거절한다.
 - API가 뜰 때 `console.warm()`을 뒤에서 한 번 부른다. 끝나기를 기다리지 않고, 실패하면 화면을 열 때 다시 읽는다.
+
+## 공용 UI 1.14.0과 Python 1.16.0 (2026-12-25)
+
+- 수집 목록과 주기 창은 겹침 계산을 기다리지 않고 먼저 답한다. 서버와 화면이 짝이므로 함께 올리고 함께 되돌린다.
+- 요청 번호는 응답 본문의 `request_id`를 먼저 쓰고, 없으면 `X-Request-ID` 헤더를 쓴다.
+- 짧은 정책 검사는 `ci.yml`의 `policy` job 하나가 공용 커밋 하나로 돌린다. 무엇을 볼지는 `kor-travel-common.policy.toml`에 적는다.
+- 배포한 migration의 해시는 `alembic/deployed.sha256`에 있다. 배포한 뒤에만 줄을 더하고, 이미 있는 줄은 고치지 않는다.
