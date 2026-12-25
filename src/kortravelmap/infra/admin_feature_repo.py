@@ -43,6 +43,7 @@ from kortravelmap.infra.feature_subtype import (
 )
 from kortravelmap.infra.feature_update_active_repo import _driver_constraint_identity
 from kortravelmap.infra.merge_repo import (
+    MERGEABLE_REVIEW_STATUSES,
     MergeConflictError,
     MergeNotFoundError,
     MergeOutcome,
@@ -4101,7 +4102,7 @@ async def merge_dedup_review(
     ).one_or_none()
     if row is None:
         raise MergeNotFoundError(f"review_id 없음 — {review_id!r}")
-    if row.status != "pending":
+    if row.status not in MERGEABLE_REVIEW_STATUSES:
         raise MergeConflictError(
             f"이미 검토된 후보(status={row.status!r}) — {review_id!r}"
         )

@@ -811,12 +811,16 @@ INSERT INTO ops.feature_merge_history (
 RETURNING merge_id
 """
 
-# 큐 행을 merged로 전이 — pending 행만(이미 검토된 행 보존).
+#: 병합할 수 있는 검토 상태. ``accepted``는 중복이라고 표시만 한 쌍이라 이어서 병합할 수 있고,
+#: 거절·무시·병합한 쌍은 닫힌 판정이다.
+MERGEABLE_REVIEW_STATUSES: Final = frozenset({"pending", "accepted"})
+
+# 큐 행을 merged로 전이 — ``MERGEABLE_REVIEW_STATUSES``인 행만(닫힌 판정 보존).
 _MARK_QUEUE_MERGED_SQL: Final[str] = """
 UPDATE ops.dedup_review_queue
 SET status = 'merged', reviewed_at = now(), reviewed_by = :merged_by,
     decision_reason = COALESCE(:reason, decision_reason)
-WHERE review_id = :review_id AND status = 'pending'
+WHERE review_id = :review_id AND status IN ('pending', 'accepted')
 RETURNING review_id
 """
 
@@ -943,12 +947,20 @@ async def apply_feature_merge(
     )
     if loser_state is None:
         raise MergeConflictError(f"loser feature 없음 — {loser_id!r}")
+    if str(loser_state["lifecycle_state"]) != "active":
+        # 이미 퇴역하거나 병합된 장소는 다시 합치지 않는다. 중복 표시(accepted)한 쌍은
+        # 뒤늦게 병합될 수 있어 그사이 한쪽이 퇴역했을 수 있다.
+        raise MergeConflictError(
+            f"loser feature가 active가 아님(이미 퇴역했거나 병합됨) — {loser_id!r}"
+        )
     master_state = next(
         (row for row in locked_rows if str(row["feature_id"]) == master_id), None
     )
     if master_state is None or str(master_state["lifecycle_state"]) != "active":
         # 퇴역한 master로 link·큐레이션을 옮기면 둘 다 공개 색인 밖으로 사라진다(ADR-121 R4 리뷰).
-        raise MergeConflictError(f"master feature가 active가 아님 — {master_id!r}")
+        raise MergeConflictError(
+            f"master feature가 active가 아님(이미 퇴역했거나 병합됨) — {master_id!r}"
+        )
     await session.execute(
         text(_LOCK_CURATION_COLLECTIONS_SQL),
         {"master": master_id, "loser": loser_id},
@@ -1048,27 +1060,26 @@ async def apply_feature_merge(
     merge_reason = (reason or "feature merge").strip() or "feature merge"
     lifecycle_revision = int(loser_state["row_revision"])
     source_lifecycle = str(loser_state["lifecycle_state"])
-    if source_lifecycle != "retired":
-        transition = (
-            await session.execute(
-                text(_TRANSITION_LOSER_LIFECYCLE_SQL),
-                {
-                    "feature_id": loser_id,
-                    "quality_state": loser_state["quality_state"],
-                    "expected_row_revision": lifecycle_revision,
-                    "state_context": json.dumps(
-                        {
-                            "transition_kind": "merge",
-                            "reason_code": "merge_loser",
-                            "principal": merge_actor,
-                            "causation_ref": review_id,
-                        },
-                        ensure_ascii=False,
-                    ),
-                },
-            )
-        ).mappings().one()
-        lifecycle_revision = int(transition["o_row_revision"])
+    transition = (
+        await session.execute(
+            text(_TRANSITION_LOSER_LIFECYCLE_SQL),
+            {
+                "feature_id": loser_id,
+                "quality_state": loser_state["quality_state"],
+                "expected_row_revision": lifecycle_revision,
+                "state_context": json.dumps(
+                    {
+                        "transition_kind": "merge",
+                        "reason_code": "merge_loser",
+                        "principal": merge_actor,
+                        "causation_ref": review_id,
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+        )
+    ).mappings().one()
+    lifecycle_revision = int(transition["o_row_revision"])
     await session.execute(
         text(_AUTHOR_LOSER_LIFECYCLE_OVERRIDE_SQL),
         {
@@ -1121,14 +1132,14 @@ async def merge_from_review(
 ) -> MergeOutcome:
     """검토 큐 후보(``review_id``) 1쌍을 master 자동 선정 후 병합한다.
 
-    큐 행이 없거나 이미 검토(``status != 'pending'``)됐으면 ``MergeError``.
+    큐 행이 없거나 닫힌 판정(거절·무시·병합)이면 ``MergeError``.
     master는 ``core.scoring.select_master``(좌표 → source 우선순위 → updated_at)로
     결정한다. commit은 호출자 책임.
     """
     row = (await session.execute(text(_SELECT_REVIEW_SQL), {"review_id": review_id})).one_or_none()
     if row is None:
         raise MergeNotFoundError(f"review_id 없음 — {review_id!r}")
-    if row.status != "pending":
+    if row.status not in MERGEABLE_REVIEW_STATUSES:
         raise MergeConflictError(f"이미 검토된 후보(status={row.status!r}) — {review_id!r}")
 
     cand_a = await _master_candidate(session, row.feature_id_a)

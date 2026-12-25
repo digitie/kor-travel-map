@@ -81,7 +81,7 @@ export function CommonDagsterPanel() {
         <p>상태: {run.status} · 실행 시간 상한: {run.maxRuntimeSeconds ? `${run.maxRuntimeSeconds}초` : "미확인"}</p>
         <MapRunControls runId={run.runId} />
         <DagsterRunDetail runId={run.runId} refreshKey={query.dataUpdatedAt} />
-      </div> : null}
+      </div> : <p className="dagster-detail-body text-muted-foreground">실행을 고르면 여기에 상세가 보입니다.</p>}
       testId="map-common-dagster" />
   </section>;
 }

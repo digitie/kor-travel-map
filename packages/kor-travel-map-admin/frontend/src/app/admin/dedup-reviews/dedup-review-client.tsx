@@ -244,8 +244,13 @@ function hasCoord(feature: DedupFeatureRecord): boolean {
 type DedupReviewDetail = DedupReviewDetailResponse["data"];
 type DetailFeature = DedupReviewDetail["feature_a"];
 
+/** `accepted`는 합치지 않고 중복이라고 표시만 한 상태라, 공용 "수락됨" 대신 버튼과 같은 이름을 쓴다. */
+function reviewStatusLabel(value: string): string {
+  return value === "accepted" ? "중복 표시" : statusLabel(value);
+}
+
 function statusOptionLabel(value: DedupStatus | "all"): string {
-  return value === "all" ? "전체" : statusLabel(value);
+  return value === "all" ? "전체" : reviewStatusLabel(value);
 }
 
 function eligibilityOptionLabel(value: EligibilityFilter): string {
@@ -988,7 +993,12 @@ function useDedupReviewColumns({
         accessorKey: "status",
         header: "상태",
         enableSorting: false,
-        cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        cell: ({ row }) => (
+          <StatusBadge
+            label={reviewStatusLabel(row.original.status)}
+            status={row.original.status}
+          />
+        ),
       },
       {
         accessorKey: "created_at",
@@ -1006,7 +1016,9 @@ function useDedupReviewColumns({
         enableSorting: false,
         cell: ({ row }) => {
           const item = row.original;
-          if (item.status !== "pending") {
+          // 표시만 한 쌍은 관리자가 이어서 병합할 수 있다. 거절·무시·병합한 쌍은 닫힌 판정이다.
+          const markedOnly = item.status === "accepted";
+          if (item.status !== "pending" && !(markedOnly && isAdmin)) {
             return <span className="text-xs text-text-secondary">완료</span>;
           }
           const busy = decisionPending && pendingReviewId === item.review_id;
@@ -1090,6 +1102,26 @@ function useDedupReviewColumns({
               </div>
             );
           }
+          const mergeButton = isAdmin ? (
+            <Button
+              disabled={decisionPending}
+              disabledReason={reason}
+              size="sm"
+              type="button"
+              variant="outline"
+              onClick={() => onSelectMerge(item.review_id)}
+            >
+              <MergeIcon data-icon="inline-start" />
+              병합
+            </Button>
+          ) : null;
+          if (markedOnly) {
+            return (
+              <div onClick={(event) => event.stopPropagation()}>
+                {mergeButton}
+              </div>
+            );
+          }
           return (
             <div
               className="flex flex-wrap gap-1"
@@ -1105,7 +1137,7 @@ function useDedupReviewColumns({
                 onClick={() => onDecide(item.review_id, "accepted")}
               >
                 <CheckIcon data-icon="inline-start" />
-                accept
+                중복 표시
               </Button>
               <Button
                 disabled={decisionPending}
@@ -1117,21 +1149,9 @@ function useDedupReviewColumns({
                 onClick={() => onDecide(item.review_id, "rejected")}
               >
                 <XIcon data-icon="inline-start" />
-                reject
+                거절
               </Button>
-              {isAdmin ? (
-                <Button
-                  disabled={decisionPending}
-                  disabledReason={reason}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                  onClick={() => onSelectMerge(item.review_id)}
-                >
-                  <MergeIcon data-icon="inline-start" />
-                  merge
-                </Button>
-              ) : null}
+              {mergeButton}
               <Button
                 disabled={decisionPending}
                 disabledReason={reason}
@@ -1141,7 +1161,7 @@ function useDedupReviewColumns({
                 variant="ghost"
                 onClick={() => onDecide(item.review_id, "ignored")}
               >
-                ignore
+                무시
               </Button>
             </div>
           );
@@ -1168,6 +1188,7 @@ function DedupReviewTable({
   detailReviewId,
   decisionPending,
   isLoading,
+  isLoadingError,
   rowSelection,
   onDecide,
   onOpenDetail,
@@ -1178,11 +1199,15 @@ function DedupReviewTable({
   detailReviewId: string | null;
   decisionPending: boolean;
   isLoading: boolean;
+  /** 전에 읽은 목록 없이 실패했다. */
+  isLoadingError: boolean;
   rowSelection: RowSelectionState;
   onDecide: (reviewId: string, decision: DedupDecision) => void;
   onOpenDetail: (reviewId: string) => void;
   onRowSelectionChange: (update: RowSelectionUpdate) => void;
 }) {
+  // 읽지 못한 것과 후보가 없는 것은 다르다. 오류는 화면 위쪽에서 알린다.
+  if (isLoadingError) return null;
   return (
     <DataTable
       columns={columns}
@@ -1220,7 +1245,7 @@ function DedupReviewTable({
               onClick={() => decideBulk("accepted")}
             >
               <CheckIcon data-icon="inline-start" />
-              선택 accept
+              선택 중복 표시
             </Button>
             <Button
               disabled={decisionPending}
@@ -1231,7 +1256,7 @@ function DedupReviewTable({
               onClick={() => decideBulk("rejected")}
             >
               <XIcon data-icon="inline-start" />
-              선택 reject
+              선택 거절
             </Button>
           </div>
         );
@@ -1404,7 +1429,7 @@ export function DedupReviewClient() {
           <ShellActionLabel>새로고침</ShellActionLabel>
         </Button>
       }
-      description="중복 후보를 검토해 채택·거절·무시하거나 병합합니다."
+      description="중복 후보를 검토해 한 쌍씩 병합하거나, 합치지 않고 판정만 표시합니다."
       title="중복 검토"
     >
       <div className="flex flex-col gap-4">
@@ -1449,12 +1474,19 @@ export function DedupReviewClient() {
           onNext={goNextPage}
         />
 
+        <p className="text-sm text-text-secondary">
+          ‘중복 표시’는 장소를 합치지 않고 대기 목록에서만 뺍니다. 합치려면
+          관리자가 한 쌍씩 ‘병합’을 누르세요. 표시한 쌍은 상태를 ‘중복 표시’로
+          바꾸면 다시 보이고, 병합만 할 수 있습니다. 판정은 되돌릴 수 없습니다.
+        </p>
+
         <DedupReviewTable
           columns={columns}
           data={items}
           detailReviewId={state.detailReviewId}
           decisionPending={decision.isPending}
           isLoading={reviews.isLoading}
+          isLoadingError={reviews.isLoadingError}
           rowSelection={state.rowSelection}
           onDecide={decide}
           onOpenDetail={openDetail}

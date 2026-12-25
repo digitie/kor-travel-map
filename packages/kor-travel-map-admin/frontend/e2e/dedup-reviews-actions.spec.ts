@@ -465,7 +465,7 @@ test.describe("admin/dedup-reviews actions", () => {
     await expect(page.getByTestId("dedup-detail-map")).toBeVisible();
   });
 
-  test("accept decision PATCHes decision=accepted and collapses to 완료", async ({
+  test("중복 표시한 행은 합치지 않은 채 남고 이어서 병합할 수 있다", async ({
     page,
   }) => {
     const handle = await mockDedupReviews(page);
@@ -487,13 +487,13 @@ test.describe("admin/dedup-reviews actions", () => {
     expect(firstList?.searchParams.getAll("status")).toEqual(["pending"]);
 
     // 결정 후 refetch에서도 행이 유지되도록 status 필터를 'all'로 바꾼다(enrichment-reviews
-    // 패턴) — 기본 'pending' 필터면 accepted record가 목록에서 빠져 '완료'를 못 본다.
+    // 패턴) — 기본 'pending' 필터면 accepted record가 목록에서 빠진다.
     await page.getByLabel("dedup status").selectOption("all");
 
     const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
     await expect(row).toBeVisible();
 
-    await row.getByRole("button", { name: "accept" }).click();
+    await row.getByRole("button", { name: "중복 표시" }).click();
 
     await expect.poll(() => handle.requests.patch).toBe(1);
     expect(handle.requests.paths[0]).toBe(REVIEW_ID_1);
@@ -503,9 +503,18 @@ test.describe("admin/dedup-reviews actions", () => {
     });
     expect(handle.requests.bodies[0]).not.toHaveProperty("reviewed_by");
 
-    // onSuccess invalidate → refetch가 status='accepted'를 반영, actions 셀이 '완료'로 collapse.
+    // refetch가 status='accepted'를 반영한다. 다시 판정할 수는 없고 병합만 남는다.
+    for (const name of ["중복 표시", "거절", "무시"])
+      await expect(row.getByRole("button", { name })).toHaveCount(0);
+    await expect(row.getByText("중복 표시")).toBeVisible();
+    await row.getByRole("button", { name: "병합" }).click();
+    await row.getByRole("button", { name: /^B:/ }).click();
+    await expect.poll(() => handle.requests.patch).toBe(2);
+    expect(handle.requests.bodies[1]).toMatchObject({
+      decision: "merged",
+      master_feature_id: FEATURE_B_ID,
+    });
     await expect(row.getByText("완료")).toBeVisible();
-    await expect(row.getByRole("button", { name: "accept" })).toHaveCount(0);
   });
 
   test("reject decision PATCHes decision=rejected without master_feature_id", async ({
@@ -520,7 +529,7 @@ test.describe("admin/dedup-reviews actions", () => {
     const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
     await expect(row).toBeVisible();
 
-    await row.getByRole("button", { name: "reject" }).click();
+    await row.getByRole("button", { name: "거절" }).click();
 
     await expect.poll(() => handle.requests.patch).toBe(1);
     expect(handle.requests.bodies[0]).toMatchObject({
@@ -542,7 +551,7 @@ test.describe("admin/dedup-reviews actions", () => {
     const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
     await expect(row).toBeVisible();
 
-    await row.getByRole("button", { name: "ignore" }).click();
+    await row.getByRole("button", { name: "무시" }).click();
 
     await expect.poll(() => handle.requests.patch).toBe(1);
     expect(handle.requests.bodies[0]).toMatchObject({
@@ -564,13 +573,13 @@ test.describe("admin/dedup-reviews actions", () => {
     const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
     await expect(row).toBeVisible();
 
-    await row.getByRole("button", { name: "merge" }).click();
+    await row.getByRole("button", { name: "병합" }).click();
 
     // inline master 선택 패널(mergeKey === review_id 분기)이 뜨고 bare accept/reject는 사라진다.
     await expect(
       row.getByText("master 선택 (병합 시 나머지는 master로 흡수)"),
     ).toBeVisible();
-    await expect(row.getByRole("button", { name: "accept" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "중복 표시" })).toHaveCount(0);
     // feature_b는 좌표 보유 → 'B: DEDUP_B_beta · 좌표✓'; /^B:/로 좌표✓ suffix에 견고하게 매칭.
     await expect(row.getByRole("button", { name: /^B:/ })).toBeVisible();
     await expect(row.getByRole("button", { name: /^A:/ })).toBeVisible();
@@ -601,7 +610,7 @@ test.describe("admin/dedup-reviews actions", () => {
     const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
     await expect(row).toBeVisible();
 
-    await row.getByRole("button", { name: "merge" }).click();
+    await row.getByRole("button", { name: "병합" }).click();
     await row.getByRole("button", { name: "자동 선정" }).click();
 
     await expect.poll(() => handle.requests.patch).toBe(1);
@@ -624,7 +633,7 @@ test.describe("admin/dedup-reviews actions", () => {
     const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
     await expect(row).toBeVisible();
 
-    await row.getByRole("button", { name: "merge" }).click();
+    await row.getByRole("button", { name: "병합" }).click();
     await expect(
       row.getByText("master 선택 (병합 시 나머지는 master로 흡수)"),
     ).toBeVisible();
@@ -635,7 +644,7 @@ test.describe("admin/dedup-reviews actions", () => {
     await expect(
       page.getByText("master 선택 (병합 시 나머지는 master로 흡수)"),
     ).toHaveCount(0);
-    await expect(row.getByRole("button", { name: "accept" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "중복 표시" })).toBeVisible();
     expect(handle.requests.patch).toBe(0);
   });
 
@@ -675,18 +684,18 @@ test.describe("admin/dedup-reviews actions", () => {
     await expect(row2).toBeVisible();
 
     // row1 master 패널 열고 '자동 선정'으로 in-flight mutation 시작.
-    await row1.getByRole("button", { name: "merge" }).click();
+    await row1.getByRole("button", { name: "병합" }).click();
     await row1.getByRole("button", { name: "자동 선정" }).click();
 
     // pending 동안 다른 행의 accept 버튼이 disabled.
-    await expect(row2.getByRole("button", { name: "accept" })).toBeDisabled();
-    await expect(row2.getByRole("button", { name: "reject" })).toBeDisabled();
+    await expect(row2.getByRole("button", { name: "중복 표시" })).toBeDisabled();
+    await expect(row2.getByRole("button", { name: "거절" })).toBeDisabled();
 
     // 보류된 PATCH 해제 → 정확히 1회, refetch 후 row1은 '완료'로 collapse.
     handle.releasePatch();
     await expect.poll(() => handle.requests.patch).toBe(1);
     await expect(row1.getByText("완료")).toBeVisible();
-    await expect(row2.getByRole("button", { name: "accept" })).toBeEnabled();
+    await expect(row2.getByRole("button", { name: "중복 표시" })).toBeEnabled();
   });
 
   // 2026-11-30 dedup 큐 재채점 — refresh가 다시 내보내지 않은 pending 쌍은 닫지 않고 다시 매긴다.
@@ -1102,6 +1111,8 @@ test.describe("admin/dedup-reviews actions", () => {
     ).toBeVisible();
     // AlertDescription = reviews.error.message; 전체 로컬라이즈 메시지 결합을 피해 부분 매칭.
     await expect(page.getByText(/오류가 발생했습니다\. \(HTTP 500\)/)).toBeVisible();
+    // 읽지 못한 것을 "없다"고 하지 않는다.
+    await expect(page.getByText("dedup review가 없습니다.")).toHaveCount(0);
     // 헤딩 + AdminShell 새로고침 버튼은 그대로 남는다.
     await expect(
       page.getByRole("heading", { level: 1, name: "중복 검토" }),
@@ -1140,8 +1151,12 @@ test.describe("admin/dedup-reviews actions", () => {
     // 전체 선택: base-ui checkbox aria-checked가 신뢰 불가하므로 bulk toolbar 텍스트로 단언.
     await page.getByRole("checkbox", { name: "전체 선택" }).click();
     await expect(page.getByText("2개 선택됨")).toBeVisible();
+    // 누르기 전에 합치지 않는다는 것과 되돌릴 수 없다는 것이 보인다.
+    await expect(page.getByText(/장소를 합치지 않고/)).toBeVisible();
+    await expect(page.getByText(/한 쌍씩 ‘병합’/)).toBeVisible();
+    await expect(page.getByText(/판정은 되돌릴 수 없습니다/)).toBeVisible();
 
-    await page.getByRole("button", { name: "선택 accept" }).click();
+    await page.getByRole("button", { name: "선택 중복 표시" }).click();
 
     // decideBulk가 pending 행마다 decide(...,'accepted') → PATCH 2회.
     await expect.poll(() => handle.requests.patch).toBe(2);
@@ -1219,4 +1234,33 @@ test.describe("admin/dedup-reviews actions", () => {
       }
     });
   }
+});
+
+test.describe("admin/dedup-reviews 운영자", () => {
+  test.beforeEach(({ page }) =>
+    installInertOpsLiveWebSocket(page, {
+      identityRoles: ["viewer", "operator"],
+    }),
+  );
+
+  test("관리자가 아니면 병합할 수 없고, 중복 표시한 행은 완료로 보인다", async ({
+    page,
+  }) => {
+    const handle = await mockDedupReviews(page);
+
+    await page.goto("/admin/features/dedup-reviews");
+    const identity = page.getByTestId("map-admin-identity");
+    await expect(identity).toContainText("운영자");
+    await expect(identity).not.toContainText("관리자");
+    await page.getByLabel("dedup status").selectOption("all");
+
+    const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
+    await expect(row.getByRole("button", { name: "중복 표시" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "병합" })).toHaveCount(0);
+
+    await row.getByRole("button", { name: "중복 표시" }).click();
+    await expect.poll(() => handle.requests.patch).toBe(1);
+    await expect(row.getByText("완료")).toBeVisible();
+    await expect(row.getByRole("button", { name: "병합" })).toHaveCount(0);
+  });
 });

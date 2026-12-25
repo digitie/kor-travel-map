@@ -26,12 +26,14 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.infra import merge_repo as _merge_repo
+from kortravelmap.infra.admin_feature_repo import merge_dedup_review, set_dedup_review_decision
 from kortravelmap.infra.curation_repo import (
     ResolvedCurationImportRow,
     add_curation_item,
     import_curation_rows,
     update_curation_item,
 )
+from kortravelmap.infra.mcst_theme_transition_repo import _RETIRE_SQL
 from kortravelmap.infra.merge_repo import (
     MergeConflictError,
     MergeNotFoundError,
@@ -2119,6 +2121,71 @@ async def test_merge_from_review_already_merged_raises(
     async with AsyncSession(migrated_engine) as session, session.begin():
         with pytest.raises(MergeConflictError, match="이미 검토"):
             await merge_from_review(session, review_id)
+
+
+@pytest.mark.parametrize("explicit", [False, True], ids=["auto", "explicit"])
+@pytest.mark.parametrize("decision", ["accepted", "rejected", "ignored"])
+async def test_merge_after_review_decision(
+    seeded: str, migrated_engine: AsyncEngine, decision: str, explicit: bool
+) -> None:
+    """중복 표시(accepted)만 이어서 병합할 수 있고, 거절·무시한 쌍은 닫혀 있다."""
+    master = _F_MASTER if explicit else None
+    async with AsyncSession(migrated_engine) as session, session.begin():
+        assert await set_dedup_review_decision(session, seeded, decision=decision)
+    async with AsyncSession(migrated_engine) as session, session.begin():
+        if decision == "accepted":
+            outcome = await merge_dedup_review(session, seeded, master_feature_id=master)
+            assert outcome.queue_updated
+            assert outcome.master_feature_id == _F_MASTER
+        else:
+            with pytest.raises(MergeConflictError, match="이미 검토"):
+                await merge_dedup_review(session, seeded, master_feature_id=master)
+        status = await session.scalar(
+            text("SELECT status FROM ops.dedup_review_queue WHERE review_id = :review_id"),
+            {"review_id": seeded},
+        )
+    assert status == ("merged" if decision == "accepted" else decision)
+
+
+@pytest.mark.parametrize("explicit", [False, True], ids=["auto", "explicit"])
+@pytest.mark.parametrize("retired", [_F_MASTER, _F_LOSER], ids=["master", "loser"])
+@pytest.mark.parametrize("status", ["pending", "accepted"])
+async def test_merge_rejects_retired_feature(
+    seeded: str, migrated_engine: AsyncEngine, status: str, retired: str, explicit: bool
+) -> None:
+    """둘 중 하나라도 퇴역했으면 병합하지 않고, 쌍과 원천 연결을 그대로 둔다."""
+    links_sql = text(
+        "SELECT feature_id::text, source_entity_key FROM provider_sync.source_links "
+        "WHERE feature_id IN (CAST(:master_id AS uuid), CAST(:loser_id AS uuid)) ORDER BY 1, 2"
+    )
+    pair = {"master_id": _F_MASTER, "loser_id": _F_LOSER}
+    async with AsyncSession(migrated_engine) as session, session.begin():
+        if status == "accepted":
+            assert await set_dedup_review_decision(session, seeded, decision=status)
+        revision = await session.scalar(
+            text("SELECT row_revision FROM feature.features WHERE feature_id = CAST(:id AS uuid)"),
+            {"id": retired},
+        )
+        await session.execute(
+            _RETIRE_SQL,
+            {
+                "feature_id": retired,
+                "expected_row_revision": revision,
+                "reason_code": "merge_test",
+                "principal": "test",
+            },
+        )
+        links = (await session.execute(links_sql, pair)).all()
+    async with AsyncSession(migrated_engine) as session, session.begin():
+        with pytest.raises(MergeConflictError, match="active가 아님"):
+            await merge_dedup_review(
+                session, seeded, master_feature_id=_F_MASTER if explicit else None
+            )
+        assert (await session.execute(links_sql, pair)).all() == links
+        assert status == await session.scalar(
+            text("SELECT status FROM ops.dedup_review_queue WHERE review_id = :review_id"),
+            {"review_id": seeded},
+        )
 
 
 async def test_merge_from_review_locks_review_row(
