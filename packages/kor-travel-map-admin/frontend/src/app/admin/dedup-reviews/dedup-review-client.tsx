@@ -1471,9 +1471,8 @@ export function DedupReviewClient() {
 
         <p className="text-sm text-text-secondary">
           ‘중복 표시’는 장소를 합치지 않고 대기 목록에서만 뺍니다. 합치려면
-          관리자가 한 쌍씩 ‘병합’을 눌러야 합니다. 표시한 쌍은 상태를 ‘중복
-          표시’로 바꿔 찾은 뒤 병합할 수 있지만, 거절·무시한 쌍은 병합할 수
-          없습니다.
+          관리자가 한 쌍씩 ‘병합’을 누르세요(표시한 뒤에도 가능). 거절·무시는
+          되돌릴 수 없습니다.
         </p>
 
         <DedupReviewTable
