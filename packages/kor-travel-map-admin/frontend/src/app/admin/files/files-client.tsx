@@ -328,8 +328,8 @@ function FileDetailPanel({
         value: file.storage_backend,
         help: "filesystem(호스트 디스크) 또는 s3(오브젝트 스토리지).",
       },
-      { label: "Provider", value: file.provider ?? null },
-      { label: "Dataset", value: file.dataset_key ?? null, mono: true },
+      { label: "제공자", value: file.provider ?? null },
+      { label: "데이터셋", value: file.dataset_key ?? null, mono: true },
       {
         label: "등록 경로",
         value: file.registered_by,
@@ -559,7 +559,7 @@ function useFilesClientController() {
       },
       {
         accessorKey: "provider",
-        header: "Provider",
+        header: "제공자",
         cell: ({ row }) => row.original.provider ?? NULL_GLYPH,
       },
       {

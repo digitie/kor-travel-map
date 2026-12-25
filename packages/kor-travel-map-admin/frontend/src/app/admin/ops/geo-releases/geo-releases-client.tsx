@@ -271,7 +271,7 @@ function useItemColumns(
       },
       {
         accessorKey: "operation_key",
-        header: "operation",
+        header: "작업",
         meta: { wrap: true } satisfies DataTableColumnMeta,
         cell: ({ row }) => {
           const note = launchNote(row.original);
@@ -328,7 +328,7 @@ function useItemColumns(
       },
       {
         id: "run",
-        header: "run",
+        header: "실행",
         cell: ({ row }) => {
           const runId = row.original.dagster_run_id;
           const href = runId ? hrefFor("dagsterRun", runId) : null;

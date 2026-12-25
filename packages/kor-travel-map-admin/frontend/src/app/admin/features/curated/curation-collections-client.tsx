@@ -914,7 +914,7 @@ function CurationCollectionSummary({
           >
             −
           </span>
-          metadata
+          부가 정보
         </summary>
         <div className="pt-1">
           <JsonViewer maxHeight="sm" value={detail.collection.metadata} />
@@ -1095,7 +1095,7 @@ function CurationCollectionTable({
             },
             {
               id: "column1",
-              header: "Feature",
+              header: "Feature 이름",
               enableSorting: false,
               meta: { cellClassName: "whitespace-normal" },
               cell: ({ row: tableRow }) => {
@@ -1169,7 +1169,7 @@ function CurationCollectionTable({
                           >
                             −
                           </span>
-                          metadata
+                          부가 정보
                         </summary>
                         <div className="mt-1 max-w-72">
                           <JsonViewer maxHeight="sm" value={item.metadata} />

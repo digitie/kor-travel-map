@@ -444,7 +444,7 @@ test.describe("큐레이션 quarantine 재분류 패널", () => {
       .getByRole("button", { name: "이동", exact: true })
       .click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog.getByText("격리 항목 이동")).toBeVisible();
+    await expect(dialog.getByText("격리 항목을 이동할까요?")).toBeVisible();
     await dialog.getByRole("button", { name: "이동", exact: true }).click();
 
     await expect.poll(() => state.reclassifyRequests.length).toBe(1);
@@ -561,7 +561,7 @@ test.describe("큐레이션 quarantine 재분류 패널", () => {
       .getByRole("button", { name: "별도 collection 확정" })
       .click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog.getByText("별도 collection 확정")).toBeVisible();
+    await expect(dialog.getByText("별도 collection으로 확정할까요?")).toBeVisible();
     await dialog.getByRole("button", { name: "확정", exact: true }).click();
 
     await expect.poll(() => state.reclassifyRequests.length).toBe(1);

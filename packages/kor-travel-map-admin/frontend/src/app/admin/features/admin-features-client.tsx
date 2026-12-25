@@ -69,6 +69,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { VWorldMapView, VWorldMarker } from "@/components/vworld-map-view";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { featureKindLabel } from "@/lib/feature-kind-label";
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200, 500] as const;
 const SORT_OPTIONS: AdminFeatureSort[] = [
@@ -281,15 +282,15 @@ function FeatureDetailInspector({
                 publicationState={feature.publication_state}
                 qualityState={feature.quality_state}
               />
-              <Badge variant="neutral">{feature.kind}</Badge>
+              <Badge variant="neutral">{featureKindLabel(feature.kind)}</Badge>
               <Badge variant="outline">{feature.category}</Badge>
             </div>
             <FeatureLocationMap feature={feature} />
             <DetailList
               items={[
-                { label: "coord", value: coordLabel(feature), mono: true },
+                { label: "좌표", value: coordLabel(feature), mono: true },
                 {
-                  label: "sigungu",
+                  label: "시군구",
                   value: feature.sigungu_code ?? null,
                   mono: true,
                 },
@@ -297,8 +298,8 @@ function FeatureDetailInspector({
               layout="inline"
             />
             <div className="flex flex-col gap-2">
-              <PayloadDisclosure label="address" value={feature.address} />
-              <PayloadDisclosure label="detail" value={feature.detail} />
+              <PayloadDisclosure label="주소" value={feature.address} />
+              <PayloadDisclosure label="상세" value={feature.detail} />
             </div>
             <FeatureAssociations
               compact
@@ -500,7 +501,7 @@ function useAdminFeaturesClientController({
     () => [
       {
         id: "name",
-        header: "feature",
+        header: "Feature 이름",
         cell: ({ row }) => {
           const feature = row.original;
           return (
@@ -522,7 +523,7 @@ function useAdminFeaturesClientController({
           return (
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex flex-wrap gap-1">
-                <Badge variant="neutral">{feature.kind}</Badge>
+                <Badge variant="neutral">{featureKindLabel(feature.kind)}</Badge>
                 <FeatureStateBadges
                   lifecycleState={feature.lifecycle_state}
                   publicationState={feature.publication_state}
@@ -538,7 +539,7 @@ function useAdminFeaturesClientController({
       },
       {
         id: "provider",
-        header: "provider",
+        header: "제공자",
         cell: ({ row }) => {
           const feature = row.original;
           return (
@@ -644,7 +645,7 @@ function useAdminFeaturesClientController({
                 }}
               >
                 <ExternalLinkIcon data-icon="inline-start" />
-                detail
+                상세
               </Link>
               <Button
                 size="sm"
@@ -656,7 +657,7 @@ function useAdminFeaturesClientController({
                 }}
               >
                 <EyeIcon data-icon="inline-start" />
-                preview
+                미리보기
               </Button>
               <AdminOnly>
                 <Button
@@ -677,7 +678,7 @@ function useAdminFeaturesClientController({
                   }}
                 >
                   <XCircleIcon data-icon="inline-start" />
-                  retire
+                  종료
                 </Button>
               </AdminOnly>
             </div>
@@ -815,7 +816,7 @@ function AdminFeatureFilterBar({
           <NativeSelectOption value="all">모든 종류</NativeSelectOption>
           {FEATURE_KINDS.map((item) => (
             <NativeSelectOption key={item} value={item}>
-              {item}
+              {featureKindLabel(item)}
             </NativeSelectOption>
           ))}
         </NativeSelect>
@@ -975,7 +976,7 @@ function AdminFeatureFilterBar({
               resetCursor();
             }}
           >
-            asc
+            오름차순
           </Button>
           <Button
             aria-pressed={order === "desc"}
@@ -987,7 +988,7 @@ function AdminFeatureFilterBar({
               resetCursor();
             }}
           >
-            desc
+            내림차순
           </Button>
         </div>
       </div>

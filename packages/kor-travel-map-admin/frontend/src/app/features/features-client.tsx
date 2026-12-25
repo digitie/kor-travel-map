@@ -88,6 +88,7 @@ import {
   useMapStore,
   type FeatureViewMode,
 } from "@/state/map";
+import { featureKindLabel } from "@/lib/feature-kind-label";
 
 const VWORLD_KEY = process.env.NEXT_PUBLIC_VWORLD_API_KEY;
 const AREA_GEOMETRY_MIN_ZOOM = 14;
@@ -265,7 +266,7 @@ export function FeatureDetailPanel({
                 {feature.name}
               </h2>
               <div className="flex flex-wrap gap-1">
-                <Badge variant="neutral">{feature.kind}</Badge>
+                <Badge variant="neutral">{featureKindLabel(feature.kind)}</Badge>
                 <FeatureStateBadges
                   lifecycleState={feature.lifecycle_state}
                   publicationState={feature.publication_state}
@@ -492,7 +493,7 @@ function useFeaturesClientController() {
         header: "종류",
         // 빈 결과와 데이터 로딩 전후에도 정렬 방향을 일관되게 유지한다.
         sortDescFirst: false,
-        cell: ({ row }) => <Badge variant="neutral">{row.original.kind}</Badge>,
+        cell: ({ row }) => <Badge variant="neutral">{featureKindLabel(row.original.kind)}</Badge>,
       },
       {
         id: "state",

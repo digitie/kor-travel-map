@@ -119,7 +119,7 @@ const issueColumns: ColumnDef<OpsIntegrityIssueRecord, unknown>[] = [
   },
   {
     id: "provider_dataset",
-    header: "provider dataset",
+    header: "제공자 데이터셋",
     cell: ({ row }) =>
       row.original.provider_dataset_id ? (
         <EntityLink
@@ -238,7 +238,7 @@ export function ConsistencyClient() {
           items={[
             {
               key: "open-issues",
-              label: "Open issues",
+              label: "열린 이슈",
               value: metricsData?.data_integrity_issues.open_total,
               unit: "건",
               caption: "열린 정합성 이슈",
@@ -246,7 +246,7 @@ export function ConsistencyClient() {
             },
             {
               key: "latest-severity",
-              label: "Latest severity",
+              label: "최근 심각도",
               value: statusLabel(latestSeverity),
               tone: toneFor(latestSeverity),
               caption: "최근 consistency 리포트 기준",
@@ -254,7 +254,7 @@ export function ConsistencyClient() {
             },
             {
               key: "checked-at",
-              label: "Checked at",
+              label: "점검 시각",
               value: (
                 <span className="text-sm font-medium">
                   {formatDateTime(metricsData?.checked_at)}
@@ -279,7 +279,7 @@ export function ConsistencyClient() {
               </span>
             }
             description="최근 consistency batch"
-            title="Reports"
+            title="점검 보고서"
           >
             <DataTable
               columns={reportColumns}
@@ -318,7 +318,7 @@ export function ConsistencyClient() {
               </FilterField>
             }
             description="상태·provider dataset·유형별 후속 처리 대상"
-            title="Integrity issues"
+            title="정합성 이슈"
           >
             <DataTable
               columns={issueColumns}

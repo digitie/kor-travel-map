@@ -62,6 +62,7 @@ import {
   useMap,
   type VWorldLayerType,
 } from "vworld-map-web";
+import { featureKindLabel } from "@/lib/feature-kind-label";
 
 //: **worker를 정적 파일에서 띄운다.** Next 16 production 빌드는 Turbopack이고,
 //: Turbopack은 URL import를 해시된 단일 asset으로 내보내며 형제 파일을 함께
@@ -635,15 +636,6 @@ type CoincidentEntry = {
   marker_color?: string | null;
 };
 
-const FEATURE_KIND_LABELS: Record<string, string> = {
-  place: "장소",
-  event: "행사",
-  notice: "공지",
-  price: "가격",
-  route: "경로",
-  area: "구역",
-};
-
 const FEATURE_KIND_FALLBACK_COLORS: Record<string, string> = {
   place: "#2563eb",
   event: "#db2777",
@@ -652,10 +644,6 @@ const FEATURE_KIND_FALLBACK_COLORS: Record<string, string> = {
   route: "#7c3aed",
   area: "#d97706",
 };
-
-function featureKindLabel(kind: string): string {
-  return FEATURE_KIND_LABELS[kind] ?? kind;
-}
 
 function coincidentEntryColor(entry: CoincidentEntry): string {
   if (entry.marker_color) return resolveMarkerColor(entry.marker_color);

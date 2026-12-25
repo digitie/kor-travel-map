@@ -147,7 +147,7 @@ export function PriceHistoryChart({ history }: { history: PricePoint[] }) {
   const maxPrice = Math.max(...allPoints.map((point) => point.value_number));
   const width = 360;
   const height = 160;
-  const padX = 36;
+  const padX = 44;
   const padTop = 16;
   const padBottom = 28;
   const chartWidth = width - padX * 2;
@@ -193,7 +193,7 @@ export function PriceHistoryChart({ history }: { history: PricePoint[] }) {
         <text
           className="font-mono tabular-nums"
           fill="currentColor"
-          fontSize="10"
+          fontSize="12"
           x="2"
           y={padTop + 4}
         >
@@ -202,7 +202,7 @@ export function PriceHistoryChart({ history }: { history: PricePoint[] }) {
         <text
           className="font-mono tabular-nums"
           fill="currentColor"
-          fontSize="10"
+          fontSize="12"
           x="2"
           y={padTop + chartHeight}
         >
@@ -280,7 +280,7 @@ export function FeaturePricePanel({
     const cols: ColumnDef<PricePoint, unknown>[] = [
       {
         id: "product",
-        header: "product",
+        header: "상품",
         accessorFn: productLabel,
         cell: ({ row }) => {
           const point = row.original;
@@ -298,7 +298,7 @@ export function FeaturePricePanel({
       },
       {
         id: "price",
-        header: "price",
+        header: "가격",
         accessorFn: (point) => point.value_number,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
@@ -310,7 +310,7 @@ export function FeaturePricePanel({
     if (!compact) {
       cols.push({
         id: "observed",
-        header: "observed",
+        header: "관측",
         accessorKey: "observed_at",
         cell: ({ row }) => (
           <span className="text-text-secondary">
@@ -320,7 +320,7 @@ export function FeaturePricePanel({
       });
       cols.push({
         id: "dataset",
-        header: "dataset",
+        header: "데이터셋",
         accessorFn: datasetLabel,
         cell: ({ row }) => {
           const canonical = canonicalPricePoint(row.original);
@@ -338,7 +338,7 @@ export function FeaturePricePanel({
       });
       cols.push({
         id: "provider",
-        header: "provider",
+        header: "제공자",
         accessorKey: "provider",
         cell: ({ row }) => (
           <span className="font-mono text-xs text-text-secondary">
@@ -348,7 +348,7 @@ export function FeaturePricePanel({
       });
       cols.push({
         id: "price_domain",
-        header: "domain",
+        header: "구분",
         accessorKey: "price_domain",
         cell: ({ row }) => (
           <span className="font-mono text-xs text-text-secondary">
@@ -358,7 +358,7 @@ export function FeaturePricePanel({
       });
       cols.push({
         id: "known",
-        header: "known",
+        header: "수집",
         accessorFn: (point) => canonicalPricePoint(point).known_at,
         cell: ({ row }) => (
           <span className="text-text-secondary">
@@ -379,7 +379,7 @@ export function FeaturePricePanel({
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <div className="flex min-w-0 items-baseline gap-2">
           <h3 className="text-sm leading-snug font-semibold text-text-primary">
-            Price
+            가격
           </h3>
           {data ? (
             <span
@@ -429,9 +429,9 @@ export function FeaturePricePanel({
         <div className="flex flex-col gap-4">
           <DetailList
             items={[
-              { label: "latest", value: formatDateTime(data.latest_at) },
+              { label: "최근", value: formatDateTime(data.latest_at) },
               {
-                label: "current",
+                label: "현재",
                 value:
                   current.length > 0 ? (
                     <ul className="flex flex-col gap-0.5">
@@ -452,12 +452,12 @@ export function FeaturePricePanel({
           />
 
           <div className="flex flex-col gap-2">
-            <h4 className="text-xs font-semibold text-text-primary">Graph</h4>
+            <h4 className="text-xs font-semibold text-text-primary">그래프</h4>
             <PriceHistoryChart history={history} />
           </div>
 
           <div className="flex flex-col gap-2">
-            <h4 className="text-xs font-semibold text-text-primary">History</h4>
+            <h4 className="text-xs font-semibold text-text-primary">이력</h4>
             <DataTable
               columns={historyColumns}
               data={history}

@@ -126,7 +126,7 @@ export function PipelineEventsPanel({
       },
       {
         id: "provider_dataset_id",
-        header: "provider dataset ID",
+        header: "제공자 데이터셋 ID",
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
           <span className="text-xs tabular-nums">
@@ -139,7 +139,7 @@ export function PipelineEventsPanel({
         // ID가 아니라 membership identity의 **다른 축**이다. 이 컬럼이 없으면
         // scope로 좁힌 이벤트 화면에서 각 행이 어느 scope 것인지 알 수 없다.
         id: "sync_scope",
-        header: "scope",
+        header: "스코프",
         cell: ({ row }) => (
           <span className="font-mono text-xs">
             {row.original.sync_scope ?? NULL_GLYPH}
@@ -150,7 +150,7 @@ export function PipelineEventsPanel({
         // scope와 같은 이유다 — 여러 operation의 이벤트가 뒤섞인 전역 스트림에서
         // 각 행이 어느 membership 것인지 판별할 열이 하나도 없었다.
         id: "operation_key",
-        header: "operation",
+        header: "작업",
         cell: ({ row }) => (
           <span className="font-mono text-xs">
             {row.original.operation_key ?? NULL_GLYPH}

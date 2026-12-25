@@ -82,6 +82,7 @@ import {
   FeatureDetailSection,
   FeatureLocationPreviewSection,
 } from "../feature-form-sections";
+import { featureKindLabel } from "@/lib/feature-kind-label";
 
 const VWORLD_KEY = process.env.NEXT_PUBLIC_VWORLD_API_KEY;
 
@@ -697,7 +698,7 @@ function useFeatureCreateClientController() {
     () => [
       {
         id: "feature",
-        header: "feature",
+        header: "Feature 이름",
         enableSorting: false,
         cell: ({ row }) => {
           const item = row.original;
@@ -711,7 +712,7 @@ function useFeatureCreateClientController() {
                 {item.name}
               </Link>
               <span className="truncate font-mono text-2xs text-text-secondary slashed-zero">
-                {item.kind} · {item.category}
+                {featureKindLabel(item.kind)} · {item.category}
               </span>
             </div>
           );

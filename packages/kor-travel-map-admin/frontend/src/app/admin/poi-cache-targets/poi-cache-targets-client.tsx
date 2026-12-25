@@ -45,19 +45,12 @@ import {
   POI_REFRESH_POLICY_LABELS,
   POI_SCOPE_MODE_LABELS,
 } from "@/lib/poi-cache-target-labels";
+import { featureKindLabel } from "@/lib/feature-kind-label";
 
 // enum → 한글 라벨의 정본은 `@/lib/poi-cache-target-labels`다. live 스펙이 같은 표를
 // 읽어야 라벨 변경이 스펙 드리프트로 남지 않는다.
 const SCOPE_MODE_LABELS = POI_SCOPE_MODE_LABELS;
 const REFRESH_POLICY_LABELS = POI_REFRESH_POLICY_LABELS;
-const FEATURE_KIND_LABELS: Record<string, string> = {
-  place: "장소",
-  event: "행사",
-  notice: "공지",
-  price: "가격",
-  route: "경로",
-  area: "구역",
-};
 
 function usePoiCacheTargetsClientController() {
   const [externalSystem, setExternalSystem] = useState("external-app");
@@ -242,7 +235,7 @@ function usePoiCacheTargetsClientController() {
     () => [
       {
         id: "feature",
-        header: "feature",
+        header: "Feature 이름",
         enableSorting: false,
         meta: { wrap: true } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
@@ -264,7 +257,7 @@ function usePoiCacheTargetsClientController() {
         header: "종류",
         enableSorting: false,
         cell: ({ row }) =>
-          FEATURE_KIND_LABELS[row.original.kind] ?? row.original.kind,
+          featureKindLabel(row.original.kind),
       },
       {
         accessorKey: "distance_m",
@@ -480,7 +473,7 @@ function PoiCacheTargetsClientView({
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_var(--rail)]">
           <SectionCard
             description="행을 선택하면 우측에 주변 feature가 열립니다."
-            title="Targets"
+            title="대상 목록"
           >
             <DataTable
               columns={targetColumns}
@@ -527,7 +520,7 @@ function PoiCacheTargetsClientView({
             <SectionCard
               description="같은 외부 시스템·대상 키가 있으면 위치를 옮겨 갱신합니다."
               headingLevel={2}
-              title="Target upsert"
+              title="대상 추가·수정"
             >
               <form className="flex flex-col gap-1" onSubmit={onSubmit}>
                 <FormField
@@ -621,7 +614,7 @@ function PoiCacheTargetsClientView({
                 )
               }
               headingLevel={2}
-              title="Nearby features"
+              title="주변 Feature"
             >
               {nearby.isError ? (
                 <Alert variant="destructive">

@@ -66,6 +66,7 @@ import { NativeSelectOption } from "@/components/ui/native-select-option";
 import { VWorldMapView, VWorldMarker } from "@/components/vworld-map-view";
 import { NULL_GLYPH, formatDateTime, shortId } from "@/lib/format";
 import { statusLabel, type StatusTone } from "@/lib/status-label";
+import { featureKindLabel } from "@/lib/feature-kind-label";
 
 const statuses: Array<DedupStatus | "all"> = [
   "pending",
@@ -83,15 +84,6 @@ const DEDUP_KINDS = [
   "route",
   "area",
 ] as const;
-// enum → 한글 라벨(design.md §Copy — 옵션도 raw enum 금지).
-const FEATURE_KIND_LABELS: Record<(typeof DEDUP_KINDS)[number], string> = {
-  place: "장소",
-  event: "행사",
-  notice: "공지",
-  price: "가격",
-  route: "경로",
-  area: "구역",
-};
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
 const VWORLD_KEY = process.env.NEXT_PUBLIC_VWORLD_API_KEY;
 const SCORE_FILTERS = [
@@ -325,8 +317,7 @@ function CompareColumn({
     {
       label: "종류",
       value:
-        FEATURE_KIND_LABELS[feature.kind as (typeof DEDUP_KINDS)[number]] ??
-        feature.kind,
+        featureKindLabel(feature.kind),
     },
     { label: "카테고리", value: feature.category },
     {
@@ -341,9 +332,9 @@ function CompareColumn({
     },
     { label: "경도", value: feature.lon?.toFixed(6) ?? null, mono: true },
     { label: "위도", value: feature.lat?.toFixed(6) ?? null, mono: true },
-    { label: "primary provider", value: primarySource?.provider ?? null },
+    { label: "대표 제공자", value: primarySource?.provider ?? null },
     {
-      label: "primary entity",
+      label: "대표 원천 항목",
       value: primarySource?.source_entity_id ?? null,
       mono: true,
     },
@@ -370,7 +361,7 @@ function CompareColumn({
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <span className="text-2xs font-medium text-text-secondary">
-            detail
+            상세
           </span>
           <JsonViewer
             aria-label={`${eyebrow} detail`}
@@ -381,7 +372,7 @@ function CompareColumn({
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-2xs font-medium text-text-secondary">
-            address
+            주소
           </span>
           <JsonViewer
             aria-label={`${eyebrow} address`}
@@ -392,7 +383,7 @@ function CompareColumn({
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-2xs font-medium text-text-secondary">
-            sources
+            출처
           </span>
           <JsonViewer
             aria-label={`${eyebrow} sources`}
@@ -747,12 +738,12 @@ function DedupReviewFiltersPanel({
           <NativeSelectOption value="all">전체 종류</NativeSelectOption>
           {DEDUP_KINDS.map((item) => (
             <NativeSelectOption key={item} value={item}>
-              {FEATURE_KIND_LABELS[item]}
+              {featureKindLabel(item)}
             </NativeSelectOption>
           ))}
         </NativeSelect>
       </FilterField>
-      <ComboboxField label="provider">
+      <ComboboxField label="제공자">
         <MultiFilterCombobox
           ariaLabel="dedup provider"
           className="w-full"
@@ -762,7 +753,7 @@ function DedupReviewFiltersPanel({
           onChange={(providers) => onChange({ providers })}
         />
       </ComboboxField>
-      <ComboboxField label="dataset">
+      <ComboboxField label="데이터셋">
         <MultiFilterCombobox
           ariaLabel="dedup dataset"
           className="w-full"
@@ -772,7 +763,7 @@ function DedupReviewFiltersPanel({
           onChange={(datasetKeys) => onChange({ datasetKeys })}
         />
       </ComboboxField>
-      <ComboboxField label="category">
+      <ComboboxField label="카테고리">
         <MultiFilterCombobox
           ariaLabel="dedup category"
           className="w-full"
@@ -1046,6 +1037,16 @@ function useDedupReviewColumns({
                   <Button
                     disabled={decisionPending}
                     disabledReason={reason}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                    onClick={() => onSelectMerge(null)}
+                  >
+                    취소
+                  </Button>
+                  <Button
+                    disabled={decisionPending}
+                    disabledReason={reason}
                     loading={busyMerge(item.feature_a.feature_id)}
                     size="sm"
                     type="button"
@@ -1087,16 +1088,6 @@ function useDedupReviewColumns({
                     onClick={() => onMerge(item.review_id)}
                   >
                     자동 선정
-                  </Button>
-                  <Button
-                    disabled={decisionPending}
-                    disabledReason={reason}
-                    size="sm"
-                    type="button"
-                    variant="ghost"
-                    onClick={() => onSelectMerge(null)}
-                  >
-                    취소
                   </Button>
                 </div>
               </div>

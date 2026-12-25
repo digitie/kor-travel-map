@@ -274,7 +274,7 @@ function EnrichmentTargetComparison({
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <span className="text-2xs font-medium text-text-secondary">
-            detail
+            상세
           </span>
           <JsonViewer
             aria-label="target detail"
@@ -284,7 +284,7 @@ function EnrichmentTargetComparison({
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-2xs font-medium text-text-secondary">
-            address
+            주소
           </span>
           <JsonViewer
             aria-label="target address"
@@ -541,7 +541,7 @@ function EnrichmentDetailDialog({
                       onClick={onAccept}
                     >
                       <CheckIcon data-icon="inline-start" />
-                      accept
+                      승인
                     </Button>
                   </div>
                 </div>
@@ -703,7 +703,7 @@ function EnrichmentReviewTable({
                 onClick={() => onDecide(item.review_id, "accepted")}
               >
                 <CheckIcon data-icon="inline-start" />
-                accept
+                승인
               </Button>
               <Button
                 disabled={isPending}
@@ -715,7 +715,7 @@ function EnrichmentReviewTable({
                 onClick={() => onDecide(item.review_id, "rejected")}
               >
                 <XIcon data-icon="inline-start" />
-                reject
+                거절
               </Button>
               <Button
                 disabled={isPending}
@@ -726,7 +726,7 @@ function EnrichmentReviewTable({
                 variant="ghost"
                 onClick={() => onDecide(item.review_id, "ignored")}
               >
-                ignore
+                무시
               </Button>
             </div>
           );

@@ -393,7 +393,7 @@ test("저장 응답 대기 중에도 확인하면 결과를 기다리지 않고 
   page,
 }) => {
   const { actions, button, detail } = await mockResearch(page);
-  await openResearchFromIssues(page);
+  const description = await openResearchFromIssues(page);
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**" + detail, async (route) => {
@@ -404,6 +404,8 @@ test("저장 응답 대기 중에도 확인하면 결과를 기다리지 않고 
     const request = page.waitForRequest((req) => req.method() === "PATCH");
     await button("수정 저장").click();
     await request;
+    // 요청은 화면이 진행 중으로 바뀌기 조금 전에 나간다.
+    await expect(description).toBeDisabled();
     await browserBack(page);
     await page
       .getByRole("alertdialog", { name: "결과를 확인하지 않고 이동할까요?" })
@@ -414,4 +416,44 @@ test("저장 응답 대기 중에도 확인하면 결과를 기다리지 않고 
     release();
   }
   await expect.poll(() => actions).toEqual(["PATCH " + detail]);
+});
+
+test("저장하는 동안 Enter, 클릭, 폼 제출을 되풀이해도 한 번만 보내고 단추의 초점을 지킨다", async ({
+  page,
+}) => {
+  const { actions, button, detail } = await mockResearch(page);
+  await openResearchFromIssues(page);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**" + detail, async (route) => {
+    if (route.request().method() === "PATCH") await pending;
+    await route.fallback();
+  });
+  const save = button("수정 저장");
+  try {
+    const request = page.waitForRequest((req) => req.method() === "PATCH");
+    await save.focus();
+    // 화면이 다시 그려지기 전에 잇달아 온 제출도 한 번만 보낸다.
+    await save.evaluate((element: HTMLButtonElement) => {
+      element.form?.requestSubmit();
+      element.form?.requestSubmit();
+    });
+    await request;
+    await expect(save).toHaveAttribute("aria-busy", "true");
+    await expect(save).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    await save.click({ force: true });
+    await save.evaluate((element: HTMLButtonElement) =>
+      element.form?.requestSubmit(),
+    );
+    // 다른 단추는 진행 표시 없이 막는다.
+    await expect(button("다시 조사")).toBeDisabled();
+    await expect(button("다시 조사")).not.toHaveAttribute("aria-busy", "true");
+  } finally {
+    release();
+  }
+  await expect(page.getByText("변경 사항을 반영했습니다.")).toBeVisible();
+  await expect(save).toBeEnabled();
+  expect(actions).toEqual(["PATCH " + detail]);
 });

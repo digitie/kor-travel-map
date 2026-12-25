@@ -42,26 +42,26 @@ function Disclosure({
 
 function CurationDetails({ item }: { item: FeatureCurationMembership }) {
   const items: DetailItem[] = [
-    { label: "collection", value: item.collection_key, mono: true },
+    { label: "컬렉션", value: item.collection_key, mono: true },
     { label: "collection_id", value: item.collection_id, mono: true },
     { label: "item_id", value: item.curation_item_id, mono: true },
-    { label: "theme", value: `${item.theme_group} · ${item.theme_slug}` },
+    { label: "테마", value: `${item.theme_group} · ${item.theme_slug}` },
     { label: "external_item_id", value: item.external_item_id, mono: true },
     { label: "source_record", value: item.source_record_key ?? null, mono: true },
-    { label: "place", value: item.place_name || null },
+    { label: "장소", value: item.place_name || null },
     { label: "address_hint", value: item.address_hint ?? null },
-    { label: "relation", value: item.curation_relation, mono: true },
-    { label: "reuse", value: item.reuse_policy, mono: true },
+    { label: "관계", value: item.curation_relation, mono: true },
+    { label: "재사용 정책", value: item.reuse_policy, mono: true },
     { label: "sort_order", value: item.sort_order, numeric: true },
-    { label: "created", value: formatDateTime(item.created_at) },
-    { label: "updated", value: formatDateTime(item.updated_at) },
-    { label: "archived", value: item.archived_at ? formatDateTime(item.archived_at) : null },
+    { label: "생성", value: formatDateTime(item.created_at) },
+    { label: "수정", value: formatDateTime(item.updated_at) },
+    { label: "보관", value: item.archived_at ? formatDateTime(item.archived_at) : null },
   ];
   return (
     <Disclosure summary="membership 전체 정보">
       <DetailList items={items} layout="inline" />
       <div className="flex flex-col gap-1">
-        <span className="text-2xs font-medium text-text-secondary">metadata</span>
+        <span className="text-2xs font-medium text-text-secondary">부가 정보</span>
         <JsonViewer maxHeight="sm" value={item.metadata} />
       </div>
     </Disclosure>
@@ -76,23 +76,23 @@ function SourceDetails({ item }: { item: FeatureSourceAssociation }) {
 
   const items: DetailItem[] = [
     {
-      label: "entity type/id",
+      label: "원천 종류/ID",
       value: `${item.source_entity_type}:${item.source_entity_id}`,
       mono: true,
     },
-    { label: "entity key", value: item.source_entity_key, mono: true },
-    { label: "record key", value: item.source_record_key, mono: true },
-    { label: "payload hash", value: item.raw_payload_hash, mono: true },
-    { label: "first seen", value: firstSeenAt ? formatDateTime(firstSeenAt) : null },
+    { label: "원천 항목 키", value: item.source_entity_key, mono: true },
+    { label: "원천 기록 키", value: item.source_record_key, mono: true },
+    { label: "원문 해시", value: item.raw_payload_hash, mono: true },
+    { label: "처음 확인", value: firstSeenAt ? formatDateTime(firstSeenAt) : null },
     {
-      label: "entity last seen",
+      label: "마지막 확인",
       value: entityLastSeenAt ? formatDateTime(entityLastSeenAt) : null,
     },
-    { label: "observed", value: formatDateTime(item.observed_at) },
-    { label: "imported", value: formatDateTime(item.imported_at) },
-    { label: "linked", value: formatDateTime(item.linked_at) },
-    { label: "expires", value: item.expires_at ? formatDateTime(item.expires_at) : null },
-    { label: "current", value: isCurrent ? "현재 관측" : "과거 관측" },
+    { label: "관측", value: formatDateTime(item.observed_at) },
+    { label: "가져옴", value: formatDateTime(item.imported_at) },
+    { label: "연결", value: formatDateTime(item.linked_at) },
+    { label: "만료", value: item.expires_at ? formatDateTime(item.expires_at) : null },
+    { label: "현재", value: isCurrent ? "현재 관측" : "과거 관측" },
   ];
   return (
     <Disclosure summary="source 전체 정보">
@@ -221,10 +221,10 @@ export function FeatureAssociations({
                 </p>
                 <DetailList
                   items={[
-                    { label: "entity", value: item.source_entity_key, mono: true },
-                    { label: "record", value: item.source_record_key, mono: true },
-                    { label: "match", value: `${item.match_method} · ${item.confidence}` },
-                    { label: "fetched", value: formatDateTime(item.fetched_at) },
+                    { label: "원천 항목", value: item.source_entity_key, mono: true },
+                    { label: "원천 기록", value: item.source_record_key, mono: true },
+                    { label: "일치", value: `${item.match_method} · ${item.confidence}` },
+                    { label: "가져옴", value: formatDateTime(item.fetched_at) },
                   ]}
                   layout="inline"
                 />

@@ -45,6 +45,7 @@ import { formatCount, formatDateTime, shortId } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { canonicalPipelineRootRowId } from "./home-row-id";
+import { WORK_ITEM_KIND_LABELS } from "@/api/map-ops-parity";
 
 /**
  * 홈 KPI의 e2e 훅 — 네 stat이 한 StatStrip을 공유하므로 값 단언은 반드시 소유 stat으로
@@ -217,23 +218,23 @@ function useHomePageClientController() {
       },
       {
         accessorKey: "kind",
-        header: "kind",
+        header: "종류",
         enableSorting: true,
         cell: ({ row }) => (
-          <span className="font-mono text-xs text-text-secondary">
-            {row.original.kind}
+          <span className="text-xs text-text-secondary">
+            {WORK_ITEM_KIND_LABELS[row.original.kind] ?? row.original.kind}
           </span>
         ),
       },
       {
         accessorKey: "status",
-        header: "status",
+        header: "상태",
         enableSorting: true,
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
         accessorKey: "progress",
-        header: "progress",
+        header: "진행률",
         enableSorting: true,
         meta: { align: "right" } satisfies DataTableColumnMeta,
         // progress 없음은 e2e(home-nav.spec)가 "-" 텍스트로 단언하므로 그대로 둔다(스펙 갱신 시 NULL_GLYPH로).
@@ -249,7 +250,7 @@ function useHomePageClientController() {
       },
       {
         id: "updated",
-        header: "updated",
+        header: "수정",
         enableSorting: true,
         accessorFn: (row) =>
           row.finished_at ?? row.started_at ?? row.created_at,
@@ -613,7 +614,7 @@ function HomePageClientView({
               >
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-medium text-text-primary">
-                    Backend
+                    백엔드
                   </span>
                   <StatusBadge status={backendStatus} />
                 </div>

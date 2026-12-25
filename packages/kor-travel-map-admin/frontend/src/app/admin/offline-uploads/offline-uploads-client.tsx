@@ -216,12 +216,12 @@ function UploadDetail({ upload }: { upload: OfflineUploadRecord | null }) {
     },
     { label: "스코프", value: upload.sync_scope, mono: true },
     {
-      label: "storage",
+      label: "저장 위치",
       value: `${upload.storage_backend}:${upload.storage_key}`,
       mono: true,
       copyable: true,
     },
-    { label: "size", value: formatBytes(upload.byte_size), numeric: true },
+    { label: "크기", value: formatBytes(upload.byte_size), numeric: true },
     {
       label: "sha256",
       value: upload.checksum_sha256,
@@ -230,19 +230,19 @@ function UploadDetail({ upload }: { upload: OfflineUploadRecord | null }) {
     },
     { label: "형식", value: upload.detected_format ?? null, mono: true },
     {
-      label: "validation job",
+      label: "검증 작업",
       value: upload.validation_job_id ? (
         <EntityLink id={upload.validation_job_id} kind="importJob" />
       ) : null,
     },
     {
-      label: "load job",
+      label: "적재 작업",
       value: upload.load_job_id ? (
         <EntityLink id={upload.load_job_id} kind="importJob" />
       ) : null,
     },
     {
-      label: "updated",
+      label: "수정",
       value: formatDateTime(upload.updated_at),
       numeric: true,
     },
@@ -446,7 +446,7 @@ function ValidationPanel({
 
   if (selected === null) {
     return (
-      <SectionCard headingLevel={2} title="CSV/TSV validation">
+      <SectionCard headingLevel={2} title="CSV/TSV 검증">
         <EmptyState
           title="선택된 업로드가 없습니다"
           description="CSV/TSV 업로드를 선택하면 column mapping과 validation 결과를 확인할 수 있습니다."
@@ -460,7 +460,7 @@ function ValidationPanel({
       <SectionCard
         description={`이 업로드는 ${uploadFormat(selected).toUpperCase() || "unknown"} 형식이라 JSON/JSONL FeatureBundle load gate를 따릅니다.`}
         headingLevel={2}
-        title="CSV/TSV validation"
+        title="CSV/TSV 검증"
       >
         <p className="text-xs text-text-secondary">
           column mapping 없이 목록의 load 버튼으로 바로 적재할 수 있습니다.
@@ -564,7 +564,7 @@ function ValidationPanel({
           </span>
         }
         headingLevel={2}
-        title="CSV/TSV validation"
+        title="CSV/TSV 검증"
       >
         <div className="flex flex-col gap-3">
           <span className="text-2xs font-medium text-text-secondary">
@@ -912,7 +912,7 @@ function useOfflineUploadListController() {
       },
       {
         id: "provider_dataset",
-        header: "provider dataset",
+        header: "제공자 데이터셋",
         enableSorting: false,
         cell: ({ row }) => (
           <>
@@ -985,7 +985,7 @@ function useOfflineUploadListController() {
                 }}
               >
                 <PlayIcon data-icon="inline-start" />
-                load
+                적재
               </Button>
               <AdminOnly>
                 <Button

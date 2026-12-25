@@ -307,7 +307,7 @@ function CandidateList({
       },
       {
         id: "feature",
-        header: "Feature",
+        header: "Feature 이름",
         enableSorting: false,
         cell: ({ row }) => (
           <>
@@ -395,11 +395,11 @@ function CandidateDetail({ candidate }: { candidate: ThemeCandidate }) {
       label: "Feature",
       value: <EntityLink id={candidate.feature_id} kind="feature" newTab />,
     },
-    { label: "source entity", value: candidate.source_entity_key, mono: true },
-    { label: "rule", value: candidate.rule_id, mono: true },
-    { label: "source record", value: candidate.source_record_key, mono: true },
-    { label: "rank", value: candidate.rank_score, numeric: true },
-    { label: "disposition", value: statusLabel(candidate.disposition) },
+    { label: "원천 항목", value: candidate.source_entity_key, mono: true },
+    { label: "규칙", value: candidate.rule_id, mono: true },
+    { label: "원천 기록", value: candidate.source_record_key, mono: true },
+    { label: "순위", value: candidate.rank_score, numeric: true },
+    { label: "처분", value: statusLabel(candidate.disposition) },
   ];
   return (
     <SectionCard
@@ -430,7 +430,7 @@ function CandidateDetail({ candidate }: { candidate: ThemeCandidate }) {
       <div className="flex flex-col gap-3 border-t border-border pt-4">
         <div className="flex flex-col gap-1">
           <h3 className="text-2xs font-medium text-text-secondary">
-            match evidence
+            일치 근거
           </h3>
           <JsonViewer
             aria-label="match evidence"
@@ -441,7 +441,7 @@ function CandidateDetail({ candidate }: { candidate: ThemeCandidate }) {
         </div>
         <div className="flex flex-col gap-1">
           <h3 className="text-2xs font-medium text-text-secondary">
-            effective Feature detail
+            적용된 Feature 상세
           </h3>
           <JsonViewer
             aria-label="effective feature detail"

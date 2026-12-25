@@ -459,7 +459,7 @@
      반대로 Skeleton은 콘텐츠 자리표시(장식)라 컴포넌트에서 `motion-reduce:animate-none`으로
      완전히 끈다 — 로딩 여부는 감싸는 영역의 `aria-busy`가 알린다. */
   [data-slot="button-spinner"] svg,
-  [data-sonner-toast] [data-icon] svg.animate-spin {
+  .animate-spin {
     animation-duration: 1.6s !important;
     animation-iteration-count: infinite !important;
   }

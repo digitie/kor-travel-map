@@ -1,6 +1,6 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { RefreshCwIcon } from "lucide-react";
 import {
   changePlace,
@@ -84,6 +84,7 @@ function useResearch() {
       listPlaces(query.q, query.status, query.offset, signal),
     refetchOnWindowFocus: false,
   });
+  const inFlight = useRef(false);
   const change = useMutation({
     mutationFn: changePlace,
     onSuccess: async (_, action) => {
@@ -109,7 +110,14 @@ function useResearch() {
       )
         return;
     }
-    change.mutate(cmd);
+    // 다시 그리기 전에 Enter나 클릭이 한 번 더 와도 한 번만 보낸다.
+    if (inFlight.current) return;
+    inFlight.current = true;
+    change.mutate(cmd, {
+      onSettled: () => {
+        inFlight.current = false;
+      },
+    });
   }
   async function discard() {
     if (change.isPending) return false;
@@ -318,7 +326,7 @@ export function ResearchClient() {
                 }
               }}
               place={current}
-              busy={change.isPending}
+              pending={change.isPending ? change.variables : null}
               submit={(cmd) => void submit(cmd)}
             />
           )}

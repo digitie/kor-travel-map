@@ -28,6 +28,7 @@ import {
   type ManualProviderDedupStatus,
 } from "@/api/manualProviderDedup";
 import { useIsAdmin } from "@/components/admin-only";
+import { Button } from "@/components/ui/button";
 
 const DECISION_LABELS: Record<ManualProviderDedupDecision, string> = {
   kept: "유지 — 중복이 아니다",
@@ -286,9 +287,10 @@ function CaseDecisionPanel({
           />
         ) : null}
 
-        <button
+        <Button
           type="button"
-          disabled={blocked || submit.isPending}
+          disabled={blocked}
+          loading={submit.isPending}
           onClick={() => {
             submit.mutate({
               decision,
@@ -305,7 +307,7 @@ function CaseDecisionPanel({
           }}
         >
           판정 제출
-        </button>
+        </Button>
       </fieldset>
     );
   }
@@ -359,7 +361,7 @@ function CaseDecisionPanel({
           <dl>
             <dt>결과</dt>
             <dd>{resolved.outcome}</dd>
-            <dt>resolution</dt>
+            <dt>판정 결과</dt>
             <dd>
               <code>{resolved.resolution_id}</code>
             </dd>
