@@ -95,6 +95,7 @@ class ThemeAttachSpec:
     provider: str
     dataset_key: str
     master_category_prefixes: tuple[str, ...] | None
+    excluded_master_category_prefixes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -586,6 +587,7 @@ async def _decide_rows(
             row.bundle.feature.name,
             pool,
             master_category_prefixes=spec.master_category_prefixes,
+            excluded_master_category_prefixes=spec.excluded_master_category_prefixes,
         )
         row.evidence = dict(decision.evidence)
         if decision.state == "matched":
@@ -893,6 +895,7 @@ class PlanDatasetConfig:
     attribute_list: bool
     pet_business: frozenset[str] = frozenset()
     """이 dataset에서 ``retire``할 ``CATEGORY2`` 값(반려동물 목록만)."""
+    excluded_master_category_prefixes: tuple[str, ...] = ()
 
 
 async def fetch_mcst_plan_features(
@@ -949,6 +952,7 @@ async def fetch_mcst_plan_features(
                 candidates=tuple(pairs.get(feature_id, ())),
                 row_revision=int(first["row_revision"]),
                 public=bool(first["is_public"]),
+                excluded_master_category_prefixes=config.excluded_master_category_prefixes,
             )
         )
     return out

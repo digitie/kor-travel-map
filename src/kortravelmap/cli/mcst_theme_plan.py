@@ -1,6 +1,6 @@
 """``ktmctl mcst-theme-plan`` — 기존 MCST Feature 전환 dry-run 계획(ADR-121 §8.1, 읽기 전용).
 
-운영 MCST active Feature 전부를 붙임 규칙 ``theme-attach-v1``로 판정해
+운영 MCST active Feature 전부를 붙임 규칙 ``theme-attach-v2``로 판정해
 ``retire``/``attach``/``collapse``/``keep``/``ambiguous`` 개수를 dataset별로 낸다. DB에는 아무것도
 쓰지 않는다 — ``SET TRANSACTION READ ONLY`` 안에서 읽고 끝난다.
 
@@ -63,6 +63,7 @@ def mcst_plan_dataset_configs() -> dict[str, PlanDatasetConfig]:
     return {
         spec.dataset_key: PlanDatasetConfig(
             master_category_prefixes=spec.master_category_prefixes,
+            excluded_master_category_prefixes=spec.excluded_master_category_prefixes,
             attribute_list=spec.attribute_list,
             pet_business=(
                 MCST_PET_BUSINESS_CATEGORIES

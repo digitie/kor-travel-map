@@ -136,6 +136,9 @@ class McstDatasetSpec:
     master_category_prefixes: tuple[str, ...] | None = None
     """붙임 tier 1 master의 분류 호환 접두(ADR-121 §3). ``None``이면 제한 없음."""
 
+    excluded_master_category_prefixes: tuple[str, ...] = ()
+    """붙임 tier 1 master가 될 수 없는 분류 접두 — 이름이 같아도 다른 장소인 업종."""
+
     attribute_list: bool = False
     """속성 목록(반려동물 동반·무장애·가족)이면 참 — 전환 계획의 생존자 우선순위가 낮다."""
 
@@ -150,6 +153,7 @@ def _spec(
     entity_type: str = "culture_place",
     attribute_code: str | None = None,
     master_category_prefixes: tuple[str, ...] | None = None,
+    excluded_master_category_prefixes: tuple[str, ...] = (),
     attribute_list: bool = False,
 ) -> McstDatasetSpec:
     return McstDatasetSpec(
@@ -162,6 +166,7 @@ def _spec(
         dialect=dialect,
         attribute_code=attribute_code,
         master_category_prefixes=master_category_prefixes,
+        excluded_master_category_prefixes=excluded_master_category_prefixes,
         attribute_list=attribute_list,
     )
 
@@ -212,6 +217,8 @@ MCST_FILE_DATASETS: Final[dict[str, McstDatasetSpec]] = {
             "가족/영유아 동반 문화시설",
             "kcisa_common",
             attribute_code="family_friendly",
+            # 문화시설 목록이다 — 같은 건물의 음식점·카페 영업 허가에 붙이지 않는다.
+            excluded_master_category_prefixes=("02",),
             attribute_list=True,
         ),
         _spec(

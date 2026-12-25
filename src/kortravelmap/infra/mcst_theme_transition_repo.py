@@ -8,9 +8,9 @@ plan_existing_features``)의 ``attach``·``collapse``는 master/생존자로 **�
    병합 대상(master/생존자)은 active·published·valid여야 한다. 아니면 그 Feature는 건너뛴다
    (``stale_*``). 병합 전제가 깨지면(다른 kind 등) ``conflict``로 건너뛴다 — 둘 다 아무것도
    쓰지 않는다.
-2. 되돌림 근거(``before_state``: 양쪽 link·상태·curation item·퇴역 전 override)를 남긴다.
+2. 되돌림 근거(``before_state``: 양쪽 link·상태·curation item·관광사진·퇴역 전 override)를 남긴다.
 3. 병합은 :func:`~kortravelmap.infra.merge_repo.apply_feature_merge`(link 이동·MCST primary 강등·
-   curation item 이동·퇴역·lifecycle override·병합 이력), 퇴역은
+   curation item·관광사진 이동·퇴역·lifecycle override·병합 이력), 퇴역은
    ``feature.transition_admin_feature_state(..., 'retire')``(lifecycle override 포함).
 4. 장부 ``ops.mcst_theme_transition_items``에 한 줄, 그리고
    ``feature.record_mcst_theme_transition_event``로 PinVi M05 사건(``rebind``/``detach``) 한 건.
@@ -382,6 +382,15 @@ SELECT jsonb_build_object(
           FROM feature.curation_items AS ti
          WHERE ti.feature_id = CAST(:target_feature_id AS uuid)
     ), '[]'::jsonb),
+    'gallery_images', COALESCE((
+        SELECT jsonb_agg(to_jsonb(g) ORDER BY g.gallery_content_id)
+          FROM feature.place_gallery_images AS g WHERE g.feature_id = f.feature_id
+    ), '[]'::jsonb),
+    'target_gallery_images', COALESCE((
+        SELECT jsonb_agg(to_jsonb(tg) ORDER BY tg.gallery_content_id)
+          FROM feature.place_gallery_images AS tg
+         WHERE tg.feature_id = CAST(:target_feature_id AS uuid)
+    ), '[]'::jsonb),
     -- 병합 대상의 병합 전 link — 손 되돌림이 무엇이 옮겨 왔는지(역할 강등 포함) 가를 수 있게.
     'target_links', COALESCE((
         SELECT jsonb_agg(jsonb_build_object(
@@ -432,15 +441,24 @@ RETURNING CAST(item_id AS text)
 )
 
 #: 퇴역한 Feature를 가리키는 열린 dedup 검토 행은 더 판단할 것이 없다. 남겨 두면 나중의
-#: ``merge_from_review``가 퇴역 Feature를 master로 고를 수 있다(R4 적대 리뷰).
-_CLOSE_PENDING_REVIEWS_SQL = text(
+#: ``merge_from_review``가 퇴역 Feature를 master로 고를 수 있다(R4 적대 리뷰). 중복이라고 표시만 한
+#: 쌍(``accepted``)도 더는 병합할 수 없으니 닫는다. 닫기 전 값은 장부 ``evidence``에 남긴다.
+_CLOSE_OPEN_REVIEWS_SQL = text(
     """
-UPDATE ops.dedup_review_queue
+WITH open_reviews AS MATERIALIZED (
+    SELECT review_id, status, reviewed_at, reviewed_by, decision_reason
+      FROM ops.dedup_review_queue
+     WHERE status IN ('pending', 'accepted')
+       AND (feature_id_a = CAST(:feature_id AS uuid) OR feature_id_b = CAST(:feature_id AS uuid))
+     ORDER BY review_id
+       FOR UPDATE
+)
+UPDATE ops.dedup_review_queue AS q
    SET status = 'ignored', reviewed_at = now(), reviewed_by = :actor,
        decision_reason = 'ADR-121 transition retired ' || CAST(:feature_id AS text)
- WHERE status = 'pending'
-   AND (feature_id_a = CAST(:feature_id AS uuid) OR feature_id_b = CAST(:feature_id AS uuid))
-RETURNING review_id
+  FROM open_reviews AS o
+ WHERE q.review_id = o.review_id
+RETURNING to_jsonb(o) AS before
 """
 )
 
@@ -535,6 +553,8 @@ async def _transition_one(
         merge_counts = {
             "source_links_moved": outcome.source_links_moved,
             "source_links_dropped": outcome.source_links_dropped,
+            "gallery_images_moved": outcome.gallery_images_moved,
+            "gallery_images_dropped": outcome.gallery_images_dropped,
         }
         transition = (
             await session.execute(
@@ -546,13 +566,16 @@ async def _transition_one(
         row_revision_after = int(transition["row_revision"])
 
     closed_reviews = sorted(
-        str(review_id)
-        for (review_id,) in (
-            await session.execute(
-                _CLOSE_PENDING_REVIEWS_SQL,
-                {"feature_id": item.feature_id, "actor": TRANSITION_ACTOR},
-            )
-        ).all()
+        (
+            dict(before)
+            for (before,) in (
+                await session.execute(
+                    _CLOSE_OPEN_REVIEWS_SQL,
+                    {"feature_id": item.feature_id, "actor": TRANSITION_ACTOR},
+                )
+            ).all()
+        ),
+        key=lambda before: str(before["review_id"]),
     )
     item_id = str(
         (
@@ -573,7 +596,7 @@ async def _transition_one(
                         {
                             "rule_version": rule_version,
                             **merge_counts,
-                            "closed_review_ids": closed_reviews,
+                            "closed_reviews": closed_reviews,
                         }
                     ),
                 },
