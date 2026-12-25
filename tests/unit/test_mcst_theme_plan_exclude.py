@@ -445,6 +445,7 @@ async def test_excluded_features_never_enter_the_plan(monkeypatch: pytest.Monkey
             pet_business=False,
             master_category_prefixes=None,
             candidates=(),
+            row_revision=3,
         )
         for entry in entries
     ]
