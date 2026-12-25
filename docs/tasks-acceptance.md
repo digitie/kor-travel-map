@@ -2572,6 +2572,13 @@ operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설�
 - [ ] 390px에서 옆으로 밀지 않아도 두 후보의 이름과 작업 단추가 보인다. 공용 표의 기능이 필요하면 kor-travel-common에서 고친다.
 - [ ] 1440px의 열 구성과 행 선택은 그대로다.
 
+## T-E2E-TOUCH
+
+- [ ] `home.spec.ts`와 `features.spec.ts`에서 메뉴 링크를 찾는 시험 넷은 좁은 화면이면 "메뉴 열기"를 먼저 누른다.
+- [ ] `dedup-reviews-actions.spec.ts`의 1440px 선택 칸 시험은 마우스에서 24px, 터치에서 44px을 기대한다.
+- [ ] `enrichment-reviews-actions.spec.ts`의 행 누르기 시험은 링크가 아닌 칸을 누른다.
+- [ ] 폭 390px과 1100px의 터치 설정으로 두 번 돌려 모두 통과한다. 지금의 데스크톱 시험에서 확인하던 것은 줄이지 않는다.
+
 ## T-FOREST-RETIRE
 
 - [ ] PinVi의 저장된 장소, 검색, 지도, 상세가 Map의 숲·산 feature 없이 동작하는 것을 운영에서 확인한다.
