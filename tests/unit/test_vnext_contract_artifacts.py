@@ -119,7 +119,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-25 Map #1734 — 수집 상태 필드 셋, full-admin만 재고정(pending 유지).
     # 2026-12-26 Map #1740 — `/version` 응답의 commit으로 user·full 지문 갱신(pending 유지).
     "openapi-diff-v1.json": (
-        "a4908d9d61d668e844e201b891daf04c6053dde243489098ec8c43eca8a2a0df"
+        "45404137af52e0e1a497cb7ae36ca62548a17c7d4cc06e2f2925d8d70f367dbc"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
