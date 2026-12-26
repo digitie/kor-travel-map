@@ -167,7 +167,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-25 Map #1734 — 수집 상태 필드 셋으로 full-admin 지문 갱신(pending 유지).
     # 2026-12-26 Map #1740 — `/version` 응답의 commit으로 user·full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "864b8027212d7141e89849d6a1495d433cf10bf5b2133daa14475cce4e0412df"
+        "98ef01dd0586535aac89dbb5306151b56ebe6a7d535b9e74b78efbf67ecea84c"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"
