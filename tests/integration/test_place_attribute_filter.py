@@ -458,11 +458,17 @@ _READS: dict[str, Callable[[Any, list[str]], Awaitable[Any]]] = {
 
 
 class _Recorder:
-    """읽기가 보낸 속성 조회를 기록한다. ``before``면 그 조회를 종전 SQL로 바꿔 보낸다."""
+    """읽기가 보낸 속성 조회를 기록한다. ``before``면 그 조회를 종전 SQL로 바꿔 보낸다.
 
-    def __init__(self, session: AsyncSession, *, before: bool = False) -> None:
+    ``scan``이면 속성 장소가 많을 때 쓰는 갈래(범위로 훑기)를 적은 자료에서도 고르게 한다.
+    """
+
+    def __init__(
+        self, session: AsyncSession, *, before: bool = False, scan: bool = False
+    ) -> None:
         self._session = session
         self._before = before
+        self._scan = scan
         self.sent: list[tuple[str, Any]] = []
 
     def __getattr__(self, name: str) -> Any:
@@ -474,6 +480,11 @@ class _Recorder:
             self.sent.append((sql, params))
             if self._before:
                 statement = text(attribute_filter_before(sql))
+            elif self._scan:
+                probe_max = feature_repo._ATTRIBUTE_PROBE_MAX
+                statement = text(
+                    sql.replace(f"<= {probe_max}", "<= 0").replace(f"> {probe_max}", "> 0")
+                )
         return await self._session.execute(statement, params, **kwargs)
 
 
@@ -486,6 +497,7 @@ async def test_reads_match_the_previous_filter(migrated_session: AsyncSession, r
             current, before = _Recorder(session), _Recorder(session, before=True)
             now = await _READS[read](current, codes)
             assert now == await _READS[read](before, codes), codes
+            assert now == await _READS[read](_Recorder(session, scan=True), codes), codes
         assert current.sent
         assert before.sent
 
@@ -535,6 +547,9 @@ async def test_attribute_filter_plan_ignores_work_mem(migrated_session: AsyncSes
     ):
         await session.execute(text(f"ANALYZE {table}"))
 
+    assert await feature_repo.is_common_attribute(session, "barrier_free")
+    assert not await feature_repo.is_common_attribute(session, "pet_friendly")
+
     async def _plan(sql: str, params: Any, work_mem: str) -> str:
         await session.execute(text(f"SET LOCAL work_mem = '{work_mem}'"))
         rows = await session.execute(text("EXPLAIN (COSTS OFF) " + sql), params)
@@ -550,4 +565,5 @@ async def test_attribute_filter_plan_ignores_work_mem(migrated_session: AsyncSes
                 # 속성 장소 집합은 갈래 수·크기와 상관없이 CTE에서 한 번만 만든다.
                 assert plan.count("CTE attribute_features\n") == 1, f"{name} {work_mem}\n{plan}"
                 assert plan.count("attribute_code = ANY (") == 1, f"{name} {work_mem}\n{plan}"
-                assert "width_bucket" in plan, f"{name} {work_mem}\n{plan}"
+                by_id = "feature_id = ANY ((InitPlan" in plan
+                assert by_id or "width_bucket" in plan, f"{name} {work_mem}\n{plan}"

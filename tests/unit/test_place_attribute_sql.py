@@ -100,6 +100,68 @@ def test_every_attribute_filtered_read_embeds_the_shared_fragment() -> None:
         assert sql.count(_FILTER_MARKERS[0]) >= 2, f"{name}: 갈래 하나에 필터가 없다"
 
 
+def _driven_sql() -> dict[str, tuple[str, str]]:
+    """속성 장소에서 출발하는 문장과 그 바탕 문장."""
+    items = feature_repo._FEATURES_IN_BBOX_BY_ATTRIBUTE_SQL
+    pairs = {
+        "items": (items[False], feature_repo._FEATURES_IN_BBOX_SQL),
+        "items+geometry": (items[True], feature_repo._FEATURES_IN_BBOX_WITH_GEOMETRY_SQL),
+        "search": (
+            feature_repo._FEATURE_SEARCH_BY_ATTRIBUTE_SQL,
+            feature_repo._FEATURE_SEARCH_BY_ID_SQL,
+        ),
+        "search.count": (
+            feature_repo._FEATURE_SEARCH_COUNT_BY_ATTRIBUTE_SQL,
+            feature_repo._FEATURE_SEARCH_COUNT_SQL,
+        ),
+        "admin items": (
+            admin_feature_repo._ADMIN_FEATURES_IN_BBOX_BY_ATTRIBUTE_SQL,
+            admin_feature_repo._ADMIN_FEATURES_IN_BBOX_SQL,
+        ),
+    }
+    for sort in sorted(admin_feature_repo._ADMIN_FEATURE_SORT_KEYS):
+        pairs[f"admin list {sort}"] = (
+            admin_feature_repo._admin_features_sql(sort=sort, order="asc", attribute_filter=True),
+            admin_feature_repo._admin_features_sql(sort=sort, order="asc"),
+        )
+    return pairs
+
+
+_BY_ID = "= ANY (CAST((SELECT ids FROM attribute_features) AS uuid[]))"
+
+
+def test_attribute_requests_start_from_the_attribute_places() -> None:
+    for name, (driven, base) in _driven_sql().items():
+        assert _BY_ID in driven, name
+        assert _BY_ID not in base, name
+        assert set(text(driven)._bindparams) <= set(text(base)._bindparams), name
+        assert driven.count("attribute_features AS MATERIALIZED (") == 1, name
+        assert driven.count("attribute_feature_rows AS MATERIALIZED (") == 1, name
+    # 영상 원천에서 출발하는 CTE와 도형에서 출발하는 관리 갈래는 종전 술어를 지킨다.
+    items = _driven_sql()["items"][0]
+    assert feature_repo.place_attribute_filter_sql("v") in items
+    assert items.count(_BY_ID) == 3
+    admin = _driven_sql()["admin items"][0]
+    assert admin.count(_BY_ID) == 1
+    assert feature_repo.place_attribute_filter_sql("f") in admin.split("FROM geo_hits AS fg")[1]
+
+
+def test_admin_text_search_keeps_filtering_candidates() -> None:
+    for q_path in ("scan", "hangul_scan", "candidates"):
+        assert _BY_ID not in admin_feature_repo._admin_features_sql(
+            sort="name", order="asc", q_path=q_path, attribute_filter=True
+        )
+
+
+def test_attribute_driven_sql_rejects_statements_without_the_filter() -> None:
+    with pytest.raises(ValueError, match="attribute_features exactly once"):
+        feature_repo.attribute_driven_sql("SELECT 1")
+    with pytest.raises(ValueError, match="place attribute filter"):
+        feature_repo.attribute_driven_sql(
+            f"WITH {feature_repo.attribute_features_cte_sql()} SELECT 1"
+        )
+
+
 def test_every_page_read_carries_attribute_codes() -> None:
     public_codes = feature_repo.place_attribute_codes_sql("candidates")
     for name, sql in _codes_sql().items():
