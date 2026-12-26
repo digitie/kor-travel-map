@@ -544,6 +544,13 @@ ALTER TABLE ops.application_schema_operation_receipts
     ))
 """
 
+_UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
+    "SET ROLE " + _SCHEMA_OWNER,
+    _RECEIPT_HEAD_CHECK_SQL,
+    "SET ROLE " + _SCHEMA_OWNER,
+)
+_DOWNGRADE_STATEMENTS: Final[tuple[str, ...]] = ("SET ROLE " + _SCHEMA_OWNER,)
+
 _CATALOG_SQL: Final = """SELECT r.rolname AS owner,p.prokind::text AS kind,p.prosecdef,
  p.provolatile::text AS volatility,l.lanname AS language,p.proconfig AS config,
  p.proacl::text[] AS acl,p.prosrc AS body,pg_get_functiondef(p.oid) AS definition
@@ -668,9 +675,9 @@ def _run(statements: tuple[str, ...], *, restore: bool) -> None:
 
 def upgrade() -> None:
     """네 루틴을 바꾸고 receipt가 491을 받게 한다."""
-    _run((_RECEIPT_HEAD_CHECK_SQL,), restore=False)
+    _run(_UPGRADE_STATEMENTS, restore=False)
 
 
 def downgrade() -> None:
     """네 루틴을 490의 글자로 돌려놓는다."""
-    _run((), restore=True)
+    _run(_DOWNGRADE_STATEMENTS, restore=True)
