@@ -21,6 +21,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.infra import feature_repo
 from tests.integration.perf_gate import (
@@ -38,7 +39,7 @@ from tests.integration.perf_gate import (
 )
 
 if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+    from sqlalchemy.ext.asyncio import AsyncEngine
 
 pytestmark = [pytest.mark.integration, pytest.mark.perf_gate]
 
@@ -63,6 +64,33 @@ async def test_tier1_hot_query_planner_default_no_seq_scan(
     )
     assert_no_seq_scan_on(plan, *hot.no_seq_scan_on)  # type: ignore[attr-defined]
     assert_uses_index(plan, *hot.expected_indexes)  # type: ignore[attr-defined]
+
+
+async def test_seed_survives_statistics_of_an_emptied_table(
+    migrated_engine: AsyncEngine,
+    migrated_session: AsyncSession,
+) -> None:
+    """되돌린 행만 남아 통계가 "0행"이어도 가장 큰 준비 자료가 문장 한도 안에 들어간다."""
+
+    largest = max(hot.seed_n for hot in HOT_QUERIES)
+    async with AsyncSession(migrated_engine) as session, session.begin():
+        await seed_hot_query_features(session, n=largest)
+        await session.rollback()
+    tables = ("feature.features", "provider_sync.source_entities", "provider_sync.source_records")
+    async with migrated_engine.connect() as connection:
+        autocommit = await connection.execution_options(isolation_level="AUTOCOMMIT")
+        for table in tables:
+            await autocommit.execute(text(f"ANALYZE {table}"))
+        emptied = await autocommit.scalar(
+            text(
+                "SELECT bool_and(reltuples = 0 AND relpages > 0) FROM pg_class"
+                " WHERE oid = ANY(CAST(:tables AS regclass[]))"
+            ),
+            {"tables": list(tables)},
+        )
+    assert emptied, "준비한 상태가 아니다"
+
+    await seed_hot_query_features(migrated_session, n=largest)
 
 
 async def test_tier1_service_batch_query_count_is_constant(
