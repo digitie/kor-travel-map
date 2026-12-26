@@ -2430,11 +2430,11 @@ operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설�
 
 ## T-THEME-GENERATION-ONCE
 
-- [ ] `current_theme_candidate_snapshot`을 원천과 장소의 쌍마다 한 번만 부른다. 입력 해시, 빠진 후보의 수, 후보 쓰기, 빠진 후보 쓰기가 같은 결과를 쓴다.
+- [ ] `current_theme_candidate_snapshot`을 원천과 장소의 쌍마다 한 번만 부른다. 입력 해시, 빠진 후보의 수, 후보 쓰기, 빠진 후보 쓰기가 같은 결과를 쓴다. 같은 작업을 다시 부른 때의 대조도 이 결과를 쓴다.
 - [ ] 결과가 종전과 같다: 생성 키와 입력 해시, 후보의 상태와 `row_revision`, 전이 기록, 관측 행, 같은 작업을 다시 부른 때의 답.
 - [ ] 잠금의 순서와 종류, 한 transaction으로 끝나는 것이 그대로다. 나눠 처리하지 않는다(`done`이면 완결됐다는 불변식을 지킨다).
 - [ ] 문체부 데이터셋 전체의 크기에서 완결 시간을 전과 후로 잰다. `statement_timeout`은 늘리지 않는다.
-- [ ] 문체부의 다음 월간 적재 전에 배포한다.
+- [ ] T-TRIGGER-LOOKUP-PLANS와 한 migration으로 넣고, 문체부의 다음 월간 적재 전에 배포한다.
 
 ## T-UPLOAD-VALIDATION-KOREAN
 

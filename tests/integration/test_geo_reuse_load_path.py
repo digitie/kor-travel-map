@@ -411,6 +411,13 @@ async def test_a_record_merged_into_another_place_does_not_ask_geo_again(
     newer = _Reverse(generation="B")
     await _load_run(client, items, live=newer, ref=REF_B, stats=GeoCallStats())
     assert len(newer.calls) == 3
+    # 그 답으로 스탬프가 옮겨 가, 다음 적재는 다시 묻지 않는다.
+    after_release = await _claimed(migrated_engine)
+    assert after_release[loser[0]]["lifecycle_state"] == "retired"
+    assert {row["geo_data_token"] for row in after_release.values()} == {TOKEN_B}
+    again = _Reverse(generation="B")
+    await _load_run(client, items, live=again, ref=REF_B, stats=GeoCallStats())
+    assert again.calls == []
 
 
 async def test_queue_bound_client_reuses_inside_the_executor_transaction(
