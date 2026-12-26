@@ -10106,8 +10106,8 @@ async def _nearby_rows(
     장소를 모두 보는 것보다 page가 찰 때까지만 읽는 편이 싸다. 틀리게 골라도 결과는 같다.
     ``radius_m``이 ``None``이면 대상이 정한 반경이고, 좁다고 본다.
 
-    거르는 값이 있으면 요청마다 계획을 새로 세운다. 값을 모르는 generic plan은 같은 연결에서 되풀이할
-    때 드문 값에 맞지 않는 계획으로 바뀐다.
+    거르는 값이 있으면 요청마다 계획을 새로 세운다. 값을 모르는 generic plan은 같은 연결에서
+    되풀이할 때 드문 값에 맞지 않는 계획으로 바뀐다.
     """
     codes = params["attributes"]
     wide = radius_m is not None and radius_m > _NEARBY_FROM_ATTRIBUTE_MAX_RADIUS_M

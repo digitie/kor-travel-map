@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { expect, test, type Locator, type Page, type Response } from "@playwright/test";
 
 import type { components } from "../../src/api/types";
@@ -94,11 +96,12 @@ async function browserFetch<T>(
   options: { body?: unknown; method?: "GET" | "POST" | "PATCH" | "DELETE" } = {},
 ): Promise<BrowserFetchResult<T>> {
   return page.evaluate(
-    async ({ body, method, path }) => {
+    async ({ body, key, method, path }) => {
       const response = await fetch(`/api/proxy${path}`, {
         method,
         headers: {
           Accept: "application/json",
+          ...(key === null ? {} : { "Idempotency-Key": key }),
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         credentials: "same-origin",
@@ -116,6 +119,7 @@ async function browserFetch<T>(
     },
     {
       body: options.body,
+      key: (options.method ?? "GET") === "GET" ? null : randomUUID(),
       method: options.method ?? "GET",
       path,
     },
@@ -159,15 +163,6 @@ async function gotoOfflineUploads(page: Page): Promise<void> {
   await expectOfflineUploadsReady(page);
 }
 
-async function deleteOfflineUploadByApi(
-  page: Page,
-  uploadId: string,
-): Promise<void> {
-  await browserFetch<OfflineUploadDeleteResponse>(page, offlineUploadPath(uploadId), {
-    method: "DELETE",
-  });
-}
-
 type OfflineUploadItem = OfflineUploadListResponse["data"]["items"][number];
 
 // 데이터셋의 최근 업로드에서 이 실행이 만든 파일만 고른다. 목록에는 남의 업로드도 섞여 있다.
@@ -189,8 +184,8 @@ async function listOwnUploads(
 }
 
 // 정리: 이 실행이 만든 업로드만 지운다. POST 응답 파싱이 중간에 실패해 uploadId를 못 잡은 경우에도
-// 남기지 않는다(status 무관). 지우기 직전에 한 건씩 다시 읽어 파일명을 확인하고, 하나라도 다르면
-// 아무것도 지우지 않고 실패한다.
+// 남기지 않는다(status 무관). 찾은 것을 모두 다시 읽어 파일명을 확인한 뒤 차례로 지운다. 하나라도
+// 다르면 아무것도 지우지 않고 실패한다. 지우지 못한 것이 있으면 나머지를 지운 뒤 실패한다.
 async function sweepOwnUploads(page: Page, filename: string): Promise<void> {
   const uploadIds = (await listOwnUploads(page, filename)).map((item) => item.upload_id);
   for (const uploadId of uploadIds) {
@@ -200,9 +195,19 @@ async function sweepOwnUploads(page: Page, filename: string): Promise<void> {
       throw new Error(`이 실행이 만들지 않은 업로드가 섞여 정리를 멈춥니다: ${uploadId}`);
     }
   }
+  const failed: string[] = [];
   for (const uploadId of uploadIds) {
-    await deleteOfflineUploadByApi(page, uploadId);
+    const deleted = await browserFetch<OfflineUploadDeleteResponse>(
+      page,
+      offlineUploadPath(uploadId),
+      { method: "DELETE" },
+    );
+    if (deleted.status !== 200 && deleted.status !== 404) {
+      failed.push(`${uploadId}(HTTP ${deleted.status})`);
+    }
   }
+  expect(failed, "지우지 못한 업로드").toEqual([]);
+  expect(await listOwnUploads(page, filename), "정리 뒤 남은 업로드").toHaveLength(0);
 }
 
 function ownRow(page: Page, filename: string): Locator {
