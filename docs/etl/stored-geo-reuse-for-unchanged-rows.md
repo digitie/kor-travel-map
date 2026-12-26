@@ -49,8 +49,13 @@ prod 읽기 전용 실측(2026-10-23, n150 공용 PG `kor_travel_map`):
    적재가 쓰는 값(`float(coord.lon)`, `feature_repo._feature_params`) 그대로 한다 — `Coordinate`는 `Decimal`이라 Python에서
    float과 비교하면 영영 같지 않아 재사용이 조용히 꺼진다.
 
-덧붙여 Feature가 claim으로 풀리고 `active`이며, 주소 유도 열(`address`·코드 6개)에 active override가 없어야 한다(override가
+덧붙여 Feature가 claim으로 풀리고, 주소 유도 열(`address`·코드 6개)에 active override가 없어야 한다(override가
 있으면 저장값이 사람 값이다). 하나라도 빠지면 그 행은 평소처럼 geo를 부른다.
+
+> **2026-12-26 개정.** 처음에는 Feature가 `active`여야 했다. 이 조건을 없앴다. 병합은 source link만 옮기고 claim은 그대로
+> 두므로, 다른 장소에 합쳐진 자료의 claim은 `retired`인 옛 Feature를 가리킨다. 그래서 합쳐진 자료는 아무것도 바뀌지 않아도
+> 적재마다 geo를 불렀고, `load_bundle`은 그 답을 쓰지 않았다. 옛 Feature에는 그 자료의 좌표로 푼 주소와 스탬프가 남아 있고,
+> `load_bundle`은 주소 열을 쓸지 정할 때 lifecycle을 보지 않는다. 나머지 조건은 그대로다.
 
 ### 2. 어떻게 — 변환을 두 번 돌리고, 두 번째에 저장값을 역지오코더의 답으로 준다
 
