@@ -32,6 +32,7 @@ from kortravelmap.infra.db import make_async_engine, make_async_session_factory
 from kortravelmap.infra.feature_geocode_load import address_column_values
 from kortravelmap.infra.feature_geocode_reuse import read_reusable_geo_columns
 from kortravelmap.infra.feature_repo import load_bundles
+from kortravelmap.infra.merge_repo import apply_feature_merge
 from kortravelmap.settings import KorTravelMapSettings
 from tests.integration._db_cleanup import truncate_committed_test_rows
 from tests.integration._tourapi_festival import (
@@ -352,6 +353,71 @@ async def test_unchanged_rows_skip_geo_and_load_exactly_like_a_full_geocode(
     final = await _state(dagster_like_engine, loaded)
     assert {row["geo_data_token"] for row in final.values()} == {TOKEN_B}
     assert {row["road_name_code"] for row in final.values()} == {"115603118999"}
+
+
+async def _claimed(engine: AsyncEngine) -> dict[str, dict[str, Any]]:
+    """natural key별 claim Feature의 상태. alias가 아니라 적재가 쓰는 claim 축으로 읽는다."""
+    async with AsyncSession(engine) as session, session.begin():
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT claim.natural_key, CAST(feature.feature_id AS text) AS feature_id, "
+                    "feature.lifecycle_state, feature.row_revision, feature.address, "
+                    "feature.legal_dong_code, feature.road_name_code, stamp.geo_data_token, "
+                    "stamp.reverse_outcome, stamp.stamped_at "
+                    "FROM provider_sync.provider_feature_identities AS claim "
+                    "JOIN feature.features AS feature USING (feature_id) "
+                    "LEFT JOIN feature.feature_geocode_stamps AS stamp USING (feature_id)"
+                )
+            )
+        ).mappings().all()
+    return {str(row["natural_key"]): dict(row) for row in rows}
+
+
+async def test_a_record_merged_into_another_place_does_not_ask_geo_again(
+    dagster_like_engine: AsyncEngine, migrated_engine: AsyncEngine
+) -> None:
+    """합쳐진 자료의 claim은 ``retired``인 옛 Feature다. 자료가 그대로면 다시 묻지 않는다."""
+    client = AsyncKorTravelMapClient(
+        dagster_like_engine,
+        settings=KorTravelMapSettings(feature_load_curation_lock_wait_seconds=120),
+    )
+    items = [_item(f"M{index}", lat=37.54 + index / 1000) for index in range(3)]
+    await _load_run(client, items, live=_Reverse(), ref=REF_A, stats=GeoCallStats())
+    master, loser, _other = sorted((await _claimed(migrated_engine)).items())
+    async with AsyncSession(migrated_engine) as session, session.begin():
+        await apply_feature_merge(
+            session, master_id=master[1]["feature_id"], loser_id=loser[1]["feature_id"]
+        )
+    merged = await _claimed(migrated_engine)
+    assert merged[loser[0]]["feature_id"] == loser[1]["feature_id"]  # claim은 옮기지 않는다
+    assert merged[loser[0]]["lifecycle_state"] == "retired"
+
+    live = _Reverse()
+    stats = GeoCallStats()
+    produced = await _load_run(client, items, live=live, ref=REF_A, stats=stats)
+
+    assert live.calls == []
+    assert dict(stats.reuse) == {"skipped": 3, "geocoded": 0, "fallback": 0}
+    full = await _transform(items)(_Reverse())
+    assert _comparable(produced) == _comparable(full)
+    reused = await _claimed(migrated_engine)
+    assert reused == merged  # 합쳐진 장소는 되살아나지 않고 주소·스탬프도 그대로다
+    # 같은 자료를 전량 지오코딩해 적재해도 결과가 같다.
+    await client.load_feature_bundles(full, geo=_ctx(REF_A, TOKEN_A))
+    assert await _claimed(migrated_engine) == reused
+
+    # geo 자료가 바뀌면 합쳐진 자료도 다시 묻는다.
+    newer = _Reverse(generation="B")
+    await _load_run(client, items, live=newer, ref=REF_B, stats=GeoCallStats())
+    assert len(newer.calls) == 3
+    # 그 답으로 스탬프가 옮겨 가, 다음 적재는 다시 묻지 않는다.
+    after_release = await _claimed(migrated_engine)
+    assert after_release[loser[0]]["lifecycle_state"] == "retired"
+    assert {row["geo_data_token"] for row in after_release.values()} == {TOKEN_B}
+    again = _Reverse(generation="B")
+    await _load_run(client, items, live=again, ref=REF_B, stats=GeoCallStats())
+    assert again.calls == []
 
 
 async def test_queue_bound_client_reuses_inside_the_executor_transaction(

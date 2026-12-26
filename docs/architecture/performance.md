@@ -517,6 +517,8 @@ PostGIS에서 다음 셋을 검사한다. 기존 integration job(`pytest tests/i
 expected_indexes, no_seq_scan_on=…)` 한 줄을 더한다. 정본 SQL 상수는 `feature_repo`에서
 **읽기만** 하고 재구현하지 않는다. small-fixture에서 planner가 index를 선호하도록
 `seed_hot_query_features`가 features + primary source lineage를 3,200행 규모로 seed·ANALYZE한다.
+표를 채울 때마다 같은 transaction에서 `ANALYZE`를 돌리고 문장마다 한도를 둔다. 빼면 다른 연결의 `ANALYZE`가
+"0행"을 남겼을 때 넣기가 멈춘 것처럼 느려진다.
 
 > **집계 hot query 주의**: category counts처럼 활성 전 행을 훑는 full aggregate는, 공개 notice
 > 감산 필터의 `source_links` NOT EXISTS anti-join이 populated 여야 index를 탄다. 그래서 seed가

@@ -218,7 +218,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: digitie/kor-travel-common
-          ref: b021bf742e74e126792864dd6e6c938caea79df2
+          ref: 265d47d2120295f576ae13cfbdffefcd3d78fd9a
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -260,7 +260,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: unit · api 결과 판정
-        uses: digitie/kor-travel-common/.github/actions/gate@b021bf742e74e126792864dd6e6c938caea79df2
+        uses: digitie/kor-travel-common/.github/actions/gate@265d47d2120295f576ae13cfbdffefcd3d78fd9a
         with:
           needs: ${{ toJSON(needs) }}
 
@@ -284,7 +284,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: digitie/kor-travel-common
-          ref: b021bf742e74e126792864dd6e6c938caea79df2
+          ref: 265d47d2120295f576ae13cfbdffefcd3d78fd9a
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -374,7 +374,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: digitie/kor-travel-common
-          ref: b021bf742e74e126792864dd6e6c938caea79df2
+          ref: 265d47d2120295f576ae13cfbdffefcd3d78fd9a
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -471,7 +471,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: digitie/kor-travel-common
-          ref: b021bf742e74e126792864dd6e6c938caea79df2
+          ref: 265d47d2120295f576ae13cfbdffefcd3d78fd9a
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -573,7 +573,7 @@ jobs:
   policy:
     # 의존성, 채택 범위, 조각, 할 일 원장, migration, 운영 정보 가림, 경보 규칙, 이 파일의 gate 모양을 본다.
     # 무엇을 볼지는 kor-travel-common.policy.toml이 정한다.
-    uses: digitie/kor-travel-common/.github/workflows/policy-check.yml@b021bf742e74e126792864dd6e6c938caea79df2
+    uses: digitie/kor-travel-common/.github/workflows/policy-check.yml@265d47d2120295f576ae13cfbdffefcd3d78fd9a
 
   gate:
     # 필수 검사는 이것 하나다. 다른 job이 모두 성공해야 통과한다. 건너뛴 job은 `changes`가
@@ -596,7 +596,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: digitie/kor-travel-common/.github/actions/gate@b021bf742e74e126792864dd6e6c938caea79df2
+      - uses: digitie/kor-travel-common/.github/actions/gate@265d47d2120295f576ae13cfbdffefcd3d78fd9a
         with:
           needs: ${{ toJSON(needs) }}
           skippable: |

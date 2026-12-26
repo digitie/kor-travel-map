@@ -626,6 +626,25 @@ Compose healthcheck 기준은 다음과 같다.
 `frontend`는 `api`가 `service_healthy`가 된 뒤 시작한다. `docker compose ps`에서
 `api`, `frontend`, `dagster`가 `healthy`인지 확인한 뒤 smoke를 진행한다.
 
+### 4.1 빈 DB를 처음 채우거나 다른 DB로 옮길 때
+
+되돌렸거나 지운 행만 남은 표에 `ANALYZE`(autovacuum 포함)가 돌면 통계에 "0행"이 남는다. 그 상태로 큰 묶음을
+한 transaction에 넣으면 행마다 도는 트리거의 조회가 기본 키를 쓰지 않아, 행이 늘수록 급격히 느려진다. 행이 이미 있는
+표에서는 나타나지 않는다. 트리거를 고치는 일은 T-TRIGGER-LOOKUP-PLANS다.
+
+- 작은 묶음으로 나눠 넣고 묶음마다 commit한다. 첫 묶음 뒤에 `ANALYZE`를 한 번 돌리고 이어서 넣는다.
+- 한 transaction에 넣어야 하면 표를 하나 채울 때마다 같은 transaction에서 그 표를 `ANALYZE`한다. 순서는 `features`,
+  `source_entities`, `source_records`, 그 다음 `source_entity_heads`와 `source_links`다.
+- 덤프로 DB를 옮긴 뒤에는 쓰는 앱을 켜기 전에 DB 전체를 `ANALYZE`한다.
+- 넣는 문장이 평소보다 오래 돌면 아래 조회로 "0행"인 표를 찾는다. 나온 표를 `ANALYZE`한 뒤 다시 넣는다.
+
+```sql
+SELECT oid::regclass, relpages, reltuples
+  FROM pg_class
+ WHERE relkind = 'r' AND reltuples = 0 AND relpages > 0
+   AND relnamespace IN ('feature'::regnamespace, 'provider_sync'::regnamespace);
+```
+
 ## 5. 사전 준비된 로컬 venv smoke 기동
 
 Docker fresh/normal 경로로 application `300`, dedicated metadata DB와 Dagster storage

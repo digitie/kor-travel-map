@@ -805,6 +805,24 @@ FROM generate_series(1, :n) AS g
 """
 
 
+#: 준비 문장 하나의 한도. 평소에는 몇 초면 끝난다. 계획이 나빠지면 시험 묶음의 제한까지 기다리지
+#: 않고 어느 문장인지 드러낸다.
+_SEED_STATEMENT_TIMEOUT = "60s"
+
+
+async def _analyze_seeded(session: AsyncSession, *tables: str) -> None:
+    """방금 넣은 표의 통계를 다음 문장 전에 맞춘다.
+
+    시험은 넣은 행을 되돌리므로 표가 비어 있기 쉽다. 그때 다른 연결의 ``ANALYZE``(autovacuum 포함)가
+    돌면 "0행"이 남고, 행마다 도는 트리거의 조회가 기본 키가 아닌 색인을 처음부터 끝까지 훑는다.
+    이 transaction의 ``ANALYZE``는 자기가 넣은 행을 세고, 끝날 때까지 표의 잠금을 쥐어 다른
+    ``ANALYZE``가 끼어들지 못하게 한다.
+    """
+
+    for table in tables:
+        await session.execute(text(f"ANALYZE {table}"))
+
+
 async def seed_hot_query_features(
     session: AsyncSession,
     *,
@@ -825,18 +843,28 @@ async def seed_hot_query_features(
     """
 
     uuid_namespace = seed_uuid_namespace(feature_id_prefix)
+    previous_timeout = (
+        await session.execute(text("SELECT current_setting('statement_timeout')"))
+    ).scalar_one()
+    await session.execute(text(f"SET LOCAL statement_timeout = '{_SEED_STATEMENT_TIMEOUT}'"))
     await session.execute(
         text(_SEED_FEATURES_SQL),
         {"n": n, "uuid_namespace": uuid_namespace},
     )
+    await _analyze_seeded(session, "feature.features")
     for subtype_sql in (_SEED_PLACE_SUBTYPE_SQL, _SEED_EVENT_SUBTYPE_SQL):
         await session.execute(text(subtype_sql), {"uuid_namespace": uuid_namespace})
     await session.execute(text(_SEED_PERF_PROVIDER_DATASETS_SQL))
     await session.execute(text(_SEED_SOURCE_ENTITIES_SQL), {"n": n})
+    await _analyze_seeded(session, "provider_sync.source_entities")
     await session.execute(text(_SEED_SOURCE_RECORDS_SQL), {"n": n})
+    await _analyze_seeded(session, "provider_sync.source_records")
     await session.execute(text(_SEED_SOURCE_ENTITY_HEADS_SQL), {"n": n})
     await session.execute(
         text(_SEED_SOURCE_LINKS_SQL),
         {"n": n, "uuid_namespace": uuid_namespace},
     )
     await session.execute(text("ANALYZE"))
+    await session.execute(
+        text("SELECT set_config('statement_timeout', :value, true)"), {"value": previous_timeout}
+    )

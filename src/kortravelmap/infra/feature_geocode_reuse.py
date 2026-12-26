@@ -12,7 +12,12 @@
 - 저장 ``coord``의 경도·위도가 bundle 좌표와 정확히 같다 — SQL에서 float8로, 적재가 쓰는
   값(``float(coord.lon)``) 그대로 비교한다(``Decimal``과 float을 Python에서 비교하면 영영 같지
   않다),
-- claim으로 풀린 Feature가 ``active``이고 주소 유도 열에 active override가 없다.
+- 주소 유도 열에 active override가 없다.
+
+Feature의 lifecycle은 보지 않는다. 병합은 source link만 옮기고 claim은 그대로 두므로, 다른 장소에
+합쳐진 자료의 claim은 ``retired``인 옛 Feature를 가리킨다. ``load_bundle``은 주소 열을 쓸지 정할 때
+lifecycle을 보지 않고, 그 Feature에는 이 자료의 좌표로 푼 주소와 스탬프가 남아 있다. ``active``만
+받으면 합쳐진 자료는 적재마다 다시 지오코딩하고 그 답을 버린다.
 
 **읽기 전용이고 fence(``lock_feature_curation_write``)를 잡지 않는다** — ADR-113의 받기 단계(쓰기
 transaction 밖)와 큐 경로의 결합 transaction 어디서 불러도 다른 writer를 막지 않는다. commit은
@@ -89,8 +94,7 @@ SELECT resolved.source_record_key,
    AND record.raw_payload_hash = resolved.raw_payload_hash
   JOIN feature.feature_geocode_stamps AS stamp
     ON stamp.feature_id = feature.feature_id
- WHERE feature.lifecycle_state = 'active'
-   AND stamp.reverse_outcome = 'called'
+ WHERE stamp.reverse_outcome = 'called'
    AND stamp.geo_data_token = CAST(:current_data_token AS text)
    AND feature.coord IS NOT NULL
    AND x_extension.ST_X(feature.coord) = resolved.lon
