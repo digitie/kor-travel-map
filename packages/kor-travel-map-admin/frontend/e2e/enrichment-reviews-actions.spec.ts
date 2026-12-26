@@ -412,7 +412,7 @@ test.describe("admin/enrichment-reviews actions", () => {
       dialog.getByRole("heading", { name: "Visitkorea Detail Festival" }),
     ).toBeVisible();
     await expect(page.getByTestId("enrichment-detail-map")).toBeVisible();
-    await expect(page.getByLabel("enrichment detail source")).toHaveValue(
+    await expect(page.getByRole("combobox", { name: "기록 소스", exact: true })).toHaveValue(
       "visitkorea",
     );
 
