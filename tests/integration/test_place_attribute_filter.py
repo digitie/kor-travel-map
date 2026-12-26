@@ -204,6 +204,107 @@ async def _seed(session: AsyncSession) -> dict[str, str]:
     return ids
 
 
+#: 화면·공개·도형 판정이 갈리는 행. 모두 무장애 속성이 있다.
+#: (이름표, kind, 대표 좌표의 동쪽 치우침(도, None이면 좌표 없음), 공개 상태)
+_EDGES: tuple[tuple[str, str, float | None, str], ...] = (
+    ("pa:edge-outside", "place", 0.05, "published"),
+    ("pa:edge-private", "place", 0.002, "suppressed"),
+    ("pa:edge-no-coord", "place", None, "published"),
+    # 대표 좌표는 화면 밖이고 도형은 화면에 걸친다.
+    ("pa:edge-route", "route", 0.03, "published"),
+    ("pa:edge-area", "area", 0.03, "published"),
+    ("pa:edge-notice", "notice", 0.003, "published"),
+    ("pa:edge-notice-ended", "notice", 0.004, "published"),
+    ("pa:edge-notice-outside", "notice", 0.05, "published"),
+    ("pa:edge-event", "event", 0.005, "published"),
+    ("pa:edge-event-ended", "event", 0.006, "published"),
+)
+
+
+async def _seed_edges(session: AsyncSession) -> dict[str, str]:
+    barrier = await _dataset_id(session, _BARRIER_FREE_DATASET)
+    ids = {label: feature_uuid(label) for label, *_ in _EDGES}
+    for label, kind, east, publication in _EDGES:
+        await session.execute(
+            text(
+                """
+                INSERT INTO feature.features (
+                    feature_id, kind, name, category, coord,
+                    lifecycle_state, publication_state, quality_state, updated_at,
+                    sido_code, sigungu_code, legal_dong_code
+                )
+                VALUES (
+                    :feature_id, :kind, :name, '01040100',
+                    x_extension.ST_SetSRID(x_extension.ST_MakePoint(
+                        CAST(:lon AS double precision), CAST(:lat AS double precision)), 4326),
+                    'active', :publication, 'valid', :updated_at,
+                    '26', '26440', '2644010100'
+                )
+                """
+            ),
+            {
+                "feature_id": ids[label], "kind": kind, "name": f"속성경계 {label}",
+                "lon": None if east is None else _LON + east, "lat": _LAT,
+                "publication": publication, "updated_at": _FETCHED,
+            },
+        )
+        await _link(
+            session, feature_id=ids[label], dataset_id=barrier, entity_id=label, role="enrichment"
+        )
+    shape = {"west": _LON, "east": _LON + 0.03, "south": _LAT, "north": _LAT + 0.001}
+    route, area = ids["pa:edge-route"], ids["pa:edge-area"]
+    for statement, params in (
+        (
+            "INSERT INTO feature.feature_routes "
+            "(feature_id, kind, route_type, geometry_source, geometry_status) "
+            "VALUES (:id, 'route', 'hiking', 'provider', 'present')",
+            {"id": route},
+        ),
+        (
+            "INSERT INTO feature.feature_route_geometries (feature_id, kind, geom) "
+            "VALUES (:id, 'route', x_extension.ST_Multi(x_extension.ST_SetSRID("
+            "x_extension.ST_MakeLine("
+            "x_extension.ST_MakePoint("
+            "CAST(:west AS double precision), CAST(:south AS double precision)), "
+            "x_extension.ST_MakePoint("
+            "CAST(:east AS double precision), CAST(:north AS double precision))), 4326)))",
+            {"id": route, **shape},
+        ),
+        (
+            "INSERT INTO feature.feature_areas "
+            "(feature_id, kind, geom, area_kind, area_square_meters) "
+            "VALUES (:id, 'area', x_extension.ST_Multi(x_extension.ST_MakeEnvelope("
+            "CAST(:west AS double precision), CAST(:south AS double precision), "
+            "CAST(:east AS double precision), CAST(:north AS double precision), 4326)), "
+            "'park', 10)",
+            {"id": area, **shape},
+        ),
+        *(
+            (
+                "INSERT INTO feature.feature_notices "
+                "(feature_id, kind, notice_type, valid_end_time) "
+                "VALUES (:id, 'notice', 'safety', now() + make_interval(days => :days))",
+                {"id": ids[label], "days": days},
+            )
+            for label, days in (
+                ("pa:edge-notice", 1), ("pa:edge-notice-ended", -1), ("pa:edge-notice-outside", 1),
+            )
+        ),
+        *(
+            (
+                "INSERT INTO feature.feature_events (feature_id, kind, event_kind, ends_on) "
+                "VALUES (:id, 'event', 'festival', "
+                "(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul')::date + CAST(:days AS integer))",
+                {"id": ids[label], "days": days},
+            )
+            for label, days in (("pa:edge-event", 2), ("pa:edge-event-ended", -2))
+        ),
+    ):
+        await session.execute(text(statement), params)
+    await session.flush()
+    return ids
+
+
 def _ours(ids: dict[str, str], found: list[str]) -> set[str]:
     reverse = {value: key for key, value in ids.items()}
     return {reverse[value] for value in found if value in reverse}
@@ -492,6 +593,7 @@ class _Recorder:
 async def test_reads_match_the_previous_filter(migrated_session: AsyncSession, read: str) -> None:
     session = migrated_session
     await _seed(session)
+    await _seed_edges(session)
     for codes in (["barrier_free"], ["pet_friendly"], _CODES, ["barrier_free", "no_such_code"]):
         async with session.begin_nested(), as_api_runtime(session):
             current, before = _Recorder(session), _Recorder(session, before=True)
@@ -500,6 +602,67 @@ async def test_reads_match_the_previous_filter(migrated_session: AsyncSession, r
             assert now == await _READS[read](_Recorder(session, scan=True), codes), codes
         assert current.sent
         assert before.sent
+
+
+async def test_edge_rows_keep_their_place(migrated_session: AsyncSession) -> None:
+    """화면 밖·비공개·좌표 없음·도형만 걸침·끝난 것이 각 읽기에서 있어야 할 곳에만 있다."""
+    session = migrated_session
+    await _seed(session)
+    ids = await _seed_edges(session)
+    codes = ["barrier_free"]
+    shapes = {"pa:edge-route", "pa:edge-area"}
+    current = {"pa:edge-notice", "pa:edge-event"}
+    for scan in (False, True):
+        async with session.begin_nested(), as_api_runtime(session):
+            reader = _Recorder(session, scan=scan)
+            mapped = await _READS["map_items"](reader, codes)
+            searched = await _READS["search_bbox"](reader, codes)
+            admin_mapped = await _READS["admin_map"](reader, codes)
+            admin_listed = await _READS["admin_list_by_name"](reader, codes)
+        assert _ours(ids, [str(row["feature_id"]) for row in mapped]) == shapes | current
+        # 범위 검색은 도형이 아니라 대표 좌표로 본다.
+        assert _ours(ids, [item.feature_id for item in searched.items]) == current
+        assert _ours(ids, [str(row["feature_id"]) for row in admin_mapped]) == shapes | current | {
+            "pa:edge-private", "pa:edge-notice-ended", "pa:edge-event-ended",
+        }
+        # 관리 표는 화면이 없다. 끝난 공지만 기본으로 뺀다.
+        assert _ours(ids, [item.feature_id for item in admin_listed.items]) == set(ids) - {
+            "pa:edge-notice-ended"
+        }
+
+
+async def test_attribute_count_matches_the_previous_count(migrated_session: AsyncSession) -> None:
+    """좁은 표에서 세는 새 개수 문장이 종전 개수 문장과 같은 수를 낸다."""
+    session = migrated_session
+    await _seed(session)
+    await _seed_edges(session)
+    before = feature_repo._FEATURE_SEARCH_COUNT_SQL
+    now = feature_repo._FEATURE_SEARCH_COUNT_BY_ATTRIBUTE_SQL
+    probe_max = feature_repo._ATTRIBUTE_PROBE_MAX
+    scan = now.replace(f"<= {probe_max}", "<= 0").replace(f"> {probe_max}", "> 0")
+    assert scan != now
+    seen: set[int] = set()
+    for reach in (0.0045, 0.01, 0.06):
+        for kinds in (None, ["place"], ["route", "area"], ["notice"], ["event"]):
+            for categories in (None, ["01040100"], ["02010100"]):
+                for codes in (["barrier_free"], ["pet_friendly"], _CODES):
+                    binds: dict[str, Any] = {
+                        "q": None, "bbox_enabled": True,
+                        "min_lon": _LON - reach, "max_lon": _LON + reach,
+                        "min_lat": _LAT - reach, "max_lat": _LAT + reach,
+                        "kinds": kinds, "categories": categories, "attributes": codes,
+                    }
+                    counts = [
+                        (
+                            await session.execute(
+                                text(sql), {name: binds[name] for name in text(sql)._bindparams}
+                            )
+                        ).scalar_one()
+                        for sql in (before, now, scan)
+                    ]
+                    assert len(set(counts)) == 1, (binds, counts)
+                    seen.add(counts[0])
+    assert len(seen) >= 4  # 0끼리만 비교하지 않았다
 
 
 async def test_attribute_filter_plan_ignores_work_mem(migrated_session: AsyncSession) -> None:
@@ -521,6 +684,43 @@ async def test_attribute_filter_plan_ignores_work_mem(migrated_session: AsyncSes
                    CAST(:lat AS double precision)), 4326),
                'active', 'published', 'valid', :ts, '26', '26440', '2644010100'
         FROM generate_series(1, 20000) AS n
+        """,
+        # 장소가 아닌 갈래도 행이 충분해야 "종류 색인으로 다 읽고 거르기"가 싸 보이지 않는다.
+        """
+        INSERT INTO feature.features (
+            feature_id, kind, name, category, coord,
+            lifecycle_state, publication_state, quality_state, updated_at
+        )
+        SELECT CAST(md5('pa-plan-other:' || n) AS uuid),
+               (ARRAY['notice', 'route', 'area'])[1 + n % 3], '속성계획 ' || n, '01040100',
+               x_extension.ST_SetSRID(x_extension.ST_MakePoint(
+                   CAST(:lon AS double precision) + n * 1e-7,
+                   CAST(:lat AS double precision)), 4326),
+               'active', 'published', 'valid', :ts
+        FROM generate_series(1, 15000) AS n
+        """,
+        """
+        INSERT INTO feature.feature_notices (feature_id, kind, notice_type)
+        SELECT feature_id, 'notice', 'safety' FROM feature.features
+        WHERE kind = 'notice' AND name LIKE '속성계획 %'
+        """,
+        """
+        INSERT INTO feature.feature_routes
+            (feature_id, kind, route_type, geometry_source, geometry_status)
+        SELECT feature_id, 'route', 'hiking', 'provider', 'present' FROM feature.features
+        WHERE kind = 'route' AND name LIKE '속성계획 %'
+        """,
+        """
+        INSERT INTO feature.feature_route_geometries (feature_id, kind, geom)
+        SELECT feature_id, 'route', x_extension.ST_Multi(x_extension.ST_MakeLine(
+            coord, x_extension.ST_Translate(coord, 0.001, 0.001)))
+        FROM feature.features WHERE kind = 'route' AND name LIKE '속성계획 %'
+        """,
+        """
+        INSERT INTO feature.feature_areas (feature_id, kind, geom, area_kind, area_square_meters)
+        SELECT feature_id, 'area', x_extension.ST_Multi(x_extension.ST_Expand(coord, 0.001)),
+               'park', 10
+        FROM feature.features WHERE kind = 'area' AND name LIKE '속성계획 %'
         """,
         """
         INSERT INTO provider_sync.source_entities (
@@ -544,6 +744,7 @@ async def test_attribute_filter_plan_ignores_work_mem(migrated_session: AsyncSes
     for table in (
         "feature.features", "feature.feature_cluster_points", "feature.dataset_place_attributes",
         "provider_sync.source_entities", "provider_sync.source_links",
+        "feature.feature_notices", "feature.feature_route_geometries", "feature.feature_areas",
     ):
         await session.execute(text(f"ANALYZE {table}"))
 
@@ -565,5 +766,15 @@ async def test_attribute_filter_plan_ignores_work_mem(migrated_session: AsyncSes
                 # 속성 장소 집합은 갈래 수·크기와 상관없이 CTE에서 한 번만 만든다.
                 assert plan.count("CTE attribute_features\n") == 1, f"{name} {work_mem}\n{plan}"
                 assert plan.count("attribute_code = ANY (") == 1, f"{name} {work_mem}\n{plan}"
-                by_id = "feature_id = ANY ((InitPlan" in plan
-                assert by_id or "width_bucket" in plan, f"{name} {work_mem}\n{plan}"
+                by_id = "feature_id = ANY ((InitPlan"
+                arms = sql.count("= ANY (CAST((SELECT ids FROM attribute_features) AS uuid[]))")
+                if not arms:
+                    assert "width_bucket" in plan, f"{name} {work_mem}\n{plan}"
+                    continue
+                # 속성 장소에서 출발하는 갈래는 모두 색인으로 찾는다. 거르는 조건이 되면 행마다
+                # 배열을 처음부터 훑는다.
+                lines = [line.strip() for line in plan.splitlines() if by_id in line]
+                found = [line for line in lines if line.startswith("Index Cond:")]
+                assert len(found) >= arms, f"{name} {work_mem}\n{plan}"
+                filters = [line for line in lines if "Filter:" in line]
+                assert not filters, f"{name} {work_mem}\n{plan}"
