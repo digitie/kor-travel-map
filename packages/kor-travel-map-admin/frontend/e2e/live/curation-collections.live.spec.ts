@@ -346,7 +346,7 @@ test.describe("공식 큐레이션 collection live", () => {
 
     await page.getByLabel("테마 필터").selectOption("korean-tourism-100");
     await page
-      .getByLabel("POI명 또는 큐레이션 제목 필터")
+      .getByLabel("POI명 또는 큐레이션 제목 검색")
       .fill(group.feature.name);
     const marker = page.getByRole("button", {
       name: `${group.feature.name} (place)`,

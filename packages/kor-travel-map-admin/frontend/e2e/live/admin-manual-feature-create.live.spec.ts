@@ -48,7 +48,7 @@ test.describe("M01/M02 admin 수동 Feature 생성 live acceptance", () => {
     const fill = async () => {
       await page.goto("/admin/features/new");
       await page
-        .getByRole("textbox", { name: "create name", exact: true })
+        .getByRole("textbox", { name: "이름", exact: true })
         .fill(name);
       await page
         .getByRole("textbox", { name: "사유", exact: true })

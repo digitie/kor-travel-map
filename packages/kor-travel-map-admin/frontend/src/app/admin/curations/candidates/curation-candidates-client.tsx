@@ -434,7 +434,7 @@ function CandidateDetail({ candidate }: { candidate: ThemeCandidate }) {
             일치 근거
           </h3>
           <JsonViewer
-            aria-label="match evidence"
+            aria-label="일치 근거"
             copyable
             maxHeight="sm"
             value={candidate.match_evidence ?? {}}
@@ -445,7 +445,7 @@ function CandidateDetail({ candidate }: { candidate: ThemeCandidate }) {
             적용된 Feature 상세
           </h3>
           <JsonViewer
-            aria-label="effective feature detail"
+            aria-label="적용된 Feature 상세"
             copyable
             maxHeight="sm"
             value={candidate.feature_detail ?? {}}

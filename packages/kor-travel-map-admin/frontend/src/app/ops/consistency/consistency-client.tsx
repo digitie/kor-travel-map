@@ -319,7 +319,6 @@ export function ConsistencyClient() {
             actions={
               <FilterField label="상태">
                 <NativeSelect
-                  aria-label="issue status"
                   size="sm"
                   value={status}
                   onChange={(event) =>

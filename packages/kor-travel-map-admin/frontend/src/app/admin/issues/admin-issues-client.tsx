@@ -442,7 +442,7 @@ function IssueDetailPanel({ issueId }: { issueId: string | null }) {
                 layout="inline"
               />
               <JsonViewer
-                aria-label="feature address"
+                aria-label="Feature 주소"
                 maxHeight="sm"
                 value={feature.address}
               />
@@ -456,7 +456,7 @@ function IssueDetailPanel({ issueId }: { issueId: string | null }) {
           </summary>
           <div className="mt-3">
             <JsonViewer
-              aria-label="issue payload"
+              aria-label="원문 자료"
               copyable
               value={issue.payload}
             />
@@ -962,7 +962,6 @@ function AdminIssuesClientView({
           </FilterField>
           <FilterField className="w-40" label="provider dataset ID">
             <Input
-              aria-label="issue provider dataset ID"
               inputMode="numeric"
               min="1"
               type="number"
@@ -974,7 +973,6 @@ function AdminIssuesClientView({
           </FilterField>
           <FilterField className="w-56" label="Feature ID">
             <Input
-              aria-label="issue feature id"
               className="font-mono"
               value={featureId}
               onChange={(event) =>
@@ -994,7 +992,6 @@ function AdminIssuesClientView({
           </FilterField>
           <FilterField label="페이지 크기">
             <NativeSelect
-              aria-label="issue page size"
               value={String(pageSize)}
               onChange={(event) =>
                 changeFilters({

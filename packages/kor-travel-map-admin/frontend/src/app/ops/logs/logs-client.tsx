@@ -260,7 +260,7 @@ function LogsTabs({ tab, initialLevel, showLogs, showCalls, canTail }: {
           <FilterBar>
             <FilterField label="요청 번호">
               <Input
-                aria-label="system log request ID"
+                aria-label="실시간 로그 요청 번호"
                 value={logs.requestId}
                 onChange={(event) => logs.changeRequestId(event.target.value)}
               />
@@ -294,13 +294,13 @@ function CallsTab({ refreshKey, showLogs }: { refreshKey: number; showLogs: bool
     <TabsContent className="mt-4 space-y-4" value="api">
       <FilterBar>
         <FilterField label="방식">
-          <Input aria-label="api log method" value={method} onChange={(event) => setMethod(event.target.value)} />
+          <Input value={method} onChange={(event) => setMethod(event.target.value)} />
         </FilterField>
         <FilterField label="경로">
-          <Input aria-label="api log path" value={route} onChange={(event) => setRoute(event.target.value)} />
+          <Input value={route} onChange={(event) => setRoute(event.target.value)} />
         </FilterField>
         <FilterField label="최소 상태 코드">
-          <Input aria-label="api log min status" aria-invalid={!calls} inputMode="numeric" value={status} onChange={(event) => setStatus(event.target.value)} />
+          <Input aria-invalid={!calls} inputMode="numeric" value={status} onChange={(event) => setStatus(event.target.value)} />
         </FilterField>
       </FilterBar>
       {!calls ? (

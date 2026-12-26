@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { travelPlaceLabel } from "@/lib/travel-map";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { featureKindLabel } from "@/lib/feature-kind-label";
+import { placeKindLabel } from "@/lib/place-kind-label";
 
 type DetailRecord = Record<string, unknown>;
 
@@ -330,6 +331,7 @@ function MoisPlaceDetailPanel({ feature }: { feature: FeatureKindDetail }) {
   const food = objectValue(facilityInfo, "food");
   const medical = objectValue(facilityInfo, "medical");
   const cultureSports = objectValue(facilityInfo, "culture_sports");
+  const placeKind = textValue(detail, "place_kind");
 
   return (
     <PanelShell description="행정안전부 지방행정 인허가 상세" title="인허가 장소">
@@ -343,7 +345,7 @@ function MoisPlaceDetailPanel({ feature }: { feature: FeatureKindDetail }) {
             ["인허가일", textValue(detail, "license_date")],
             ["관리번호", textValue(payload, "mng_no"), { mono: true }],
             ["개방자치단체", textValue(payload, "opn_authority_code"), { mono: true }],
-            ["place_kind", textValue(detail, "place_kind"), { mono: true }],
+            ["장소 종류", placeKind === null ? null : placeKindLabel(placeKind)],
             ["카테고리", feature.category, { mono: true }],
             ["MOIS 분류", textValue(facilityInfo, "category")],
             ["service_slug", textValue(facilityInfo, "service_slug"), { mono: true }],

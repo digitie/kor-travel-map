@@ -57,6 +57,7 @@ import os
 import re
 import unicodedata
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -153,7 +154,7 @@ from kortravelmap.infra.search_prominence_repo import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from collections.abc import AsyncIterator, Collection, Iterable, Mapping, Sequence
 
     from sqlalchemy.engine import Connection, ExceptionContext, Transaction
     from sqlalchemy.orm import SessionTransaction
@@ -2478,17 +2479,18 @@ def bbox_arm_binds(
     }
 
 
-async def _bbox_rows(
-    session: AsyncSession, sql: str, params: dict[str, Any], *, plan_sql: str
-) -> list[dict[str, Any]]:
-    """bbox 목록·묶음 조회 한 번. 계획 설정을 켜고 조회한 뒤 되돌린다.
+@asynccontextmanager
+async def _plan_settings(session: AsyncSession, plan_sql: str | None) -> AsyncIterator[None]:
+    """안에서 부르는 조회 동안만 계획 설정을 켠다. ``None``이면 아무것도 바꾸지 않는다.
 
     설정은 transaction 안에서만 산다. 실패하면 되돌리지 않는 까닭은
     ``_CLUSTER_HASH_AGGREGATE_ON_SQL`` 위 주석.
     """
+    if plan_sql is None:
+        yield
+        return
     prior = (await session.execute(text(plan_sql))).one()
-    result = await session.execute(text(sql), params)
-    rows = [dict(row) for row in result.mappings().all()]
+    yield
     await session.execute(
         text(_CLUSTER_HASH_AGGREGATE_OFF_SQL),
         {
@@ -2496,7 +2498,15 @@ async def _bbox_rows(
             "prior_plan_cache_mode": prior.prior_plan_cache_mode,
         },
     )
-    return rows
+
+
+async def _bbox_rows(
+    session: AsyncSession, sql: str, params: dict[str, Any], *, plan_sql: str
+) -> list[dict[str, Any]]:
+    """bbox 목록·묶음 조회 한 번. 계획 설정을 켜고 조회한 뒤 되돌린다."""
+    async with _plan_settings(session, plan_sql):
+        result = await session.execute(text(sql), params)
+        return [dict(row) for row in result.mappings().all()]
 
 
 async def cluster_features_in_bbox(
@@ -3752,6 +3762,22 @@ _NEARBY_COORD_SQL_BY_SORT: Final[dict[str, str]] = {
     sort: _nearby_sql("coord", sort=sort) for sort in _NEARBY_SORT_PARTS
 }
 _NEARBY_COORD_DISTANCE_SQL: Final[str] = _NEARBY_COORD_SQL_BY_SORT["distance"]
+
+#: 반경을 덮는 4326 도형. 좁은 표에는 4326 좌표만 있다. 5179의 직선은 4326에서 조금 휘므로 변을
+#: 나누고 여유를 두어, 반경 안의 장소를 빠뜨리지 않게 한다. 정확한 거리는 본문이 본다.
+_NEARBY_ENVELOPE_SQL: Final[str] = (
+    "(SELECT x_extension.ST_Transform(x_extension.ST_Segmentize("
+    "x_extension.ST_Expand(o.pt_5179, o.radius_m * 1.01 + 10), o.radius_m / 4 + 10), 4326)"
+    " FROM origin AS o)"
+)
+#: 속성을 요청했을 때 쓰는 nearby 문장. (중심 종류, 정렬) → SQL.
+_NEARBY_BY_ATTRIBUTE_SQL: Final[dict[tuple[str, str], str]] = {
+    (origin, sort): attribute_driven_sql(
+        _nearby_sql(origin, sort=sort), envelope=_NEARBY_ENVELOPE_SQL
+    )
+    for origin in _NEARBY_ORIGINS
+    for sort in _NEARBY_SORT_PARTS
+}
 
 # snapshot retirement — 주어진 (provider, dataset_key, source_entity_type)의
 # **primary source**로 적재된 feature 중, snapshot source_entity_id 집합에 없는
@@ -9911,8 +9937,8 @@ async def search_features(
     region_params = _search_region_params(region, arms)
     score_sql, score_count_sql = _search_score_sql(region, arms)
     attribute_filter = list(contract.attributes) if contract.attributes is not None else None
+    by_attribute = attribute_filter is not None and not q_enabled
     if not q_enabled:
-        by_attribute = attribute_filter is not None
         score_sql = _FEATURE_SEARCH_BY_ATTRIBUTE_SQL if by_attribute else _FEATURE_SEARCH_BY_ID_SQL
         score_count_sql = (
             _FEATURE_SEARCH_COUNT_BY_ATTRIBUTE_SQL if by_attribute else _FEATURE_SEARCH_COUNT_SQL
@@ -9920,66 +9946,37 @@ async def search_features(
     effective_limit = contract.page_size
     # 공개 읽기 마감(T-READ-03): 별칭·지역 전처리가 쓴 시간을 빼고 본 질의 상한을 다시 건다.
     await apply_public_read_budget(session)
-    rows = (
-        (
-            await session.execute(
-                text(score_sql),
-                {
-                    **region_params,
-                    "q": contract.q,
-                    "q_compact": q_compact,
-                    "alias_name": alias_name,
-                    "alias_compact": search_alias_key(alias_name) if alias_name else None,
-                    "intent_categories": intent_categories,
-                    "bracket_like": bracket_like,
-                    "bbox_enabled": contract.bbox is not None,
-                    "min_lon": min_lon,
-                    "min_lat": min_lat,
-                    "max_lon": max_lon,
-                    "max_lat": max_lat,
-                    "kinds": list(contract.kinds) if contract.kinds is not None else None,
-                    "categories": (
-                        list(contract.categories)
-                        if contract.categories is not None
-                        else None
-                    ),
-                    "attributes": attribute_filter,
-                    "limit_plus_one": effective_limit + 1,
-                    **cursor_params,
-                },
-            )
+    params = {
+        **region_params,
+        "q": contract.q,
+        "q_compact": q_compact,
+        "alias_name": alias_name,
+        "alias_compact": search_alias_key(alias_name) if alias_name else None,
+        "intent_categories": intent_categories,
+        "bracket_like": bracket_like,
+        "bbox_enabled": contract.bbox is not None,
+        "min_lon": min_lon,
+        "min_lat": min_lat,
+        "max_lon": max_lon,
+        "max_lat": max_lat,
+        "kinds": list(contract.kinds) if contract.kinds is not None else None,
+        "categories": list(contract.categories) if contract.categories is not None else None,
+        "attributes": attribute_filter,
+    }
+
+    # 같은 연결에서 되풀이하면 범위와 속성을 모르는 generic plan으로 바뀌어 느려진다.
+    plan_sql = _BBOX_CUSTOM_PLAN_ON_SQL if by_attribute else None
+    async with _plan_settings(session, plan_sql):
+        result = await session.execute(
+            text(score_sql), {**params, "limit_plus_one": effective_limit + 1, **cursor_params}
         )
-        .mappings()
-        .all()
-    )
+        rows = result.mappings().all()
     total_count: int | None = None
     if contract.include_total:
         await apply_public_read_budget(session)
-        count_result = await session.execute(
-            text(score_count_sql),
-            {
-                **region_params,
-                "q": contract.q,
-                "q_compact": q_compact,
-                "alias_name": alias_name,
-                "alias_compact": search_alias_key(alias_name) if alias_name else None,
-                "intent_categories": intent_categories,
-                "bracket_like": bracket_like,
-                "bbox_enabled": contract.bbox is not None,
-                "min_lon": min_lon,
-                "min_lat": min_lat,
-                "max_lon": max_lon,
-                "max_lat": max_lat,
-                "kinds": list(contract.kinds) if contract.kinds is not None else None,
-                "categories": (
-                    list(contract.categories)
-                    if contract.categories is not None
-                    else None
-                ),
-                "attributes": attribute_filter,
-            },
-        )
-        total_count = int(count_result.scalar_one())
+        async with _plan_settings(session, plan_sql):
+            count_result = await session.execute(text(score_count_sql), params)
+            total_count = int(count_result.scalar_one())
     items = tuple(_search_row(row) for row in rows[:effective_limit])
     next_cursor = (
         _encode_search_cursor(
@@ -10091,6 +10088,47 @@ def _normalized_attributes(values: Sequence[str] | None) -> list[str] | None:
     return list(normalized) if normalized is not None else None
 
 
+#: 이보다 넓은 반경에서 흔한 속성을 거리순으로 볼 때는 속성이 아니라 가까운 장소에서 출발한다.
+_NEARBY_FROM_ATTRIBUTE_MAX_RADIUS_M: Final[float] = 10_000.0
+
+
+async def _nearby_rows(
+    session: AsyncSession,
+    origin: str,
+    *,
+    sort: str,
+    radius_m: float | None,
+    params: dict[str, Any],
+) -> Sequence[RowMapping]:
+    """nearby page 한 번. 속성을 요청하면 대개 속성 장소에서 출발한다.
+
+    흔한 속성 하나로 넓은 반경을 거리순으로 볼 때만 종전대로 가까운 장소부터 읽는다. 반경 안의 속성
+    장소를 모두 보는 것보다 page가 찰 때까지만 읽는 편이 싸다. 틀리게 골라도 결과는 같다.
+    ``radius_m``이 ``None``이면 대상이 정한 반경이고, 좁다고 본다.
+
+    거르는 값이 있으면 요청마다 계획을 새로 세운다. 값을 모르는 generic plan은 같은 연결에서
+    되풀이할 때 드문 값에 맞지 않는 계획으로 바뀐다.
+    """
+    codes = params["attributes"]
+    wide = radius_m is not None and radius_m > _NEARBY_FROM_ATTRIBUTE_MAX_RADIUS_M
+    from_nearest = codes is None or (
+        sort == "distance"
+        and wide
+        and len(codes) == 1
+        and await is_common_attribute(session, codes[0])
+    )
+    if codes is not None:
+        # 공개 읽기 마감: 속성을 확인하느라 쓴 시간을 빼고 본 조회의 상한을 다시 건다.
+        await apply_public_read_budget(session)
+    if not from_nearest:
+        sql = _NEARBY_BY_ATTRIBUTE_SQL[origin, sort]
+    else:
+        sql = (_NEARBY_SQL_BY_SORT if origin == "target" else _NEARBY_COORD_SQL_BY_SORT)[sort]
+    filtered = any(params[name] for name in ("attributes", "kinds", "categories", "providers"))
+    async with _plan_settings(session, _BBOX_CUSTOM_PLAN_ON_SQL if filtered else None):
+        return (await session.execute(text(sql), params)).mappings().all()
+
+
 async def features_nearby_poi_cache_target(
     session: AsyncSession,
     *,
@@ -10120,24 +10158,21 @@ async def features_nearby_poi_cache_target(
     if limit <= 0:
         raise ValueError("limit must be greater than 0")
     effective_limit = min(limit, 500)
-    rows = (
-        (
-            await session.execute(
-                text(_NEARBY_SQL_BY_SORT[sort]),
-                {
-                    "target_id": target_id,
-                    "radius_km": radius_km,
-                    "kinds": _normalized_filter(kinds),
-                    "categories": _normalized_filter(categories),
-                    "providers": _normalized_filter(providers),
-                    "attributes": _normalized_attributes(attributes),
-                    "limit_plus_one": effective_limit + 1,
-                    **_nearby_cursor_params(cursor, sort=sort),
-                },
-            )
-        )
-        .mappings()
-        .all()
+    rows = await _nearby_rows(
+        session,
+        "target",
+        sort=sort,
+        radius_m=None if radius_km is None else radius_km * 1000.0,
+        params={
+            "target_id": target_id,
+            "radius_km": radius_km,
+            "kinds": _normalized_filter(kinds),
+            "categories": _normalized_filter(categories),
+            "providers": _normalized_filter(providers),
+            "attributes": _normalized_attributes(attributes),
+            "limit_plus_one": effective_limit + 1,
+            **_nearby_cursor_params(cursor, sort=sort),
+        },
     )
     items = tuple(_nearby_row(row) for row in rows[:effective_limit])
     next_cursor = (
@@ -10180,25 +10215,22 @@ async def features_nearby(
     if limit <= 0:
         raise ValueError("limit must be greater than 0")
     effective_limit = min(limit, 500)
-    rows = (
-        (
-            await session.execute(
-                text(_NEARBY_COORD_SQL_BY_SORT[sort]),
-                {
-                    "lon": lon,
-                    "lat": lat,
-                    "radius_m": radius_m,
-                    "kinds": _normalized_filter(kinds),
-                    "categories": _normalized_filter(categories),
-                    "providers": _normalized_filter(providers),
-                    "attributes": _normalized_attributes(attributes),
-                    "limit_plus_one": effective_limit + 1,
-                    **_nearby_cursor_params(cursor, sort=sort),
-                },
-            )
-        )
-        .mappings()
-        .all()
+    rows = await _nearby_rows(
+        session,
+        "coord",
+        sort=sort,
+        radius_m=radius_m,
+        params={
+            "lon": lon,
+            "lat": lat,
+            "radius_m": radius_m,
+            "kinds": _normalized_filter(kinds),
+            "categories": _normalized_filter(categories),
+            "providers": _normalized_filter(providers),
+            "attributes": _normalized_attributes(attributes),
+            "limit_plus_one": effective_limit + 1,
+            **_nearby_cursor_params(cursor, sort=sort),
+        },
     )
     items = tuple(_nearby_row(row) for row in rows[:effective_limit])
     next_cursor = (

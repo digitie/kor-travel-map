@@ -119,6 +119,12 @@ def _driven_sql() -> dict[str, tuple[str, str]]:
             admin_feature_repo._ADMIN_FEATURES_IN_BBOX_SQL,
         ),
     }
+    nearby = {
+        "target": feature_repo._NEARBY_SQL_BY_SORT,
+        "coord": feature_repo._NEARBY_COORD_SQL_BY_SORT,
+    }
+    for (origin, sort), driven in feature_repo._NEARBY_BY_ATTRIBUTE_SQL.items():
+        pairs[f"nearby {origin} {sort}"] = (driven, nearby[origin][sort])
     for sort in sorted(admin_feature_repo._ADMIN_FEATURE_SORT_KEYS):
         pairs[f"admin list {sort}"] = (
             admin_feature_repo._admin_features_sql(sort=sort, order="asc", attribute_filter=True),

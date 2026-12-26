@@ -271,6 +271,12 @@ def _attribute_driven_arguments(module: Any, _builder: Any) -> list[dict[str, An
             module._FEATURES_IN_BBOX_WITH_GEOMETRY_SQL,
             module._FEATURE_SEARCH_BY_ID_SQL,
         )
+    ] + [
+        {
+            "sql": module._nearby_sql(**nearby),
+            "envelope": module._NEARBY_ENVELOPE_SQL,
+        }
+        for nearby in _nearby_arguments(module, _builder)
     ]
 
 

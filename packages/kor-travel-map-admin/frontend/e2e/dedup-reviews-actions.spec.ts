@@ -497,7 +497,7 @@ test.describe("admin/dedup-reviews actions", () => {
 
     // 결정 후 refetch에서도 행이 유지되도록 status 필터를 'all'로 바꾼다(enrichment-reviews
     // 패턴) — 기본 'pending' 필터면 accepted record가 목록에서 빠진다.
-    await page.getByLabel("dedup status").selectOption("all");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("all");
 
     const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
     await expect(row).toBeVisible();
@@ -534,7 +534,7 @@ test.describe("admin/dedup-reviews actions", () => {
     await page.goto("/admin/features/dedup-reviews");
     // 결정 후 refetch에서도 행이 유지되도록 'all'로 전환(기본 'pending' 필터면 rejected
     // record가 목록에서 빠져 '완료'를 못 본다).
-    await page.getByLabel("dedup status").selectOption("all");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("all");
     const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
     await expect(row).toBeVisible();
 
@@ -578,7 +578,7 @@ test.describe("admin/dedup-reviews actions", () => {
     await page.goto("/admin/features/dedup-reviews");
     // 병합 후 refetch에서도 행이 유지되도록 'all'로 전환(기본 'pending' 필터면 merged
     // record가 목록에서 빠져 '완료'를 못 본다).
-    await page.getByLabel("dedup status").selectOption("all");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("all");
     const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
     await expect(row).toBeVisible();
 
@@ -686,7 +686,7 @@ test.describe("admin/dedup-reviews actions", () => {
     // 병합 settle 후 refetch에서도 row1이 유지되도록 'all'로 전환(기본 'pending' 필터면
     // merged record가 목록에서 빠져 '완료'를 못 본다). 'all'은 byStatus.pending 행 집합을
     // status param 없이 그대로 반환한다(rowsForStatus(null) → base).
-    await page.getByLabel("dedup status").selectOption("all");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("all");
     const row1 = page.getByRole("row", { name: /DEDUP_A_alpha/ });
     const row2 = page.getByRole("row", { name: /DEDUP_A_gamma/ });
     await expect(row1).toBeVisible();
@@ -923,14 +923,14 @@ test.describe("admin/dedup-reviews actions", () => {
     ).toBeVisible();
 
     // 'merged' 선택 → queryKey 변경 → 마지막 GET의 status=['merged'].
-    await page.getByLabel("dedup status").selectOption("merged");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("merged");
     await expect(page.getByText("DEDUP_A_merged")).toBeVisible();
     await expect
       .poll(() => handle.requests.lastListUrl?.searchParams.getAll("status"))
       .toEqual(["merged"]);
 
     // 'all' → status: undefined → 마지막 GET에 status param 없음(센티넬은 param 미전송).
-    await page.getByLabel("dedup status").selectOption("all");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("all");
     await expect(
       page.getByRole("row", { name: /DEDUP_A_alpha/ }),
     ).toBeVisible();
@@ -971,16 +971,16 @@ test.describe("admin/dedup-reviews actions", () => {
     });
 
     await page.goto("/admin/features/dedup-reviews");
-    await page.getByLabel("dedup search").fill("filter");
-    await page.getByLabel("dedup kind").selectOption("place");
+    await page.getByRole("textbox", { name: "검색", exact: true }).fill("filter");
+    await page.getByRole("combobox", { name: "종류", exact: true }).selectOption("place");
     await page.getByLabel("제공자", { exact: true }).fill("python-mois-api");
     await page.getByLabel("제공자", { exact: true }).press("Enter");
     await page.getByLabel("데이터셋", { exact: true }).fill("mois_license");
     await page.getByLabel("데이터셋", { exact: true }).press("Enter");
     await page.getByLabel("카테고리", { exact: true }).fill("02020101");
     await page.getByLabel("카테고리", { exact: true }).press("Enter");
-    await page.getByLabel("dedup score filter").selectOption("high");
-    await page.getByLabel("dedup page size").selectOption("25");
+    await page.getByRole("combobox", { name: "점수", exact: true }).selectOption("high");
+    await page.getByRole("combobox", { name: "페이지 크기", exact: true }).selectOption("25");
 
     await expect(
       page.getByRole("row", { name: /DEDUP_A_filter/ }),
@@ -1032,7 +1032,7 @@ test.describe("admin/dedup-reviews actions", () => {
     });
 
     await page.goto("/admin/features/dedup-reviews");
-    await page.getByLabel("dedup page size").selectOption("25");
+    await page.getByRole("combobox", { name: "페이지 크기", exact: true }).selectOption("25");
 
     // keyset CursorPager: 첫 페이지/다음만, 요약은 `page N · 총 X건 · 이 페이지 Y개`.
     await expect(
@@ -1261,7 +1261,7 @@ test.describe("admin/dedup-reviews 운영자", () => {
     const identity = page.getByTestId("map-admin-identity");
     await expect(identity).toContainText("운영자");
     await expect(identity).not.toContainText("관리자");
-    await page.getByLabel("dedup status").selectOption("all");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("all");
 
     const row = page.getByRole("row", { name: /DEDUP_A_alpha/ });
     await expect(row.getByRole("button", { name: "중복 표시" })).toBeVisible();

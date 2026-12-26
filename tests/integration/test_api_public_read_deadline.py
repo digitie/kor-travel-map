@@ -26,6 +26,7 @@ from kortravelmap.api.settings import ApiSettings
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from kortravelmap.infra import feature_repo
 from kortravelmap.infra.db import make_async_engine
 from kortravelmap.infra.public_read_budget import apply_public_read_budget
 
@@ -201,6 +202,51 @@ async def test_public_search_route_runs_under_budget(one_conn_engine: AsyncEngin
         response = await client.get("/v1/features/search", params={"q": "서울 맛집"})
     assert response.status_code == 200, response.text
     assert _checked_out(one_conn_engine) == 0
+
+
+@pytest.mark.parametrize("attribute", [None, "barrier_free"])
+async def test_slow_nearby_tells_the_user_and_returns_the_connection(
+    one_conn_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, attribute: str | None
+) -> None:
+    """넓은 반경의 이름순처럼 오래 걸리는 주변 조회. 마감에 끊고 사용자가 읽을 안내를 준다."""
+    slow = "SELECT pg_sleep(60)"
+    limits: list[int | None] = []
+
+    async def record_limit(session: AsyncSession) -> int | None:
+        limits.append(await apply_public_read_budget(session))
+        return limits[-1]
+
+    monkeypatch.setattr(feature_repo, "apply_public_read_budget", record_limit)
+    monkeypatch.setitem(feature_repo._NEARBY_COORD_SQL_BY_SORT, "name", slow)
+    monkeypatch.setitem(feature_repo._NEARBY_BY_ATTRIBUTE_SQL, ("coord", "name"), slow)
+    params: dict[str, Any] = {"lon": 127.0, "lat": 37.5, "radius_m": 30_000, "sort": "name"}
+    if attribute is not None:
+        params["attribute"] = attribute
+    async with _client(_app(public_read_budget_ms=2000)) as client:
+        response = await client.get("/v1/features/nearby", params=params)
+        # 이 code는 DB가 문장을 끊었을 때만 나온다. 끊지 못했으면 60초 뒤 다른 오류가 난다.
+        assert response.status_code == 503, response.text
+        body = response.json()
+        assert body["code"] == "READ_TIMEOUT"
+        assert "범위를 줄이거나" in body["detail"]
+        # 속성을 확인한 뒤에는 남은 시간(마감에서 여유 0.3초를 뺀 것보다 짧다)을 다시 건다.
+        assert len(limits) == (0 if attribute is None else 1)
+        assert all(limit is not None and limit < 1700 for limit in limits)
+        assert _checked_out(one_conn_engine) == 0
+        follow_up = await client.get("/v1/features/__t03/plain")
+    assert follow_up.status_code == 200
+    async with one_conn_engine.connect() as connection:
+        # 끊긴 조회의 계획 설정이 연결에 남지 않는다.
+        mode = await connection.execute(text("SHOW plan_cache_mode"))
+        assert mode.scalar_one() == "auto"
+        # 취소한 문장이 DB에서 계속 돌지 않는다.
+        running = await connection.execute(
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE state = 'active' AND query = 'SELECT pg_sleep(60)'"
+            )
+        )
+        assert running.scalar_one() == 0
 
 
 async def test_batch_statement_cancel_is_read_timeout(

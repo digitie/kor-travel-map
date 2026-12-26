@@ -1269,7 +1269,7 @@ function CurationCollectionTable({
                       {item.feature_id ? null : (
                         <div className="flex flex-col gap-1">
                           <FormField
-                            aria-label={`${item.place_name} Feature 연결`}
+                            aria-label={`${item.place_name} 연결할 Feature ID`}
                             label="연결할 Feature ID"
                             labelClassName="sr-only"
                             placeholder="Feature ID"

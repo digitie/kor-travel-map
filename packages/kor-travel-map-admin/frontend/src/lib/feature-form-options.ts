@@ -65,12 +65,13 @@ export function withCurrentOption(
   options: readonly { value: string; label: string }[],
   value: string,
   fallbackLabel = "현재 값",
+  currentLabel: (value: string) => string = (current) => current,
 ) {
   const current = value.trim();
   if (current.length === 0 || options.some((option) => option.value === current)) {
     return options;
   }
-  return [{ value: current, label: `${fallbackLabel}: ${current}` }, ...options];
+  return [{ value: current, label: `${fallbackLabel}: ${currentLabel(current)}` }, ...options];
 }
 
 export function markerIconLabel(value: string): string {

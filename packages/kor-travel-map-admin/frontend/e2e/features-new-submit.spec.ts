@@ -217,7 +217,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
     await page.goto("/admin/features/new");
 
     await page
-      .getByRole("textbox", { name: "create name", exact: true })
+      .getByRole("textbox", { name: "이름", exact: true })
       .fill("새 장소");
     await page
       .getByRole("textbox", { name: "사유", exact: true })
@@ -320,7 +320,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
 
     await page.goto("/admin/features/new");
     await page
-      .getByRole("textbox", { name: "create name", exact: true })
+      .getByRole("textbox", { name: "이름", exact: true })
       .fill("새 장소");
     await page
       .getByRole("textbox", { name: "사유", exact: true })
@@ -373,7 +373,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
 
     await page.goto("/admin/features/new");
     await page
-      .getByRole("textbox", { name: "create name", exact: true })
+      .getByRole("textbox", { name: "이름", exact: true })
       .fill("새 장소");
     await page
       .getByRole("textbox", { name: "사유", exact: true })
@@ -490,7 +490,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
     ).toHaveValue("37.566500");
     await expect(
       page.getByRole("textbox", {
-        name: "create road address",
+        name: "도로명 주소",
         exact: true,
       }),
     ).toHaveValue("서울특별시 중구 세종대로 110");
@@ -560,23 +560,23 @@ test.describe("/admin/features/new (mocked routes)", () => {
         .getByRole("button")
         .filter({ hasText: text })
         .click();
-    await box("create name").fill("새 장소");
+    await box("이름").fill("새 장소");
     await box("사유").fill("e2e 수동 생성");
     await search.fill("세종대로 110");
     await page.getByRole("button", { name: "정지오코딩" }).click();
-    await expect(box("create road address")).toHaveValue(
+    await expect(box("도로명 주소")).toHaveValue(
       "서울특별시 중구 세종대로 110",
     );
     await expect(box("경도")).toHaveValue("126.978400");
     // 후보가 채운 칸을 사람이 고치면 그 값은 남는다.
-    await page.getByLabel("create road name code").fill("111404166008");
+    await page.getByRole("textbox", { name: "도로명 코드", exact: true }).fill("111404166008");
 
     await search.fill("용대리");
     await page.getByRole("button", { name: "정지오코딩" }).click();
     await pick("충주시 용대리");
     await expect(box("경도")).toHaveValue("127.743700");
-    await expect(box("create road address")).toHaveValue("");
-    await expect(page.getByLabel("create road name code")).toHaveValue(
+    await expect(box("도로명 주소")).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "도로명 코드", exact: true })).toHaveValue(
       "111404166008",
     );
 
@@ -638,18 +638,18 @@ test.describe("/admin/features/new (mocked routes)", () => {
       page.getByRole("textbox", { name, exact: true });
     await page.getByLabel("주소 검색", { exact: true }).fill("세종대로 110");
     await page.getByRole("button", { name: "정지오코딩" }).click();
-    await expect(box("create road address")).toHaveValue(
+    await expect(box("도로명 주소")).toHaveValue(
       "서울특별시 중구 세종대로 110",
     );
-    const roadNameCode = page.getByLabel("create road name code");
+    const roadNameCode = page.getByRole("textbox", { name: "도로명 코드", exact: true });
     await roadNameCode.fill("111404166008");
 
     await fillCoord(page, "127.6", "36.9");
     await page.getByRole("button", { name: "역지오코딩" }).click();
     await expect.poll(() => reverse.count).toBe(1);
 
-    await expect(box("create road address")).toHaveValue("");
-    await expect(page.getByLabel("create legal dong code")).toHaveValue("");
+    await expect(box("도로명 주소")).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "법정동 코드", exact: true })).toHaveValue("");
     // 사람이 넣은 좌표와 코드는 남는다.
     await expect(box("경도")).toHaveValue("127.6");
     await expect(box("위도")).toHaveValue("36.9");
@@ -687,7 +687,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
     });
 
     await page.goto("/admin/features/new");
-    const roadNameCode = page.getByLabel("create road name code");
+    const roadNameCode = page.getByRole("textbox", { name: "도로명 코드", exact: true });
     await roadNameCode.fill("111404166007");
     await page.getByLabel("주소 검색", { exact: true }).fill("세종대로 110");
     await page.getByRole("button", { name: "정지오코딩" }).click();
@@ -698,7 +698,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
 
     await expect(
       page.getByRole("textbox", {
-        name: "create road address",
+        name: "도로명 주소",
         exact: true,
       }),
     ).toHaveValue("서울특별시 중구 세종대로 110");
@@ -747,7 +747,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
 
     await expect(
       page.getByRole("textbox", {
-        name: "create road address",
+        name: "도로명 주소",
         exact: true,
       }),
     ).toHaveValue("서울특별시 중구 세종대로 110");

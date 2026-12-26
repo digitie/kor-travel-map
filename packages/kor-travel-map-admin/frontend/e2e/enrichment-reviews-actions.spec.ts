@@ -412,7 +412,7 @@ test.describe("admin/enrichment-reviews actions", () => {
       dialog.getByRole("heading", { name: "Visitkorea Detail Festival" }),
     ).toBeVisible();
     await expect(page.getByTestId("enrichment-detail-map")).toBeVisible();
-    await expect(page.getByLabel("enrichment detail source")).toHaveValue(
+    await expect(page.getByRole("combobox", { name: "기록 소스", exact: true })).toHaveValue(
       "visitkorea",
     );
 
@@ -441,7 +441,7 @@ test.describe("admin/enrichment-reviews actions", () => {
 
     // 결정 후 refetch에서도 행이 유지되도록 status 필터를 'all'로 먼저 바꾼다
     // (기본 'pending' 필터면 accepted record가 목록에서 빠져 '완료'를 못 본다).
-    await page.getByLabel("enrichment status").selectOption("all");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("all");
 
     const row = page.getByRole("row", { name: /Accept Target POI/ });
     await expect(row).toBeVisible();
@@ -485,7 +485,7 @@ test.describe("admin/enrichment-reviews actions", () => {
 
     await page.goto("/admin/features/enrichment-reviews");
     // 각 mutation 후 refetch에서 두 행이 모두 유지되도록 'all'로 전환.
-    await page.getByLabel("enrichment status").selectOption("all");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("all");
 
     const rejectRow = page.getByRole("row", { name: /Reject Target POI/ });
     const ignoreRow = page.getByRole("row", { name: /Ignore Target POI/ });
@@ -597,11 +597,11 @@ test.describe("admin/enrichment-reviews actions", () => {
     });
 
     await page.goto("/admin/features/enrichment-reviews");
-    await page.getByLabel("enrichment search").fill("Filter");
-    await page.getByLabel("enrichment provider").fill("python-visitkorea-api");
-    await page.getByLabel("enrichment provider").press("Enter");
-    await page.getByLabel("enrichment score filter").selectOption("high");
-    await page.getByLabel("enrichment page size").selectOption("25");
+    await page.getByRole("textbox", { name: "검색", exact: true }).fill("Filter");
+    await page.getByRole("combobox", { name: "소스 provider", exact: true }).fill("python-visitkorea-api");
+    await page.getByRole("combobox", { name: "소스 provider", exact: true }).press("Enter");
+    await page.getByRole("combobox", { name: "점수", exact: true }).selectOption("high");
+    await page.getByRole("combobox", { name: "페이지 크기", exact: true }).selectOption("25");
 
     await expect(
       page.getByRole("row", { name: /Filter Target/ }),

@@ -27,7 +27,6 @@ import { cn } from "@/lib/utils";
 type RegionCodeKind = "sido" | "sigungu" | "legal_dong" | "admin_dong";
 
 interface AdminRegionAutoSearchProps {
-  ariaLabel?: string;
   className?: string;
   id: string;
   kind: RegionCodeKind;
@@ -323,7 +322,6 @@ function regionFieldState(
 }
 
 function AdminRegionAutoSearch({
-  ariaLabel,
   className,
   id,
   kind,
@@ -428,7 +426,6 @@ function AdminRegionAutoSearch({
           invalid ? errorId : undefined,
         )}
         aria-invalid={invalid || undefined}
-        aria-label={ariaLabel}
         id={fieldId}
         placeholder={placeholder}
         value={value}

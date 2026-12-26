@@ -386,7 +386,7 @@ test.describe("admin/offline-uploads edge depth", () => {
 
     // 기본 uploaded 필터에서는 validation_failed 행이 숨는다. 실패 상태를 명시해
     // 목록의 round-trip 배지와 상세 validation 결과를 같은 상태에서 검증한다.
-    const statusFilter = page.getByLabel("offline upload status");
+    const statusFilter = page.getByRole("combobox", { name: "상태", exact: true });
     await statusFilter.selectOption("validation_failed");
     await expect(statusFilter).toHaveValue("validation_failed");
 
@@ -569,7 +569,7 @@ test.describe("admin/offline-uploads edge depth", () => {
     ).toBeVisible();
 
     // column-mapping 입력/validate 버튼은 비-tabular 분기에서 렌더되지 않는다.
-    await expect(page.getByLabel("mapping name")).toHaveCount(0);
+    await expect(page.getByLabel("name", { exact: true })).toHaveCount(0);
     await expect(page.getByTestId("offline-upload-validate")).toHaveCount(0);
 
     // canLoad: 비-tabular + status 'uploaded'(loadableStates) → load 버튼 ENABLED.
@@ -667,9 +667,9 @@ test.describe("admin/offline-uploads edge depth", () => {
     await expect(row.getByText("tsv", { exact: true })).toBeVisible();
 
     // tabular 분기: column mapping 입력 + validate 버튼 렌더 (CSV와 동일 경로).
-    await expect(page.getByLabel("mapping name")).toBeVisible();
-    await expect(page.getByLabel("mapping lon")).toBeVisible();
-    await expect(page.getByLabel("mapping lat")).toBeVisible();
+    await expect(page.getByLabel("name", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("lon", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("lat", { exact: true })).toBeVisible();
     await expect(page.getByTestId("offline-upload-validate")).toBeVisible();
 
     // preview 배지 + PreviewTable.
@@ -754,7 +754,7 @@ test.describe("admin/offline-uploads edge depth", () => {
     // status filter wiring: validation_failed 선택 → 다음 GET이 ?status=validation_failed,
     // mock이 걸러 빈 목록 → '올린 파일이 없습니다.'
     await page
-      .getByLabel("offline upload status")
+      .getByRole("combobox", { name: "상태", exact: true })
       .selectOption("validation_failed");
     await expect
       .poll(() => lastStatusParam)

@@ -472,7 +472,7 @@ function FileDetailPanel({
             <span className="text-2xs font-medium text-text-secondary">
               메타데이터
             </span>
-            <JsonViewer aria-label="file metadata" value={file.meta} />
+            <JsonViewer aria-label="메타데이터" value={file.meta} />
           </div>
         ) : null}
 

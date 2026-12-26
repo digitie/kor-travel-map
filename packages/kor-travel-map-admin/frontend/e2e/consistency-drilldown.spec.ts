@@ -378,7 +378,7 @@ test.describe("admin/ops consistency drilldown (route-mocked depth)", () => {
     await page.goto("/ops/consistency");
 
     const issuesCard = metricsCard(page, "정합성 이슈");
-    const statusSelect = page.getByLabel("issue status");
+    const statusSelect = page.getByRole("combobox", { name: "상태", exact: true });
 
     // 초기 mount: default 'open' → open 분기.
     await expect(

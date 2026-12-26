@@ -31,6 +31,7 @@ import {
   phoneNumber,
 } from "@/lib/form-validation";
 import { NULL_GLYPH } from "@/lib/format";
+import { placeKindLabel } from "@/lib/place-kind-label";
 import { cn } from "@/lib/utils";
 import { isVWorldApiKeyConfigured } from "@/lib/vworld-style";
 import { DEFAULT_VIEWPORT } from "@/state/map";
@@ -229,7 +230,6 @@ export function FeatureBasicInfoSection({
     <SectionCard actions={actions} className={className} title="기본 정보">
       <div className="grid gap-x-3 gap-y-1 lg:grid-cols-4">
         <FormSelect
-          aria-label={`${idPrefix} kind`}
           id={`${idPrefix}-kind`}
           label="Feature 종류"
           value={kind}
@@ -245,7 +245,6 @@ export function FeatureBasicInfoSection({
         </FormSelect>
         {kind === "place" ? (
           <FormSelect
-            aria-label={`${idPrefix} place kind`}
             id={`${idPrefix}-place-kind`}
             label="장소 종류"
             value={placeKind}
@@ -255,6 +254,7 @@ export function FeatureBasicInfoSection({
               PLACE_KIND_OPTIONS,
               placeKind,
               "현재 장소 종류",
+              placeKindLabel,
             ).map((option) => (
               <NativeSelectOption key={option.value} value={option.value}>
                 {option.label}
@@ -265,7 +265,6 @@ export function FeatureBasicInfoSection({
         {showStateControls ? (
           <>
             <FormSelect
-              aria-label={`${idPrefix} lifecycle state`}
               id={`${idPrefix}-lifecycle-state`}
               label="수명"
               value={lifecycleState}
@@ -279,7 +278,6 @@ export function FeatureBasicInfoSection({
               <NativeSelectOption value="retired">종료</NativeSelectOption>
             </FormSelect>
             <FormSelect
-              aria-label={`${idPrefix} publication state`}
               id={`${idPrefix}-publication-state`}
               label="공개"
               value={publicationState}
@@ -294,7 +292,6 @@ export function FeatureBasicInfoSection({
               <NativeSelectOption value="suppressed">비공개</NativeSelectOption>
             </FormSelect>
             <FormSelect
-              aria-label={`${idPrefix} quality state`}
               id={`${idPrefix}-quality-state`}
               label="품질"
               value={qualityState}
@@ -308,7 +305,6 @@ export function FeatureBasicInfoSection({
           </>
         ) : null}
         <FormField
-          aria-label={`${idPrefix} name`}
           error={nameError}
           id={`${idPrefix}-name`}
           label="이름"
@@ -317,7 +313,6 @@ export function FeatureBasicInfoSection({
           onChange={(event) => onNameChange(event.target.value)}
         />
         <FormSelect
-          aria-label={`${idPrefix} category`}
           error={categoryError}
           id={`${idPrefix}-category`}
           label="카테고리"
@@ -358,28 +353,24 @@ export function FeatureAddressSection({
     <SectionCard className={className} title="주소">
       <div className="grid gap-x-3 gap-y-1 md:grid-cols-2">
         <FormField
-          aria-label={`${idPrefix} road address`}
           id={`${idPrefix}-address-road`}
           label="도로명 주소"
           value={values.addressRoad}
           onChange={(event) => onChange("addressRoad", event.target.value)}
         />
         <FormField
-          aria-label={`${idPrefix} legal address`}
           id={`${idPrefix}-address-legal`}
           label="법정동 주소"
           value={values.addressLegal}
           onChange={(event) => onChange("addressLegal", event.target.value)}
         />
         <FormField
-          aria-label={`${idPrefix} admin address`}
           id={`${idPrefix}-address-admin`}
           label="행정동 주소"
           value={values.addressAdmin}
           onChange={(event) => onChange("addressAdmin", event.target.value)}
         />
         <AdminRegionAutoSearch
-          ariaLabel={`${idPrefix} sido code`}
           id={`${idPrefix}-sido-code`}
           kind="sido"
           label="시도 코드"
@@ -389,7 +380,6 @@ export function FeatureAddressSection({
           placeholder="시도명 또는 코드 검색"
         />
         <AdminRegionAutoSearch
-          ariaLabel={`${idPrefix} sigungu code`}
           id={`${idPrefix}-sigungu-code`}
           kind="sigungu"
           label="시군구 코드"
@@ -398,7 +388,6 @@ export function FeatureAddressSection({
           onSelectCandidate={onSelectRegionCandidate}
         />
         <AdminRegionAutoSearch
-          ariaLabel={`${idPrefix} legal dong code`}
           id={`${idPrefix}-legal-dong-code`}
           kind="legal_dong"
           label="법정동 코드"
@@ -407,7 +396,6 @@ export function FeatureAddressSection({
           onSelectCandidate={onSelectRegionCandidate}
         />
         <AdminRegionAutoSearch
-          ariaLabel={`${idPrefix} admin dong code`}
           id={`${idPrefix}-admin-dong-code`}
           kind="admin_dong"
           label="행정동 코드"
@@ -416,7 +404,6 @@ export function FeatureAddressSection({
           onSelectCandidate={onSelectRegionCandidate}
         />
         <FormField
-          aria-label={`${idPrefix} road name code`}
           error={addressCodeError("roadNameCode", values.roadNameCode)}
           id={`${idPrefix}-road-name-code`}
           inputMode="numeric"
@@ -425,7 +412,6 @@ export function FeatureAddressSection({
           onChange={(event) => onChange("roadNameCode", event.target.value)}
         />
         <FormField
-          aria-label={`${idPrefix} road address management no`}
           className="md:col-span-2"
           error={addressCodeError(
             "roadAddressManagementNo",
@@ -442,7 +428,6 @@ export function FeatureAddressSection({
       </div>
       <AdvancedDisclosure>
         <FormTextArea
-          aria-label={`${idPrefix} address JSON`}
           error={jsonObject<FeatureAddressValues>()(
             values.addressExtraJson,
             values,
@@ -489,7 +474,6 @@ export function FeatureDetailSection({
       {kind === "event" ? (
         <div className="grid gap-x-3 gap-y-1 md:grid-cols-2">
           <FormField
-            aria-label={`${idPrefix} event start`}
             error={dateOrdered<FeatureDetailValues>("endDate")(
               values.startDate,
               values,
@@ -501,7 +485,6 @@ export function FeatureDetailSection({
             onChange={(event) => onChange("startDate", event.target.value)}
           />
           <FormField
-            aria-label={`${idPrefix} event end`}
             id={`${idPrefix}-end-date`}
             label="행사 종료"
             type="datetime-local"
@@ -509,7 +492,6 @@ export function FeatureDetailSection({
             onChange={(event) => onChange("endDate", event.target.value)}
           />
           <FormSelect
-            aria-label={`${idPrefix} event status`}
             id={`${idPrefix}-event-status`}
             label="행사 상태"
             value={values.eventStatus}
@@ -542,7 +524,6 @@ export function FeatureDetailSection({
       ) : (
         <div className="grid gap-x-3 gap-y-1 md:grid-cols-2">
           <FormField
-            aria-label={`${idPrefix} phone`}
             error={errors?.phone ?? phoneError}
             id={`${idPrefix}-phone`}
             inputMode="tel"
@@ -555,7 +536,6 @@ export function FeatureDetailSection({
       )}
       <div className="grid gap-x-3 gap-y-1 md:grid-cols-2">
         <FormField
-          aria-label={`${idPrefix} homepage url`}
           error={errors?.homepageUrl ?? homepageError}
           id={`${idPrefix}-homepage-url`}
           label="홈페이지"
@@ -565,7 +545,6 @@ export function FeatureDetailSection({
           onChange={(event) => onChange("homepageUrl", event.target.value)}
         />
         <FormField
-          aria-label={`${idPrefix} source url`}
           error={errors?.sourceUrl ?? sourceError}
           id={`${idPrefix}-source-url`}
           label="출처"
@@ -578,7 +557,6 @@ export function FeatureDetailSection({
       <AdvancedDisclosure>
         <div className="grid gap-x-3 gap-y-1 md:grid-cols-2">
           <FormTextArea
-            aria-label={`${idPrefix} detail JSON`}
             error={jsonObject<FeatureDetailValues>()(
               values.detailExtraJson,
               values,
@@ -593,7 +571,6 @@ export function FeatureDetailSection({
             }
           />
           <FormTextArea
-            aria-label={`${idPrefix} urls JSON`}
             error={jsonObject<FeatureDetailValues>()(
               values.urlsExtraJson,
               values,

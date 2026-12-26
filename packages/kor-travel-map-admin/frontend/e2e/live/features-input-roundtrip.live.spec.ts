@@ -25,11 +25,11 @@ import type { components } from "../../src/api/types";
 // packages/kor-travel-map-api/.../routers/admin_features.py (list_features).
 //   route                 /admin/features
 //   h1 heading            "Admin features"            (AdminShell title)
-//   search input          getByLabel("feature search")      → q=
-//   kind select           getByLabel("feature kind")        → kind=  (repeated)
-//   lifecycle select      getByLabel("feature lifecycle state") → lifecycle_state=
-//   sort select           getByLabel("feature sort")        → sort=
-//   page size select      getByLabel("feature page size")   → page_size=
+//   search input          getByRole("searchbox", { name: "검색", exact: true })      → q=
+//   kind select           getByRole("combobox", { name: "종류", exact: true })        → kind=  (repeated)
+//   lifecycle select      getByRole("combobox", { name: "수명", exact: true }) → lifecycle_state=
+//   sort select           getByRole("combobox", { name: "정렬", exact: true })        → sort=
+//   page size select      getByRole("combobox", { name: "페이지 크기", exact: true })   → page_size=
 //   order buttons         getByRole("button", {name:"asc"|"desc"})  → order=
 //   pagination buttons    getByRole("button", {name:"다음"|"첫 페이지"})  → cursor= (keyset)
 //   table container       getByRole("table")  (DataTable)
@@ -226,7 +226,7 @@ async function expectTableReflectsBody(
   await expect(firstDataRow(page)).toContainText(firstName, T);
 }
 
-// 정렬 컬럼 집합은 하드코딩하지 않는다 — 런타임에 NativeSelect(aria-label="feature sort")의
+// 정렬 컬럼 집합은 하드코딩하지 않는다 — 런타임에 NativeSelect("정렬")의
 // <option> value를 읽어 쓴다. admin-features-client.tsx SORT_OPTIONS가 바뀌어도(2026-11:
 // `status` 옵션 제거) 스펙이 사라진 옵션을 고르다 60초 타임아웃으로 죽지 않게 한다.
 type SortColumn = string;
@@ -246,7 +246,7 @@ const ALL_ADMIN_FEATURE_SORTS: Record<AdminFeatureSort, true> = {
 /** 화면이 실제로 제공하는 정렬 컬럼(option value) 목록. */
 async function readSortColumns(page: Page): Promise<SortColumn[]> {
   return page
-    .getByLabel("feature sort")
+    .getByRole("combobox", { name: "정렬", exact: true })
     .locator("option")
     .evaluateAll((options) =>
       options
@@ -288,7 +288,7 @@ test.describe("admin/features live — input → query param → data → UI rou
       // typing into the search box issues a GET list query carrying q=<term>.
       const { params, body } = await captureList(
         page,
-        () => page.getByLabel("feature search").fill(term),
+        () => page.getByRole("searchbox", { name: "검색", exact: true }).fill(term),
         (p) => p.get("q") === term,
       );
 
@@ -297,7 +297,7 @@ test.describe("admin/features live — input → query param → data → UI rou
       // (2) backend responded (rows for the term, possibly empty — both are valid live states).
       expect(Array.isArray(body.data.items)).toBe(true);
       // (3) UI reflects: search box holds the term and the table mirrors the response body.
-      await expect(page.getByLabel("feature search")).toHaveValue(term);
+      await expect(page.getByRole("searchbox", { name: "검색", exact: true })).toHaveValue(term);
       await expectTableReflectsBody(page, body);
     });
   }
@@ -313,13 +313,13 @@ test.describe("admin/features live — input → query param → data → UI rou
 
     const { params, body } = await captureList(
       page,
-      () => page.getByLabel("feature kind").selectOption(KIND),
+      () => page.getByRole("combobox", { name: "종류", exact: true }).selectOption(KIND),
       (p) => p.getAll("kind").includes(KIND),
     );
 
     // (1) outgoing request carries a single kind= param.
     expect(params.getAll("kind")).toEqual([KIND]);
-    await expect(page.getByLabel("feature kind")).toHaveValue(KIND);
+    await expect(page.getByRole("combobox", { name: "종류", exact: true })).toHaveValue(KIND);
 
     // (2) every row in the live response is the selected kind.
     for (const item of body.data.items) {
@@ -358,23 +358,23 @@ test.describe("admin/features live — input → query param → data → UI rou
     // "all" → 축 파라미터를 생략한다.
     const all = await captureList(
       page,
-      () => page.getByLabel("feature lifecycle state").selectOption("all"),
+      () => page.getByRole("combobox", { name: "수명", exact: true }).selectOption("all"),
       (p) => !p.has("lifecycle_state"),
     );
     expect(all.params.has("lifecycle_state")).toBe(false);
-    await expect(page.getByLabel("feature lifecycle state")).toHaveValue("all");
+    await expect(page.getByRole("combobox", { name: "수명", exact: true })).toHaveValue("all");
     await expectTableReflectsBody(page, all.body);
 
     // 단일 "retired" → 단일 lifecycle_state 파라미터, 백엔드 행은 모두 retired(또는 빈 결과).
     const retired = await captureList(
       page,
-      () => page.getByLabel("feature lifecycle state").selectOption("retired"),
+      () => page.getByRole("combobox", { name: "수명", exact: true }).selectOption("retired"),
       (p) =>
         p.getAll("lifecycle_state").length === 1 &&
         p.get("lifecycle_state") === "retired",
     );
     expect(retired.params.getAll("lifecycle_state")).toEqual(["retired"]);
-    await expect(page.getByLabel("feature lifecycle state")).toHaveValue(
+    await expect(page.getByRole("combobox", { name: "수명", exact: true })).toHaveValue(
       "retired",
     );
     for (const item of retired.body.data.items) {
@@ -419,11 +419,11 @@ test.describe("admin/features live — input → query param → data → UI rou
     // sort=updated_at 선택 → sort 파라미터가 바뀌고 UI/응답이 재정렬된다.
     const updated = await captureList(
       page,
-      () => page.getByLabel("feature sort").selectOption("updated_at"),
+      () => page.getByRole("combobox", { name: "정렬", exact: true }).selectOption("updated_at"),
       (p) => p.get("sort") === "updated_at",
     );
     expect(updated.params.get("sort")).toBe("updated_at");
-    await expect(page.getByLabel("feature sort")).toHaveValue("updated_at");
+    await expect(page.getByRole("combobox", { name: "정렬", exact: true })).toHaveValue("updated_at");
     await expectTableReflectsBody(page, updated.body);
   });
 
@@ -440,12 +440,12 @@ test.describe("admin/features live — input → query param → data → UI rou
     const sized = await captureList(
       page,
       () =>
-        page.getByLabel("feature page size").selectOption(String(PAGE_SIZE)),
+        page.getByRole("combobox", { name: "페이지 크기", exact: true }).selectOption(String(PAGE_SIZE)),
       (p) =>
         p.get("page_size") === String(PAGE_SIZE) && p.get("cursor") === null,
     );
     expect(sized.params.get("page_size")).toBe(String(PAGE_SIZE));
-    await expect(page.getByLabel("feature page size")).toHaveValue(
+    await expect(page.getByRole("combobox", { name: "페이지 크기", exact: true })).toHaveValue(
       String(PAGE_SIZE),
     );
     const page1First = sized.body.data.items[0]?.feature_id;
@@ -495,11 +495,11 @@ test.describe("admin/features live — input → query param → data → UI rou
     // "no issue" → has_issue=false. 응답의 모든 행은 issue_count===0.
     const noIssue = await captureList(
       page,
-      () => page.getByLabel("has issue").selectOption("no"),
+      () => page.getByRole("combobox", { name: "이슈", exact: true }).selectOption("no"),
       (p) => p.get("has_issue") === "false",
     );
     expect(noIssue.params.get("has_issue")).toBe("false");
-    await expect(page.getByLabel("has issue")).toHaveValue("no");
+    await expect(page.getByRole("combobox", { name: "이슈", exact: true })).toHaveValue("no");
     for (const item of noIssue.body.data.items) {
       expect(item.issue_count).toBe(0);
     }
@@ -509,11 +509,11 @@ test.describe("admin/features live — input → query param → data → UI rou
     // (prod 스냅샷엔 issue feature가 없어 보통 빈 결과 — 빈 상태도 유효한 round-trip).
     const issueOnly = await captureList(
       page,
-      () => page.getByLabel("has issue").selectOption("yes"),
+      () => page.getByRole("combobox", { name: "이슈", exact: true }).selectOption("yes"),
       (p) => p.get("has_issue") === "true",
     );
     expect(issueOnly.params.get("has_issue")).toBe("true");
-    await expect(page.getByLabel("has issue")).toHaveValue("yes");
+    await expect(page.getByRole("combobox", { name: "이슈", exact: true })).toHaveValue("yes");
     for (const item of issueOnly.body.data.items) {
       expect(item.issue_count).toBeGreaterThan(0);
     }
@@ -522,11 +522,11 @@ test.describe("admin/features live — input → query param → data → UI rou
     // "all" → has_issue 파라미터 자체가 빠진다(undefined → 직렬화에서 제외).
     const allIssues = await captureList(
       page,
-      () => page.getByLabel("has issue").selectOption("all"),
+      () => page.getByRole("combobox", { name: "이슈", exact: true }).selectOption("all"),
       (p) => !p.has("has_issue") && p.get("sort") === "name",
     );
     expect(allIssues.params.has("has_issue")).toBe(false);
-    await expect(page.getByLabel("has issue")).toHaveValue("all");
+    await expect(page.getByRole("combobox", { name: "이슈", exact: true })).toHaveValue("all");
     await expectTableReflectsBody(page, allIssues.body);
 
     // 독립 backend 읽기로 has_issue=false 의미(모든 행 issue 0)를 재확인한다.
@@ -589,7 +589,7 @@ test.describe("admin/features live — input → query param → data → UI rou
     for (const step of steps) {
       const action =
         step.control === "sort"
-          ? () => page.getByLabel("feature sort").selectOption(step.sort)
+          ? () => page.getByRole("combobox", { name: "정렬", exact: true }).selectOption(step.sort)
           : () => page.getByRole("button", { name: step.order === "asc" ? "오름차순" : "내림차순" }).click();
       const result = await captureList(
         page,
@@ -600,7 +600,7 @@ test.describe("admin/features live — input → query param → data → UI rou
       expect(result.params.get("sort")).toBe(step.sort);
       expect(result.params.get("order")).toBe(step.order);
       // (UI) sort select는 현재 정렬 컬럼을 미러링한다.
-      await expect(page.getByLabel("feature sort")).toHaveValue(step.sort);
+      await expect(page.getByRole("combobox", { name: "정렬", exact: true })).toHaveValue(step.sort);
       // (2) 시간 컬럼은 응답 페이지가 해당 방향으로 단조 정렬돼 있다.
       if (step.sort === "updated_at" || step.sort === "created_at") {
         expect(
@@ -635,11 +635,11 @@ test.describe("admin/features live — input → query param → data → UI rou
     await expectListReady(page);
 
     // 검색어 입력 뒤 active 수명주기를 고정하고 kind=place를 선택한다.
-    await page.getByLabel("feature search").fill(term);
-    await page.getByLabel("feature lifecycle state").selectOption("active");
+    await page.getByRole("searchbox", { name: "검색", exact: true }).fill(term);
+    await page.getByRole("combobox", { name: "수명", exact: true }).selectOption("active");
     const combined = await captureList(
       page,
-      () => page.getByLabel("feature kind").selectOption(KIND),
+      () => page.getByRole("combobox", { name: "종류", exact: true }).selectOption(KIND),
       (p) =>
         p.get("q") === term &&
         p.getAll("kind").includes(KIND) &&
@@ -653,9 +653,9 @@ test.describe("admin/features live — input → query param → data → UI rou
       expect(item.kind).toBe(KIND);
       expect(item.lifecycle_state).toBe("active");
     }
-    await expect(page.getByLabel("feature search")).toHaveValue(term);
-    await expect(page.getByLabel("feature kind")).toHaveValue(KIND);
-    await expect(page.getByLabel("feature lifecycle state")).toHaveValue(
+    await expect(page.getByRole("searchbox", { name: "검색", exact: true })).toHaveValue(term);
+    await expect(page.getByRole("combobox", { name: "종류", exact: true })).toHaveValue(KIND);
+    await expect(page.getByRole("combobox", { name: "수명", exact: true })).toHaveValue(
       "active",
     );
     await expectTableReflectsBody(page, combined.body);
@@ -663,7 +663,7 @@ test.describe("admin/features live — input → query param → data → UI rou
     // 수명주기를 all로 바꾸면 q+kind는 유지되고 축 파라미터만 빠진다.
     const widened = await captureList(
       page,
-      () => page.getByLabel("feature lifecycle state").selectOption("all"),
+      () => page.getByRole("combobox", { name: "수명", exact: true }).selectOption("all"),
       (p) =>
         p.get("q") === term &&
         p.getAll("kind").includes(KIND) &&
@@ -691,13 +691,13 @@ test.describe("admin/features live — input → query param → data → UI rou
     for (const size of [25, 100, 200, 500, 50] as const) {
       const sized = await captureList(
         page,
-        () => page.getByLabel("feature page size").selectOption(String(size)),
+        () => page.getByRole("combobox", { name: "페이지 크기", exact: true }).selectOption(String(size)),
         (p) => p.get("page_size") === String(size) && p.get("cursor") === null,
       );
       // (1) page_size 파라미터가 선택값으로 나간다.
       expect(sized.params.get("page_size")).toBe(String(size));
       // (UI) page size select가 선택값을 미러링한다.
-      await expect(page.getByLabel("feature page size")).toHaveValue(
+      await expect(page.getByRole("combobox", { name: "페이지 크기", exact: true })).toHaveValue(
         String(size),
       );
       // (2) 백엔드: 응답 행 수는 page_size 상한을 넘지 않는다.
@@ -719,7 +719,7 @@ test.describe("admin/features live — input → query param → data → UI rou
     // page_size=25 (cursor 리셋) → 1페이지 캡처.
     const page1 = await captureList(
       page,
-      () => page.getByLabel("feature page size").selectOption("25"),
+      () => page.getByRole("combobox", { name: "페이지 크기", exact: true }).selectOption("25"),
       (p) => p.get("page_size") === "25" && p.get("cursor") === null,
     );
     const id1 = page1.body.data.items[0]?.feature_id;

@@ -666,7 +666,7 @@ async function assertInitialUiState(
     page.getByRole("table", { name: "cache target source stream 상태" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("table", { name: "cache target dead letter" }),
+    page.getByRole("table", { name: "전달 실패 목록" }),
   ).toBeVisible();
   await expect(streamRow).toContainText(`epoch ${config.expectedRestoreEpoch}`);
   await expect(streamRow).toContainText(relayBacklogLabel(stream));

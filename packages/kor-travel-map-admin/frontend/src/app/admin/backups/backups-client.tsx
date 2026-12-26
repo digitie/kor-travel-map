@@ -157,7 +157,7 @@ function BackupDetail({ backup }: { backup: BackupRecord | null }) {
             데이터베이스
           </span>
           <JsonViewer
-            aria-label="backup databases"
+            aria-label="데이터베이스"
             maxHeight="sm"
             value={backup.databases}
           />
@@ -167,7 +167,7 @@ function BackupDetail({ backup }: { backup: BackupRecord | null }) {
             구성 요소
           </span>
           <JsonViewer
-            aria-label="backup components"
+            aria-label="구성 요소"
             maxHeight="sm"
             value={backup.components}
           />
@@ -197,7 +197,7 @@ function OperationResult({
         <p>{result.data.message}</p>
         {result.data.command ? (
           <JsonViewer
-            aria-label="backup command"
+            aria-label="실행 명령"
             className="mt-2"
             copyable
             maxHeight="sm"

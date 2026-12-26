@@ -326,7 +326,7 @@ function CompareColumn({
             상세
           </span>
           <JsonViewer
-            aria-label={`${eyebrow} detail`}
+            aria-label={`${eyebrow} 상세`}
             copyable
             maxHeight="sm"
             value={feature.detail ?? {}}
@@ -337,7 +337,7 @@ function CompareColumn({
             주소
           </span>
           <JsonViewer
-            aria-label={`${eyebrow} address`}
+            aria-label={`${eyebrow} 주소`}
             copyable
             maxHeight="sm"
             value={feature.address ?? {}}
@@ -348,7 +348,7 @@ function CompareColumn({
             출처
           </span>
           <JsonViewer
-            aria-label={`${eyebrow} sources`}
+            aria-label={`${eyebrow} 출처`}
             copyable
             maxHeight="sm"
             value={feature.sources}
@@ -484,7 +484,7 @@ function DedupDetailDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent aria-label="dedup review detail" className="max-w-6xl sm:max-w-6xl">
+      <DialogContent aria-label="중복 상세 비교" className="max-w-6xl sm:max-w-6xl">
         <ReviewDialogHeading
           title={<>중복 상세 비교</>}
           description={
@@ -667,7 +667,6 @@ function DedupReviewFiltersPanel({
     <FilterBar>
       <FilterField className="w-64" label="검색">
         <Input
-          aria-label="dedup search"
           placeholder="feature id, name"
           value={filters.q}
           onChange={(event) => onChange({ q: event.target.value })}
@@ -675,7 +674,6 @@ function DedupReviewFiltersPanel({
       </FilterField>
       <FilterField label="상태">
         <NativeSelect
-          aria-label="dedup status"
           value={filters.status}
           onChange={(event) =>
             onChange({ status: event.target.value as DedupStatus | "all" })
@@ -690,7 +688,6 @@ function DedupReviewFiltersPanel({
       </FilterField>
       <FilterField label="종류">
         <NativeSelect
-          aria-label="dedup kind"
           value={filters.kind}
           onChange={(event) =>
             onChange({ kind: event.target.value as DedupKindFilter })
@@ -736,7 +733,6 @@ function DedupReviewFiltersPanel({
       </ComboboxField>
       <FilterField label="점수">
         <NativeSelect
-          aria-label="dedup score filter"
           value={filters.scoreFilter}
           onChange={(event) =>
             onChange({ scoreFilter: event.target.value as ScoreFilter })
@@ -766,7 +762,6 @@ function DedupReviewFiltersPanel({
       </FilterField>
       <FilterField label="페이지 크기">
         <NativeSelect
-          aria-label="dedup page size"
           value={String(filters.pageSize)}
           onChange={(event) =>
             onChange({

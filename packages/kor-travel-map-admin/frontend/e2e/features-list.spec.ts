@@ -342,7 +342,7 @@ test.describe("admin/features list depth", () => {
     // 초기(active) 목록이 정착하면 q 파라미터는 없어야 한다(빈 q => undefined).
     await expect.poll(() => mocks.lastSearch()?.has("q") ?? true).toBe(false);
 
-    await page.getByLabel("feature search").fill("hongdae");
+    await page.getByRole("searchbox", { name: "검색", exact: true }).fill("hongdae");
 
     // useDeferredValue로 q가 한 틱 늦게 쿼리에 도달하므로 expect.poll로 대기.
     await expect.poll(() => mocks.lastSearch()?.get("q")).toBe("hongdae");
@@ -364,7 +364,7 @@ test.describe("admin/features list depth", () => {
     await page.goto(
       "/admin/features?provider_dataset_id=702&provider=legacy-provider&dataset_key=legacy-dataset",
     );
-    const filter = page.getByLabel("feature provider dataset ID");
+    const filter = page.getByRole("spinbutton", { name: "provider dataset ID", exact: true });
     await expect(filter).toHaveValue("702");
     await expect
       .poll(() => {
@@ -395,11 +395,11 @@ test.describe("admin/features list depth", () => {
     await page.goto("/admin/features");
     await expect(page.getByText("Mock active feature")).toBeVisible();
 
-    // 정렬 표면은 NativeSelect("feature sort") + asc/desc Button이다. table 컬럼은
+    // 정렬 표면은 NativeSelect("정렬") + asc/desc Button이다. table 컬럼은
     // 전부 display 컬럼(accessorKey 없음)이라 manualSorting 하에서 getCanSort()가
     // false → 헤더에 sort 버튼/aria-sort가 렌더되지 않는다. 따라서
     // 정렬 동기화는 dropdown + order 버튼 ↔ list query param으로만 검증한다.
-    const sortSelect = page.getByLabel("feature sort");
+    const sortSelect = page.getByRole("combobox", { name: "정렬", exact: true });
     const ascButton = page.getByRole("button", { name: "오름차순" });
     const descButton = page.getByRole("button", { name: "내림차순" });
 
@@ -673,7 +673,7 @@ test.describe("admin/features list depth", () => {
       .poll(() => mocks.lastSearch()?.has("has_issue") ?? true)
       .toBe(false);
 
-    const hasIssueSelect = page.getByLabel("has issue");
+    const hasIssueSelect = page.getByRole("combobox", { name: "이슈", exact: true });
     await hasIssueSelect.selectOption("yes"); // "yes" => has_issue=true.
 
     // hasIssue 변경은 setHasIssue + resetCursor()를 호출한다. 마지막 list 쿼리가

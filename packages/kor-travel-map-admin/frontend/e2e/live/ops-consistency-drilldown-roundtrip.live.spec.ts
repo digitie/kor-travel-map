@@ -180,8 +180,8 @@ async function gotoConsistency(page: Page): Promise<void> {
   await expect(
     page.getByRole("heading", { level: 1, name: "정합성 점검" }),
   ).toBeVisible(T);
-  // issue status NativeSelect (aria-label="issue status").
-  await expect(page.getByLabel("issue status")).toBeVisible(T);
+  // issue status NativeSelect ("상태").
+  await expect(page.getByRole("combobox", { name: "상태", exact: true })).toBeVisible(T);
 }
 
 test.describe("/ops/consistency 읽기 드릴다운 라운드트립 (live)", () => {
@@ -191,7 +191,7 @@ test.describe("/ops/consistency 읽기 드릴다운 라운드트립 (live)", () 
     test.setTimeout(FLOW_TIMEOUT);
 
     const issuesCard = metricsCard(page, "정합성 이슈");
-    const statusSelect = page.getByLabel("issue status");
+    const statusSelect = page.getByRole("combobox", { name: "상태", exact: true });
 
     await test.step("mount 시 default 'open' → status=open 쿼리가 나가고 backend는 open 행만 반환한다", async () => {
       // status useState('open') → 마운트 쿼리에 status=open 동반.

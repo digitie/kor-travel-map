@@ -11,12 +11,12 @@ import * as F from "./_fixtures";
 //   route                 /admin/features
 //   h1 heading            "Feature 목록"
 //   nav link              getByRole("link", { name: "Feature 목록" })
-//   search input          getByLabel("feature search")
-//   kind select           getByLabel("feature kind")     all + FEATURE_KINDS
-//   state selects         getByLabel("feature lifecycle state" | publication | quality)
-//   has issue select      getByLabel("has issue")        all/yes/no
-//   sort select           getByLabel("feature sort")
-//   page size select      getByLabel("feature page size")
+//   search input          getByRole("searchbox", { name: "검색", exact: true })
+//   kind select           getByRole("combobox", { name: "종류", exact: true })     all + FEATURE_KINDS
+//   state selects         getByRole("combobox", { name: "수명" | "공개" | "품질" })
+//   has issue select      getByRole("combobox", { name: "이슈", exact: true })        all/yes/no
+//   sort select           getByRole("combobox", { name: "정렬", exact: true })
+//   page size select      getByRole("combobox", { name: "페이지 크기", exact: true })
 //   order buttons         getByRole("button", { name: "asc" | "desc" })
 //   pagination buttons    getByRole("button", { name: "다음" | "첫 페이지" })
 //   table container       getByRole("table") (DataTable)
@@ -42,7 +42,7 @@ const STATE_TUPLES = [
   ["retired", "suppressed", "valid"],
   ["retired", "suppressed", "quarantined"],
 ] as const;
-// Sort fields available in the "feature sort" select.
+// Sort fields available in the "정렬" select.
 const SORT_FIELDS = [
   "name",
   "updated_at",
@@ -89,16 +89,16 @@ test.describe("admin/features live — page load + landmarks", () => {
   }) => {
     await page.goto(ROUTE);
     await expectListReady(page);
-    await expect(page.getByLabel("feature search")).toBeVisible(READY);
-    await expect(page.getByLabel("feature kind")).toBeVisible(READY);
-    await expect(page.getByLabel("feature lifecycle state")).toBeVisible(READY);
-    await expect(page.getByLabel("feature publication state")).toBeVisible(
+    await expect(page.getByRole("searchbox", { name: "검색", exact: true })).toBeVisible(READY);
+    await expect(page.getByRole("combobox", { name: "종류", exact: true })).toBeVisible(READY);
+    await expect(page.getByRole("combobox", { name: "수명", exact: true })).toBeVisible(READY);
+    await expect(page.getByRole("combobox", { name: "공개", exact: true })).toBeVisible(
       READY,
     );
-    await expect(page.getByLabel("feature quality state")).toBeVisible(READY);
-    await expect(page.getByLabel("has issue")).toBeVisible(READY);
-    await expect(page.getByLabel("feature sort")).toBeVisible(READY);
-    await expect(page.getByLabel("feature page size")).toBeVisible(READY);
+    await expect(page.getByRole("combobox", { name: "품질", exact: true })).toBeVisible(READY);
+    await expect(page.getByRole("combobox", { name: "이슈", exact: true })).toBeVisible(READY);
+    await expect(page.getByRole("combobox", { name: "정렬", exact: true })).toBeVisible(READY);
+    await expect(page.getByRole("combobox", { name: "페이지 크기", exact: true })).toBeVisible(READY);
     await expect(page.getByRole("button", { name: "오름차순" })).toBeVisible(READY);
     await expect(page.getByRole("button", { name: "내림차순" })).toBeVisible(READY);
   });
@@ -142,7 +142,7 @@ test.describe("admin/features live — responsive viewports", () => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto(ROUTE);
       await expectListReady(page);
-      await expect(page.getByLabel("feature search")).toBeVisible(READY);
+      await expect(page.getByRole("searchbox", { name: "검색", exact: true })).toBeVisible(READY);
     });
   }
 });
@@ -153,10 +153,10 @@ test.describe("admin/features live — search terms (GET-only typing)", () => {
       await page.goto(ROUTE);
       await expectListReady(page);
       // typing into the search box only issues GET list requests (non-destructive).
-      await page.getByLabel("feature search").fill(term);
+      await page.getByRole("searchbox", { name: "검색", exact: true }).fill(term);
       // result may be empty for a term; assert the table container persists.
       await expect(page.getByRole("table")).toBeVisible(READY);
-      await expect(page.getByLabel("feature search")).toHaveValue(term);
+      await expect(page.getByRole("searchbox", { name: "검색", exact: true })).toHaveValue(term);
     });
   }
 });
@@ -168,7 +168,7 @@ test.describe("admin/features live — search × viewport", () => {
         await page.setViewportSize({ width: vp.width, height: vp.height });
         await page.goto(ROUTE);
         await expectListReady(page);
-        await page.getByLabel("feature search").fill(term);
+        await page.getByRole("searchbox", { name: "검색", exact: true }).fill(term);
         await expect(page.getByRole("table")).toBeVisible(READY);
       });
     }
@@ -180,8 +180,8 @@ test.describe("admin/features live — kind filter chips", () => {
     test(`kind="${kind}" filter keeps container visible`, async ({ page }) => {
       await page.goto(ROUTE);
       await expectListReady(page);
-      await page.getByLabel("feature kind").selectOption(kind);
-      await expect(page.getByLabel("feature kind")).toHaveValue(kind);
+      await page.getByRole("combobox", { name: "종류", exact: true }).selectOption(kind);
+      await expect(page.getByRole("combobox", { name: "종류", exact: true })).toHaveValue(kind);
       await expect(page.getByRole("table")).toBeVisible(READY);
     });
   }
@@ -189,8 +189,8 @@ test.describe("admin/features live — kind filter chips", () => {
   test('kind="all" resets to full list', async ({ page }) => {
     await page.goto(ROUTE);
     await expectListReady(page);
-    await page.getByLabel("feature kind").selectOption("all");
-    await expect(page.getByLabel("feature kind")).toHaveValue("all");
+    await page.getByRole("combobox", { name: "종류", exact: true }).selectOption("all");
+    await expect(page.getByRole("combobox", { name: "종류", exact: true })).toHaveValue("all");
     await expect(page.getByRole("table")).toBeVisible(READY);
   });
 
@@ -200,7 +200,7 @@ test.describe("admin/features live — kind filter chips", () => {
         await page.setViewportSize({ width: vp.width, height: vp.height });
         await page.goto(ROUTE);
         await expectListReady(page);
-        await page.getByLabel("feature kind").selectOption(kind);
+        await page.getByRole("combobox", { name: "종류", exact: true }).selectOption(kind);
         await expect(page.getByRole("table")).toBeVisible(READY);
       });
     }
@@ -209,9 +209,9 @@ test.describe("admin/features live — kind filter chips", () => {
 
 test.describe("admin/features live — three-axis filters", () => {
   const axes = [
-    ["feature lifecycle state", LIFECYCLE_STATES],
-    ["feature publication state", PUBLICATION_STATES],
-    ["feature quality state", QUALITY_STATES],
+    ["수명", LIFECYCLE_STATES],
+    ["공개", PUBLICATION_STATES],
+    ["품질", QUALITY_STATES],
   ] as const;
 
   for (const [label, values] of axes) {
@@ -221,8 +221,8 @@ test.describe("admin/features live — three-axis filters", () => {
       }) => {
         await page.goto(ROUTE);
         await expectListReady(page);
-        await page.getByLabel(label).selectOption(value);
-        await expect(page.getByLabel(label)).toHaveValue(value);
+        await page.getByRole("combobox", { name: label, exact: true }).selectOption(value);
+        await expect(page.getByRole("combobox", { name: label, exact: true })).toHaveValue(value);
         await expect(page.getByRole("table")).toBeVisible(READY);
       });
     }
@@ -233,9 +233,9 @@ test.describe("admin/features live — three-axis filters", () => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto(ROUTE);
       await expectListReady(page);
-      await page.getByLabel("feature lifecycle state").selectOption("retired");
+      await page.getByRole("combobox", { name: "수명", exact: true }).selectOption("retired");
       await page
-        .getByLabel("feature publication state")
+        .getByRole("combobox", { name: "공개", exact: true })
         .selectOption("suppressed");
       await expect(page.getByRole("table")).toBeVisible(READY);
     });
@@ -247,8 +247,8 @@ test.describe("admin/features live — has-issue filter", () => {
     test(`has issue="${issue}" keeps container visible`, async ({ page }) => {
       await page.goto(ROUTE);
       await expectListReady(page);
-      await page.getByLabel("has issue").selectOption(issue);
-      await expect(page.getByLabel("has issue")).toHaveValue(issue);
+      await page.getByRole("combobox", { name: "이슈", exact: true }).selectOption(issue);
+      await expect(page.getByRole("combobox", { name: "이슈", exact: true })).toHaveValue(issue);
       await expect(page.getByRole("table")).toBeVisible(READY);
     });
   }
@@ -259,8 +259,8 @@ test.describe("admin/features live — sort fields", () => {
     test(`sort="${sortField}" keeps container visible`, async ({ page }) => {
       await page.goto(ROUTE);
       await expectListReady(page);
-      await page.getByLabel("feature sort").selectOption(sortField);
-      await expect(page.getByLabel("feature sort")).toHaveValue(sortField);
+      await page.getByRole("combobox", { name: "정렬", exact: true }).selectOption(sortField);
+      await expect(page.getByRole("combobox", { name: "정렬", exact: true })).toHaveValue(sortField);
       await expect(page.getByRole("table")).toBeVisible(READY);
     });
   }
@@ -272,8 +272,8 @@ test.describe("admin/features live — sort × order", () => {
       test(`sort="${sortField}" order="${order}"`, async ({ page }) => {
         await page.goto(ROUTE);
         await expectListReady(page);
-        await page.getByLabel("feature sort").selectOption(sortField);
-        await expect(page.getByLabel("feature sort")).toHaveValue(sortField);
+        await page.getByRole("combobox", { name: "정렬", exact: true }).selectOption(sortField);
+        await expect(page.getByRole("combobox", { name: "정렬", exact: true })).toHaveValue(sortField);
         await page.getByRole("button", { name: ORDER_LABELS[order] }).click();
         await expect(page.getByRole("table")).toBeVisible(READY);
       });
@@ -299,8 +299,8 @@ test.describe("admin/features live — page sizes", () => {
     test(`page size=${size} keeps container visible`, async ({ page }) => {
       await page.goto(ROUTE);
       await expectListReady(page);
-      await page.getByLabel("feature page size").selectOption(String(size));
-      await expect(page.getByLabel("feature page size")).toHaveValue(
+      await page.getByRole("combobox", { name: "페이지 크기", exact: true }).selectOption(String(size));
+      await expect(page.getByRole("combobox", { name: "페이지 크기", exact: true })).toHaveValue(
         String(size),
       );
       await expect(page.getByRole("table")).toBeVisible(READY);
@@ -313,7 +313,7 @@ test.describe("admin/features live — page sizes", () => {
         await page.setViewportSize({ width: vp.width, height: vp.height });
         await page.goto(ROUTE);
         await expectListReady(page);
-        await page.getByLabel("feature page size").selectOption(String(size));
+        await page.getByRole("combobox", { name: "페이지 크기", exact: true }).selectOption(String(size));
         await expect(page.getByRole("table")).toBeVisible(READY);
       });
     }
@@ -327,8 +327,8 @@ test.describe("admin/features live — category as search query (GET)", () => {
       await expectListReady(page);
       // category has no dedicated control here; typing the code into the
       // GET-only search box exercises filtering without any mutation.
-      await page.getByLabel("feature search").fill(code);
-      await expect(page.getByLabel("feature search")).toHaveValue(code);
+      await page.getByRole("searchbox", { name: "검색", exact: true }).fill(code);
+      await expect(page.getByRole("searchbox", { name: "검색", exact: true })).toHaveValue(code);
       await expect(page.getByRole("table")).toBeVisible(READY);
     });
   }
@@ -385,7 +385,7 @@ test.describe("admin/features live — pagination (다음 / 첫 페이지)", () 
     test(`다음 advances at page size=${size}`, async ({ page }) => {
       await page.goto(ROUTE);
       await expectListReady(page);
-      await page.getByLabel("feature page size").selectOption(String(size));
+      await page.getByRole("combobox", { name: "페이지 크기", exact: true }).selectOption(String(size));
       const next = page.getByRole("button", { name: "다음" });
       await expect(next).toBeEnabled(READY);
       await next.click();
@@ -412,22 +412,22 @@ test.describe("admin/features live — combined filter matrix", () => {
       test(`${lifecycle}/${publication}/${quality} × kind="${kind}"`, async ({ page }) => {
         await page.goto(ROUTE);
         await expectListReady(page);
-        await page.getByLabel("feature lifecycle state").selectOption(lifecycle);
+        await page.getByRole("combobox", { name: "수명", exact: true }).selectOption(lifecycle);
         await page
-          .getByLabel("feature publication state")
+          .getByRole("combobox", { name: "공개", exact: true })
           .selectOption(publication);
-        await page.getByLabel("feature quality state").selectOption(quality);
-        await page.getByLabel("feature kind").selectOption(kind);
-        await expect(page.getByLabel("feature lifecycle state")).toHaveValue(
+        await page.getByRole("combobox", { name: "품질", exact: true }).selectOption(quality);
+        await page.getByRole("combobox", { name: "종류", exact: true }).selectOption(kind);
+        await expect(page.getByRole("combobox", { name: "수명", exact: true })).toHaveValue(
           lifecycle,
         );
-        await expect(page.getByLabel("feature publication state")).toHaveValue(
+        await expect(page.getByRole("combobox", { name: "공개", exact: true })).toHaveValue(
           publication,
         );
-        await expect(page.getByLabel("feature quality state")).toHaveValue(
+        await expect(page.getByRole("combobox", { name: "품질", exact: true })).toHaveValue(
           quality,
         );
-        await expect(page.getByLabel("feature kind")).toHaveValue(kind);
+        await expect(page.getByRole("combobox", { name: "종류", exact: true })).toHaveValue(kind);
         await expect(page.getByRole("table")).toBeVisible(READY);
       });
     }
@@ -438,10 +438,10 @@ test.describe("admin/features live — combined filter matrix", () => {
       test(`sort="${sortField}" × page size=${size}`, async ({ page }) => {
         await page.goto(ROUTE);
         await expectListReady(page);
-        await page.getByLabel("feature sort").selectOption(sortField);
-        await page.getByLabel("feature page size").selectOption(String(size));
-        await expect(page.getByLabel("feature sort")).toHaveValue(sortField);
-        await expect(page.getByLabel("feature page size")).toHaveValue(
+        await page.getByRole("combobox", { name: "정렬", exact: true }).selectOption(sortField);
+        await page.getByRole("combobox", { name: "페이지 크기", exact: true }).selectOption(String(size));
+        await expect(page.getByRole("combobox", { name: "정렬", exact: true })).toHaveValue(sortField);
+        await expect(page.getByRole("combobox", { name: "페이지 크기", exact: true })).toHaveValue(
           String(size),
         );
         await expect(page.getByRole("table")).toBeVisible(READY);
@@ -454,9 +454,9 @@ test.describe("admin/features live — combined filter matrix", () => {
       test(`has issue="${issue}" × order="${order}"`, async ({ page }) => {
         await page.goto(ROUTE);
         await expectListReady(page);
-        await page.getByLabel("has issue").selectOption(issue);
+        await page.getByRole("combobox", { name: "이슈", exact: true }).selectOption(issue);
         await page.getByRole("button", { name: ORDER_LABELS[order] }).click();
-        await expect(page.getByLabel("has issue")).toHaveValue(issue);
+        await expect(page.getByRole("combobox", { name: "이슈", exact: true })).toHaveValue(issue);
         await expect(page.getByRole("table")).toBeVisible(READY);
       });
     }
@@ -469,10 +469,10 @@ test.describe("admin/features live — search × kind matrix", () => {
       test(`search "${term}" × kind="${kind}"`, async ({ page }) => {
         await page.goto(ROUTE);
         await expectListReady(page);
-        await page.getByLabel("feature kind").selectOption(kind);
-        await page.getByLabel("feature search").fill(term);
-        await expect(page.getByLabel("feature search")).toHaveValue(term);
-        await expect(page.getByLabel("feature kind")).toHaveValue(kind);
+        await page.getByRole("combobox", { name: "종류", exact: true }).selectOption(kind);
+        await page.getByRole("searchbox", { name: "검색", exact: true }).fill(term);
+        await expect(page.getByRole("searchbox", { name: "검색", exact: true })).toHaveValue(term);
+        await expect(page.getByRole("combobox", { name: "종류", exact: true })).toHaveValue(kind);
         await expect(page.getByRole("table")).toBeVisible(READY);
       });
     }
