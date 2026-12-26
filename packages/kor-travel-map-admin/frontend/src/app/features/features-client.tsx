@@ -293,7 +293,7 @@ export function FeatureDetailPanel({
                         <Badge
                           key={provider}
                           // 상세 상자가 좁거나 글자가 크면 이름을 줄바꿈한다.
-                          className="h-auto min-h-6 max-w-full py-0.5 break-all whitespace-normal"
+                          className="h-auto min-h-6 max-w-full py-0.5 leading-tight wrap-anywhere whitespace-normal"
                           variant="outline"
                         >
                           {provider}

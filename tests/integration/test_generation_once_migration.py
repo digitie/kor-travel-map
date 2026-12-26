@@ -105,12 +105,12 @@ FROM theme CROSS JOIN source
 RETURNING rule_id::text
 """
 
-#: 완료된 적재 작업 두 개. 두 번째는 자료가 바뀐 뒤의 적재다.
+#: 완료된 적재 작업 세 개. 두 번째는 자료가 바뀐 뒤, 세 번째는 맞는 장소가 없어진 뒤의 적재다.
 _JOBS_SQL: Final = """
 DO $jobs$ DECLARE n int; root uuid; job uuid; dataset bigint; BEGIN
   SELECT provider_dataset_id INTO STRICT dataset FROM provider_sync.provider_datasets
   WHERE provider = 'python-datagokr-api' AND dataset_key = 'standard_tourist_attractions';
-  FOR n IN 1..2 LOOP
+  FOR n IN 1..3 LOOP
     root := md5('rev491-root-' || n)::uuid; job := md5('rev491-job-' || n)::uuid;
     INSERT INTO ops.import_jobs (job_id, kind, status, progress, started_at, finished_at,
       dagster_run_id, dagster_run_status, trigger_kind, operation_key,
@@ -181,6 +181,12 @@ _CHANGES_SQL: Final = (
     "DELETE FROM feature.theme_feature_candidates WHERE right(source_entity_key, 2) = '71'",
 )
 
+#: 세 번째 적재에서는 후보가 0건이라 남은 후보가 모두 빠진다.
+_NO_MATCH_SQL: Final = (
+    "UPDATE feature.features SET publication_state = 'suppressed' WHERE feature_id IN ("
+    " SELECT feature_id FROM feature.theme_feature_candidates)"
+)
+
 
 async def _restore_490(connection: AsyncConnection) -> None:
     rev = module()
@@ -223,6 +229,10 @@ async def _scenario(connection: AsyncConnection, rule_id: str) -> dict[str, Any]
         await _generate(connection, rule_id, 1)
     await savepoint.rollback()
     calls.append(await _generate(connection, rule_id, 2))
+    await connection.execute(text("SET LOCAL session_replication_role = replica"))
+    await connection.execute(text(_NO_MATCH_SQL))
+    await connection.execute(text("SET LOCAL session_replication_role = origin"))
+    calls += [await _generate(connection, rule_id, 3), await _generate(connection, rule_id, 3)]
     state = {
         name: list((await connection.execute(text(sql), {"rule_id": rule_id})).scalars())
         for name, sql in _STATE_SQL.items()
@@ -274,11 +284,14 @@ async def test_one_snapshot_gives_the_same_candidates_as_four(
 
     assert results["491"] == results["490"]
     seen = results["491"]
-    first, replay, second = seen["calls"]
+    first, replay, second, empty, empty_replay = seen["calls"]
     assert first["o_observed_candidate_count"] > 100
     assert (first["o_replayed"], replay["o_replayed"], second["o_replayed"]) == (False, True, False)
     assert replay["o_generation_input_set_hash"] == first["o_generation_input_set_hash"]
     assert second["o_eligibility_removed_candidate_count"] > 0
+    assert empty["o_observed_candidate_count"] == empty_replay["o_observed_candidate_count"] == 0
+    assert empty["o_eligibility_removed_candidate_count"] == second["o_observed_candidate_count"]
+    assert (empty["o_replayed"], empty_replay["o_replayed"]) == (False, True)
     assert seen["stale"][0] == "23514"
     # 네 갈래를 모두 지나지 않으면 비교가 비어 있다.
     assert seen["kinds"] == {

@@ -20,13 +20,13 @@ vi.mock("@/api/adminSettings", async () => {
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-it("연결 검사가 실패하면 까닭과 요청 번호를 보인다", async () => {
+it("점검 요청이 오류로 끝나면 까닭과 요청 번호를 보인다", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(
-    JSON.stringify({ type: "about:blank", status: 503, detail: "데이터베이스에 연결하지 못했습니다.", request_id: "r-503" }),
+    JSON.stringify({ type: "about:blank", status: 503, detail: "점검 요청을 처리하지 못했습니다.", request_id: "r-503" }),
     { status: 503, headers: { "Content-Type": "application/problem+json" } },
   )));
   render(<ApiTestClient />);
   fireEvent.click(screen.getByRole("button", { name: "지도 데이터베이스 점검" }));
-  expect(await screen.findByText(/데이터베이스에 연결하지 못했습니다\./)).toBeTruthy();
+  expect(await screen.findByText(/점검 요청을 처리하지 못했습니다\./)).toBeTruthy();
   expect(document.body.textContent).toContain("r-503");
 });
