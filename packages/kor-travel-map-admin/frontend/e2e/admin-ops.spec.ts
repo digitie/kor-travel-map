@@ -687,14 +687,14 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Feature 목록" }),
     ).toBeVisible();
-    await expect(page.getByLabel("feature search")).toBeVisible();
-    await expect(page.getByLabel("feature kind")).toBeVisible();
-    await expect(page.getByLabel("feature lifecycle state")).toBeVisible();
-    await expect(page.getByLabel("feature publication state")).toBeVisible();
-    await expect(page.getByLabel("feature quality state")).toBeVisible();
-    await expect(page.getByLabel("has issue")).toBeVisible();
-    await expect(page.getByLabel("feature sort")).toBeVisible();
-    await expect(page.getByLabel("feature page size")).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "검색", exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "종류", exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "수명", exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "공개", exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "품질", exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "이슈", exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "정렬", exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "페이지 크기", exact: true })).toBeVisible();
     for (const column of [
       "Feature 이름",
       "종류/상태",
@@ -720,9 +720,9 @@ test.describe("admin/ops pages", () => {
     await expect(page.getByLabel("이슈 검색")).toBeVisible();
     await expect(page.getByLabel("이슈 상태 필터")).toBeVisible();
     await expect(page.getByLabel("이슈 심각도 필터")).toBeVisible();
-    await expect(page.getByLabel("issue page size")).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "페이지 크기", exact: true })).toBeVisible();
     await expect(page.getByLabel("이슈 유형", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("issue provider dataset ID")).toBeVisible();
+    await expect(page.getByRole("spinbutton", { name: "provider dataset ID", exact: true })).toBeVisible();
     await expect(page.getByLabel("bbox")).toBeVisible();
     for (const column of [
       "이슈",
@@ -781,7 +781,7 @@ test.describe("admin/ops pages", () => {
     await expect(page.getByText("열린 이슈")).toBeVisible();
     await expect(page.getByText("점검 보고서")).toBeVisible();
     await expect(page.getByText("정합성 이슈", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("issue status")).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "상태", exact: true })).toBeVisible();
   });
 
   for (const width of [390, 1440]) {
@@ -848,9 +848,9 @@ test.describe("admin/ops pages", () => {
     }
 
     await page.getByRole("tab", { name: "API 호출", exact: true }).click();
-    await expect(page.getByLabel("api log method")).toBeVisible();
-    await expect(page.getByLabel("api log path")).toBeVisible();
-    await expect(page.getByLabel("api log min status")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "방식", exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "경로", exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "최소 상태 코드", exact: true })).toBeVisible();
     const apiLogTable = page.getByRole("table", { name: "인바운드 요청" });
     await expect(apiLogTable.getByText("GET /v1/ops/logs")).toBeVisible();
 
@@ -926,7 +926,7 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "중복 검토" }),
     ).toBeVisible();
-    await expect(page.getByLabel("dedup status")).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "상태", exact: true })).toBeVisible();
     for (const column of [
       "리뷰",
       "점수",
@@ -949,7 +949,7 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "보강 검토" }),
     ).toBeVisible();
-    await expect(page.getByLabel("enrichment status")).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "상태", exact: true })).toBeVisible();
     for (const column of [
       "리뷰",
       "점수",
@@ -1060,8 +1060,8 @@ test.describe("admin/ops pages", () => {
     }
     await expect(page.getByRole("button", { name: "업로드" })).toBeDisabled();
     await expect(page.getByText("CSV/TSV 업로드를 선택하면")).toBeVisible();
-    await expect(page.getByLabel("offline upload status")).toBeVisible();
-    await expect(page.getByLabel("provider dataset ID filter")).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "상태", exact: true })).toBeVisible();
+    await expect(page.getByRole("spinbutton", { name: "provider dataset ID 목록 필터", exact: true })).toBeVisible();
     for (const column of [
       "업로드",
       "상태",
@@ -1089,7 +1089,7 @@ test.describe("admin/ops pages", () => {
       mimeType: "text/csv",
       name: "offline.csv",
     });
-    // exact가 없으면 "provider dataset ID filter"(목록 필터)까지 잡혀 strict
+    // exact가 없으면 "provider dataset ID 목록 필터"까지 잡혀 strict
     // mode 위반이 난다. 업로드 대상은 triple이므로 scope도 함께 고른다.
     await page.getByLabel("provider dataset ID", { exact: true }).fill("401");
     await page.getByLabel("sync scope", { exact: true }).fill("default");
@@ -1104,7 +1104,7 @@ test.describe("admin/ops pages", () => {
     await expect.poll(() => requests.validate).toBe(1);
     await expect(page.getByText("1행 통과 / 0행 오류")).toBeVisible();
 
-    await page.getByLabel("offline upload status").selectOption("validated");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("validated");
     const loadButton = page.getByTestId("offline-upload-load");
     await expect(loadButton).toBeEnabled();
     await loadButton.click();
@@ -1117,7 +1117,7 @@ test.describe("admin/ops pages", () => {
     await expect(launchAlert).toContainText("시작됨");
 
     // 진행 중(loading) row는 삭제 버튼이 비활성 (#397 가드 UI)
-    await page.getByLabel("offline upload status").selectOption("loading");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("loading");
     await expect(page.getByTestId("offline-upload-delete")).toBeDisabled();
   });
 
@@ -1132,7 +1132,7 @@ test.describe("admin/ops pages", () => {
       mimeType: "text/csv",
       name: "offline.csv",
     });
-    // exact가 없으면 "provider dataset ID filter"(목록 필터)까지 잡혀 strict
+    // exact가 없으면 "provider dataset ID 목록 필터"까지 잡혀 strict
     // mode 위반이 난다. 업로드 대상은 triple이므로 scope도 함께 고른다.
     await page.getByLabel("provider dataset ID", { exact: true }).fill("401");
     await page.getByLabel("sync scope", { exact: true }).fill("default");
@@ -1162,7 +1162,7 @@ test.describe("admin/ops pages", () => {
       mimeType: "text/csv",
       name: "offline.csv",
     });
-    // exact가 없으면 "provider dataset ID filter"(목록 필터)까지 잡혀 strict
+    // exact가 없으면 "provider dataset ID 목록 필터"까지 잡혀 strict
     // mode 위반이 난다. 업로드 대상은 triple이므로 scope도 함께 고른다.
     await page.getByLabel("provider dataset ID", { exact: true }).fill("401");
     await page.getByLabel("sync scope", { exact: true }).fill("default");

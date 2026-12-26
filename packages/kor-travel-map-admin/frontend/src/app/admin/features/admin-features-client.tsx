@@ -788,7 +788,6 @@ function AdminFeatureFilterBar({
     <FilterBar>
       <FilterField htmlFor="admin-feature-search" label="검색">
         <Input
-          aria-label="feature search"
           className="w-64"
           id="admin-feature-search"
           placeholder="이름 · 주소 · feature_id"
@@ -803,7 +802,6 @@ function AdminFeatureFilterBar({
       </FilterField>
       <FilterField htmlFor="admin-feature-kind" label="종류">
         <NativeSelect
-          aria-label="feature kind"
           className="w-32"
           id="admin-feature-kind"
           size="sm"
@@ -823,7 +821,6 @@ function AdminFeatureFilterBar({
       </FilterField>
       <FilterField htmlFor="admin-feature-lifecycle" label="수명">
         <NativeSelect
-          aria-label="feature lifecycle state"
           className="w-32"
           id="admin-feature-lifecycle"
           size="sm"
@@ -845,7 +842,6 @@ function AdminFeatureFilterBar({
       </FilterField>
       <FilterField htmlFor="admin-feature-publication" label="공개">
         <NativeSelect
-          aria-label="feature publication state"
           className="w-32"
           id="admin-feature-publication"
           size="sm"
@@ -867,7 +863,6 @@ function AdminFeatureFilterBar({
       </FilterField>
       <FilterField htmlFor="admin-feature-quality" label="품질">
         <NativeSelect
-          aria-label="feature quality state"
           className="w-32"
           id="admin-feature-quality"
           size="sm"
@@ -889,7 +884,6 @@ function AdminFeatureFilterBar({
       </FilterField>
       <FilterField htmlFor="admin-feature-has-issue" label="이슈">
         <NativeSelect
-          aria-label="has issue"
           className="w-32"
           id="admin-feature-has-issue"
           size="sm"
@@ -910,7 +904,7 @@ function AdminFeatureFilterBar({
         label="provider dataset ID"
       >
         <Input
-          aria-label="feature provider dataset ID"
+          aria-label="provider dataset ID"
           className="w-36"
           id="admin-feature-provider-dataset"
           inputMode="numeric"
@@ -937,7 +931,6 @@ function AdminFeatureFilterBar({
       </Link>
       <FilterField htmlFor="admin-feature-sort" label="정렬">
         <NativeSelect
-          aria-label="feature sort"
           className="w-36"
           id="admin-feature-sort"
           size="sm"
@@ -995,7 +988,6 @@ function AdminFeatureFilterBar({
       <FilterActions>
         <FilterField htmlFor="admin-feature-page-size" label="페이지 크기">
           <NativeSelect
-            aria-label="feature page size"
             className="w-24"
             id="admin-feature-page-size"
             size="sm"

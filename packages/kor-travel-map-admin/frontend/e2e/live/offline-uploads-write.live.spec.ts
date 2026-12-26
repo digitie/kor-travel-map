@@ -155,7 +155,7 @@ async function expectOfflineUploadsReady(page: Page): Promise<void> {
     page.getByRole("heading", { level: 1, name: "오프라인 업로드" }),
   ).toBeVisible(T);
   await expect(page.getByTestId("offline-upload-file-input")).toBeVisible(T);
-  await expect(page.getByLabel("offline upload status")).toBeVisible(T);
+  await expect(page.getByRole("combobox", { name: "상태", exact: true })).toBeVisible(T);
 }
 
 async function gotoOfflineUploads(page: Page): Promise<void> {
@@ -472,13 +472,13 @@ test.describe("/admin/offline-uploads live write workflow", () => {
         ).toBeVisible(T);
 
         // loaded로 바꾸면 backend가 0건을 돌려줘 목록이 비고 empty 메시지가 뜬다.
-        await page.getByLabel("offline upload status").selectOption("loaded");
+        await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("loaded");
         await expect(page.getByTestId("offline-upload-row")).toHaveCount(0, T);
         await expect(page.getByText("0건", { exact: true })).toBeVisible(T);
         await expect(page.getByText("올린 파일이 없습니다.")).toBeVisible(T);
 
         // 다시 uploaded로 바꾸면 동일 업로드가 복귀한다.
-        await page.getByLabel("offline upload status").selectOption("uploaded");
+        await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("uploaded");
         await expect(page.getByTestId("offline-upload-row")).toHaveCount(1, T);
       });
     } finally {

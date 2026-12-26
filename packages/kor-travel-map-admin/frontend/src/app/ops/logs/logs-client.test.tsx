@@ -58,7 +58,7 @@ it("실시간 목록과 수신 이벤트에 같은 요청 ID를 적용하고 원
   }));
   render(<LogsLayout><LogsClient initialTab="system" /></LogsLayout>);
   await screen.findByText("snapshot");
-  fireEvent.change(screen.getByLabelText("system log request ID"), { target: { value: "trace" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "실시간 로그 요청 번호" }), { target: { value: "trace" } });
   await waitFor(() => expect(current().subs[0]?.since).toBe("7"));
   expect(vi.mocked(getJson).mock.calls.at(-1)?.[0]).toContain("request_id=trace");
   const name = current().subs[0]!.name;
@@ -81,7 +81,7 @@ it("실시간 목록과 수신 이벤트에 같은 요청 ID를 적용하고 원
   try {
     act(() => current().onReset(name, "error:SCOPE_DENIED", vi.fn()));
     expect(denied).toHaveBeenCalledTimes(1);
-    expect(screen.queryByLabelText("system log request ID")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "실시간 로그 요청 번호" })).toBeNull();
   } finally {
     stop();
   }
@@ -91,7 +91,7 @@ it("최소 상태 코드가 잘못되면 API 목록을 숨기고 필터 없는 �
   vi.mocked(getJson).mockResolvedValue({ data: { items: [] }, meta: {} });
   render(<LogsLayout><LogsClient initialTab="api" /></LogsLayout>);
   await waitFor(() => expect(getJson).toHaveBeenCalledTimes(1));
-  const input = screen.getByLabelText("api log min status");
+  const input = screen.getByRole("textbox", { name: "최소 상태 코드" });
   fireEvent.change(input, { target: { value: "600" } });
   expect(screen.getByRole("alert").textContent).toContain("100부터 599");
   expect(getJson).toHaveBeenCalledTimes(1);
@@ -105,21 +105,21 @@ it("실시간 탭을 다녀와도 호출 필터를 유지하고 요청 ID를 호
   });
   const view = (tab: string) => <LogsLayout><LogsClient initialTab={tab} /></LogsLayout>;
   const { rerender } = render(view("api"));
-  const method = await screen.findByLabelText("api log method");
+  const method = await screen.findByRole("textbox", { name: "방식" });
   fireEvent.change(method, { target: { value: " post " } });
-  fireEvent.change(screen.getByLabelText("api log path"), { target: { value: " /sync " } });
-  fireEvent.change(screen.getByLabelText("api log min status"), { target: { value: "403" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "경로" }), { target: { value: " /sync " } });
+  fireEvent.change(screen.getByRole("textbox", { name: "최소 상태 코드" }), { target: { value: "403" } });
   await waitFor(() => expect(vi.mocked(getJson).mock.calls.at(-1)?.[0]).toContain("min_status=403"));
 
   rerender(view("system"));
-  fireEvent.change(await screen.findByLabelText("system log request ID"), { target: { value: "trace" } });
+  fireEvent.change(await screen.findByRole("textbox", { name: "실시간 로그 요청 번호" }), { target: { value: "trace" } });
   await waitFor(() => expect(current().enabled).toBe(true));
   expect(vi.mocked(getJson).mock.calls.at(-1)?.[0]).toContain("request_id=trace");
 
   rerender(view("api"));
-  expect(await screen.findByLabelText("api log method")).toHaveProperty("value", " post ");
-  expect(screen.getByLabelText("api log path")).toHaveProperty("value", " /sync ");
-  expect(screen.getByLabelText("api log min status")).toHaveProperty("value", "403");
+  expect(await screen.findByRole("textbox", { name: "방식" })).toHaveProperty("value", " post ");
+  expect(screen.getByRole("textbox", { name: "경로" })).toHaveProperty("value", " /sync ");
+  expect(screen.getByRole("textbox", { name: "최소 상태 코드" })).toHaveProperty("value", "403");
   expect(current().enabled).toBe(false);
   await waitFor(() => {
     const url = new URL(vi.mocked(getJson).mock.calls.at(-1)![0], window.location.origin);
@@ -148,7 +148,7 @@ it("로그 레이아웃에서 권한 거부 직후 스냅샷과 구독을 폐기
   await waitFor(() => expect(current().enabled).toBe(true));
   act(() => current().onReset(current().subs[0].name, "error:SCOPE_DENIED", vi.fn()));
   expect(screen.queryByText("기록 12")).toBeNull();
-  expect(screen.queryByLabelText("system log request ID")).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "실시간 로그 요청 번호" })).toBeNull();
   revision = "b".repeat(64);
   fireEvent.click(await screen.findByRole("button", { name: "세션 다시 확인" }));
   await screen.findByText("기록 19");

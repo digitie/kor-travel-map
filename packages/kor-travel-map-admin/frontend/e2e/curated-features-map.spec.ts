@@ -160,7 +160,7 @@ test.describe("/curated-features", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "큐레이션 지도" }),
     ).toBeVisible();
-    await expect(page.getByLabel("POI명 또는 큐레이션 제목 필터")).toBeVisible();
+    await expect(page.getByLabel("POI명 또는 큐레이션 제목 검색")).toBeVisible();
     await expect(page.getByLabel("테마 필터")).toContainText("한국관광 100선");
     await expect(page.getByLabel("연도 필터")).toContainText("2023-2024");
     await expect(page.getByLabel("연도 필터")).toContainText("2025-2026");

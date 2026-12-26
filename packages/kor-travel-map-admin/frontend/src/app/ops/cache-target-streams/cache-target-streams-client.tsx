@@ -564,7 +564,7 @@ function DeadLetterRecoverySection({
         title="전달 실패 목록"
       >
         <DataTable
-          ariaLabel="cache target dead letter"
+          ariaLabel="전달 실패 목록"
           columns={deadLetterColumns}
           data={deadLetters}
           emptyState={{

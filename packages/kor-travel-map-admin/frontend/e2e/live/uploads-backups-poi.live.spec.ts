@@ -41,7 +41,7 @@ function isOfflineUploadListResponse(response: Response): boolean {
 }
 
 // 2026-11 offline-uploads 필터는 provider 문자열·dataset key 두 칸에서 정수
-// `provider_dataset_id` 한 칸(`provider dataset ID filter`, type=number)으로 바뀌었다
+// `provider_dataset_id` 한 칸(`provider dataset ID 목록 필터`, type=number)으로 바뀌었다
 // (#966 계열). 존재 여부와 무관하게 양의 정수는 유효한 GET 필터다.
 const PROVIDER_DATASET_ID_SAMPLES = [1, 2, 7, 42, 101, 401, 999, 123456] as const;
 
@@ -64,14 +64,14 @@ test.describe("live/offline-uploads (read-only)", () => {
   test("uploads status filter select present", async ({ page }) => {
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await expect(page.getByLabel("offline upload status")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("combobox", { name: "상태", exact: true })).toBeVisible({ timeout: 15000 });
   });
 
   test("uploads provider dataset ID filter input present", async ({ page }) => {
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
     await expect(
-      page.getByLabel("provider dataset ID filter", { exact: true }),
+      page.getByRole("spinbutton", { name: "provider dataset ID 목록 필터", exact: true }),
     ).toBeVisible({ timeout: 15000 });
   });
 
@@ -86,63 +86,63 @@ test.describe("live/offline-uploads (read-only)", () => {
   test("uploads status filter=uploaded keeps heading", async ({ page }) => {
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await page.getByLabel("offline upload status").selectOption("uploaded");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("uploaded");
     await expectHeading(page, HEADINGS.uploads);
   });
 
   test("uploads status filter=validating keeps heading", async ({ page }) => {
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await page.getByLabel("offline upload status").selectOption("validating");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("validating");
     await expectHeading(page, HEADINGS.uploads);
   });
 
   test("uploads status filter=validated keeps heading", async ({ page }) => {
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await page.getByLabel("offline upload status").selectOption("validated");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("validated");
     await expectHeading(page, HEADINGS.uploads);
   });
 
   test("uploads status filter=validation_failed keeps heading", async ({ page }) => {
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await page.getByLabel("offline upload status").selectOption("validation_failed");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("validation_failed");
     await expectHeading(page, HEADINGS.uploads);
   });
 
   test("uploads status filter=loading keeps heading", async ({ page }) => {
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await page.getByLabel("offline upload status").selectOption("loading");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("loading");
     await expectHeading(page, HEADINGS.uploads);
   });
 
   test("uploads status filter=loaded keeps heading", async ({ page }) => {
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await page.getByLabel("offline upload status").selectOption("loaded");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("loaded");
     await expectHeading(page, HEADINGS.uploads);
   });
 
   test("uploads status filter=load_failed keeps heading", async ({ page }) => {
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await page.getByLabel("offline upload status").selectOption("load_failed");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("load_failed");
     await expectHeading(page, HEADINGS.uploads);
   });
 
   test("uploads status filter=cancelled keeps heading", async ({ page }) => {
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await page.getByLabel("offline upload status").selectOption("cancelled");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("cancelled");
     await expectHeading(page, HEADINGS.uploads);
   });
 
   test("uploads status filter=all keeps heading", async ({ page }) => {
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await page.getByLabel("offline upload status").selectOption("all");
+    await page.getByRole("combobox", { name: "상태", exact: true }).selectOption("all");
     await expectHeading(page, HEADINGS.uploads);
   });
 
@@ -152,7 +152,7 @@ test.describe("live/offline-uploads (read-only)", () => {
     }) => {
       await page.goto("/admin/offline-uploads");
       await expectHeading(page, HEADINGS.uploads);
-      const input = page.getByLabel("provider dataset ID filter", { exact: true });
+      const input = page.getByRole("spinbutton", { name: "provider dataset ID 목록 필터", exact: true });
       await expect(input).toBeVisible({ timeout: 15000 });
       // 입력 → 목록 GET에 provider_dataset_id가 실린다(읽기 전용 필터 라운드트립).
       const listResponse = page.waitForResponse(
@@ -173,21 +173,21 @@ test.describe("live/offline-uploads (read-only)", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await expect(page.getByLabel("offline upload status")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("combobox", { name: "상태", exact: true })).toBeVisible({ timeout: 15000 });
   });
 
   test("uploads renders at tablet 768x1024", async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await expect(page.getByLabel("offline upload status")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("combobox", { name: "상태", exact: true })).toBeVisible({ timeout: 15000 });
   });
 
   test("uploads renders at mobile 390x844", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/admin/offline-uploads");
     await expectHeading(page, HEADINGS.uploads);
-    await expect(page.getByLabel("offline upload status")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("combobox", { name: "상태", exact: true })).toBeVisible({ timeout: 15000 });
   });
 
 });

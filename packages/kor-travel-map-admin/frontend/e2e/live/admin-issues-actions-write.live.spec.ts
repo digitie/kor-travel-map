@@ -241,7 +241,7 @@ test.describe("/admin/issues live read + reversible status write", () => {
           provider_dataset_id: ISSUE_PROVIDER_DATASET_ID,
         });
         await page
-          .getByLabel("issue provider dataset ID")
+          .getByRole("spinbutton", { name: "provider dataset ID", exact: true })
           .fill(ISSUE_PROVIDER_DATASET_ID);
         expect((await wait).status()).toBe(200);
       },
@@ -252,14 +252,14 @@ test.describe("/admin/issues live read + reversible status write", () => {
         feature_id: "00000000-0000-4000-8000-000000000001",
       });
       await page
-        .getByLabel("issue feature id")
+        .getByRole("textbox", { name: "Feature ID", exact: true })
         .fill("00000000-0000-4000-8000-000000000001");
       expect((await wait).status()).toBe(200);
     });
 
     await test.step("page size 선택 → ?page_size=25", async () => {
       const wait = waitForIssuesQuery(page, { page_size: "25" });
-      await page.getByLabel("issue page size").selectOption("25");
+      await page.getByRole("combobox", { name: "페이지 크기", exact: true }).selectOption("25");
       expect((await wait).status()).toBe(200);
       await expectIssuesTableOrEmpty(page);
     });

@@ -583,7 +583,7 @@ function CuratedFeatureMapClientView({
           <FilterBar>
             <FilterField htmlFor="curated-map-search" label="검색">
               <Input
-                aria-label="POI명 또는 큐레이션 제목 필터"
+                aria-label="POI명 또는 큐레이션 제목 검색"
                 className="w-64"
                 id="curated-map-search"
                 placeholder="예: 경복궁, 한국관광 100선"

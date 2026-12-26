@@ -240,7 +240,7 @@ function EnrichmentTargetComparison({
             상세
           </span>
           <JsonViewer
-            aria-label="target detail"
+            aria-label="대상 상세"
             copyable
             value={target.detail ?? {}}
           />
@@ -250,7 +250,7 @@ function EnrichmentTargetComparison({
             주소
           </span>
           <JsonViewer
-            aria-label="target address"
+            aria-label="대상 주소"
             copyable
             value={target.address ?? {}}
           />
@@ -333,7 +333,7 @@ function EnrichmentDetailDialog({
               raw_data
             </span>
             <JsonViewer
-              aria-label="source raw data"
+              aria-label="소스 raw_data"
               copyable
               value={source.raw_data ?? {}}
             />
@@ -399,7 +399,7 @@ function EnrichmentDetailDialog({
       }}
     >
       <DialogContent
-        aria-label="enrichment review detail"
+        aria-label="보강 상세 비교"
         className="max-w-6xl sm:max-w-6xl"
       >
         <ReviewDialogHeading
@@ -470,7 +470,7 @@ function EnrichmentDetailDialog({
                   >
                     <NativeSelect
                       aria-describedby="enrichment-detail-source-note"
-                      aria-label="enrichment detail source audit note"
+                      aria-label="기록 소스"
                       value={
                         selectedDetailSource ?? detail.default_detail_source
                       }
@@ -893,7 +893,6 @@ export function EnrichmentReviewClient() {
         <FilterBar>
           <FilterField className="w-64" label="검색">
             <Input
-              aria-label="enrichment search"
               placeholder="review, target, source"
               value={q}
               onChange={(event) => {
@@ -904,7 +903,6 @@ export function EnrichmentReviewClient() {
           </FilterField>
           <FilterField label="상태">
             <NativeSelect
-              aria-label="enrichment status"
               value={status}
               onChange={(event) =>
                 changeStatus(event.target.value as EnrichmentStatus | "all")
@@ -925,7 +923,7 @@ export function EnrichmentReviewClient() {
               소스 provider
             </span>
             <MultiFilterCombobox
-              ariaLabel="enrichment provider"
+              ariaLabel="소스 provider"
               className="w-full"
               options={providerOptions}
               placeholder="소스 provider"
@@ -938,7 +936,6 @@ export function EnrichmentReviewClient() {
           </div>
           <FilterField label="점수">
             <NativeSelect
-              aria-label="enrichment score filter"
               value={scoreFilter}
               onChange={(event) => {
                 setScoreFilter(event.target.value as ScoreFilter);
@@ -954,7 +951,6 @@ export function EnrichmentReviewClient() {
           </FilterField>
           <FilterField label="페이지 크기">
             <NativeSelect
-              aria-label="enrichment page size"
               value={String(pageSize)}
               onChange={(event) => {
                 setPageSize(Number(event.target.value) as typeof pageSize);

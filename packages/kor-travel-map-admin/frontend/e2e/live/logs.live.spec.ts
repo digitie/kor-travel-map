@@ -82,8 +82,8 @@ test.describe("로그·요청 타임라인 live canonical surface", () => {
     const response = await resized;
     expect(response.ok()).toBeTruthy();
     await expect(page.getByLabel("쪽 크기")).toHaveValue("20");
-    await page.getByLabel("api log method").fill("GET");
-    await expect(page.getByLabel("api log method")).toHaveValue("GET");
+    await page.getByRole("textbox", { name: "방식", exact: true }).fill("GET");
+    await expect(page.getByRole("textbox", { name: "방식", exact: true })).toHaveValue("GET");
 
     await page.getByRole("tab", { name: "실시간 로그", exact: true }).click();
     await page.getByLabel("최소 수준").selectOption("ERROR");

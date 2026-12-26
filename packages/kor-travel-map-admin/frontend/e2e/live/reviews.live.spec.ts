@@ -44,14 +44,14 @@ const PAGES: ReviewPage[] = [
   {
     route: "/admin/features/dedup-reviews",
     empty: "dedup review가 없습니다.",
-    statusLabel: "dedup status",
+    statusLabel: "상태",
     statuses: ["pending", "accepted", "rejected", "merged", "ignored", "all"],
     sortHeaders: ["점수", "거리", "상태", "생성"],
   },
   {
     route: "/admin/features/enrichment-reviews",
     empty: "enrichment review가 없습니다.",
-    statusLabel: "enrichment status",
+    statusLabel: "상태",
     statuses: ["pending", "accepted", "rejected", "ignored", "all"],
     sortHeaders: ["점수", "거리", "상태", "생성"],
   },
@@ -98,7 +98,7 @@ test.describe("reviews live — page load + heading + empty/table", () => {
     test(`status filter select present on ${cfg.route}`, async ({ page }) => {
       await page.goto(cfg.route);
       await expectPageLoaded(page, cfg);
-      await expect(page.getByLabel(cfg.statusLabel)).toBeVisible({
+      await expect(page.getByRole("combobox", { name: cfg.statusLabel, exact: true })).toBeVisible({
         timeout: T,
       });
     });
@@ -128,7 +128,7 @@ test.describe("reviews live — status filter dimension (selectOption, GET only)
       test(`${cfg.route} status=${status}`, async ({ page }) => {
         await page.goto(cfg.route);
         await expectPageLoaded(page, cfg);
-        const select = page.getByLabel(cfg.statusLabel);
+        const select = page.getByRole("combobox", { name: cfg.statusLabel, exact: true });
         await expect(select).toBeVisible({ timeout: T });
         // selecting a status is a GET re-query (read-only filter chip equiv).
         await select.selectOption(status);
@@ -203,7 +203,7 @@ test.describe("reviews live — issues page-size select dimension", () => {
     test(`/admin/issues page size ${size}`, async ({ page }) => {
       await page.goto(ISSUES.route);
       await expectPageLoaded(page, ISSUES);
-      const sizeSelect = page.getByLabel("issue page size");
+      const sizeSelect = page.getByRole("combobox", { name: "페이지 크기", exact: true });
       await expect(sizeSelect).toBeVisible({ timeout: T });
       await sizeSelect.selectOption(String(size));
       await expectPageLoaded(page, ISSUES);
@@ -327,7 +327,7 @@ test.describe("reviews live — enrichment search/filter/page-size dimensions", 
     test(`/admin/features/enrichment-reviews search "${term}"`, async ({ page }) => {
       await page.goto(ENRICH.route);
       await expectPageLoaded(page, ENRICH);
-      const search = page.getByLabel("enrichment search");
+      const search = page.getByRole("textbox", { name: "검색", exact: true });
       await expect(search).toBeVisible({ timeout: T });
       await search.fill(term);
       await expect(search).toHaveValue(term, { timeout: T });
@@ -339,7 +339,7 @@ test.describe("reviews live — enrichment search/filter/page-size dimensions", 
     test(`/admin/features/enrichment-reviews page size ${size}`, async ({ page }) => {
       await page.goto(ENRICH.route);
       await expectPageLoaded(page, ENRICH);
-      const sizeSelect = page.getByLabel("enrichment page size");
+      const sizeSelect = page.getByRole("combobox", { name: "페이지 크기", exact: true });
       await expect(sizeSelect).toBeVisible({ timeout: T });
       await sizeSelect.selectOption(String(size));
       await expectPageLoaded(page, ENRICH);
@@ -351,7 +351,7 @@ test.describe("reviews live — enrichment search/filter/page-size dimensions", 
     test(`/admin/features/enrichment-reviews score=${score}`, async ({ page }) => {
       await page.goto(ENRICH.route);
       await expectPageLoaded(page, ENRICH);
-      const scoreSelect = page.getByLabel("enrichment score filter");
+      const scoreSelect = page.getByRole("combobox", { name: "점수", exact: true });
       await expect(scoreSelect).toBeVisible({ timeout: T });
       await scoreSelect.selectOption(score);
       await expectPageLoaded(page, ENRICH);
@@ -362,7 +362,7 @@ test.describe("reviews live — enrichment search/filter/page-size dimensions", 
   test("/admin/features/enrichment-reviews provider filter input", async ({ page }) => {
     await page.goto(ENRICH.route);
     await expectPageLoaded(page, ENRICH);
-    const provider = page.getByLabel("enrichment provider");
+    const provider = page.getByRole("combobox", { name: "소스 provider", exact: true });
     await expect(provider).toBeVisible({ timeout: T });
     await provider.fill("python-visitkorea-api");
     await expect(provider).toHaveValue("python-visitkorea-api", { timeout: T });
@@ -408,7 +408,7 @@ test.describe("reviews live — enrichment search/filter/page-size dimensions", 
       await firstCell.click();
       await expect((await detailResponse).ok()).toBe(true);
       const dialog = page.getByRole("dialog", {
-        name: "enrichment review detail",
+        name: "보강 상세 비교",
       });
       await expect(dialog).toBeVisible({ timeout: T });
       const detailMap = page.getByTestId("enrichment-detail-map");
@@ -432,7 +432,7 @@ test.describe("reviews live — dedup search/filter/page-size dimensions", () =>
     test(`/admin/features/dedup-reviews search "${term}"`, async ({ page }) => {
       await page.goto(DEDUP.route);
       await expectPageLoaded(page, DEDUP);
-      const search = page.getByLabel("dedup search");
+      const search = page.getByRole("textbox", { name: "검색", exact: true });
       await expect(search).toBeVisible({ timeout: T });
       await search.fill(term);
       await expect(search).toHaveValue(term, { timeout: T });
@@ -444,7 +444,7 @@ test.describe("reviews live — dedup search/filter/page-size dimensions", () =>
     test(`/admin/features/dedup-reviews page size ${size}`, async ({ page }) => {
       await page.goto(DEDUP.route);
       await expectPageLoaded(page, DEDUP);
-      const sizeSelect = page.getByLabel("dedup page size");
+      const sizeSelect = page.getByRole("combobox", { name: "페이지 크기", exact: true });
       await expect(sizeSelect).toBeVisible({ timeout: T });
       await sizeSelect.selectOption(String(size));
       await expectPageLoaded(page, DEDUP);
@@ -456,7 +456,7 @@ test.describe("reviews live — dedup search/filter/page-size dimensions", () =>
     test(`/admin/features/dedup-reviews kind=${kind}`, async ({ page }) => {
       await page.goto(DEDUP.route);
       await expectPageLoaded(page, DEDUP);
-      const kindSelect = page.getByLabel("dedup kind");
+      const kindSelect = page.getByRole("combobox", { name: "종류", exact: true });
       await expect(kindSelect).toBeVisible({ timeout: T });
       await kindSelect.selectOption(kind);
       await expectPageLoaded(page, DEDUP);
@@ -468,7 +468,7 @@ test.describe("reviews live — dedup search/filter/page-size dimensions", () =>
     test(`/admin/features/dedup-reviews score=${score}`, async ({ page }) => {
       await page.goto(DEDUP.route);
       await expectPageLoaded(page, DEDUP);
-      const scoreSelect = page.getByLabel("dedup score filter");
+      const scoreSelect = page.getByRole("combobox", { name: "점수", exact: true });
       await expect(scoreSelect).toBeVisible({ timeout: T });
       await scoreSelect.selectOption(score);
       await expectPageLoaded(page, DEDUP);
@@ -505,7 +505,7 @@ test.describe("reviews live — status × viewport cross matrix", () => {
           await page.setViewportSize({ width: w, height: h });
           await page.goto(cfg.route);
           await expectPageLoaded(page, cfg);
-          const select = page.getByLabel(cfg.statusLabel);
+          const select = page.getByRole("combobox", { name: cfg.statusLabel, exact: true });
           await expect(select).toBeVisible({ timeout: T });
           await select.selectOption(status);
           await expectPageLoaded(page, cfg);

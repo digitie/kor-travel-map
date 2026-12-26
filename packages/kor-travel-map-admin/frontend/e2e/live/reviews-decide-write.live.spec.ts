@@ -195,14 +195,14 @@ const DEDUP: Surface = {
   route: "/admin/features/dedup-reviews",
   heading: "중복 검토",
   listPath: "/v1/admin/features/dedup-reviews",
-  searchLabel: "dedup search",
-  statusLabel: "dedup status",
-  scoreLabel: "dedup score filter",
-  pageSizeLabel: "dedup page size",
+  searchLabel: "검색",
+  statusLabel: "상태",
+  scoreLabel: "점수",
+  pageSizeLabel: "페이지 크기",
   nextLabel: "dedup 다음 페이지",
   prevLabel: "dedup 이전 페이지",
   emptyMessage: "dedup review가 없습니다.",
-  dialogName: "dedup review detail",
+  dialogName: "중복 상세 비교",
   dialogTitle: "중복 상세 비교",
 };
 
@@ -211,14 +211,14 @@ const ENRICHMENT: Surface = {
   route: "/admin/features/enrichment-reviews",
   heading: "보강 검토",
   listPath: "/v1/admin/features/enrichment-reviews",
-  searchLabel: "enrichment search",
-  statusLabel: "enrichment status",
-  scoreLabel: "enrichment score filter",
-  pageSizeLabel: "enrichment page size",
+  searchLabel: "검색",
+  statusLabel: "상태",
+  scoreLabel: "점수",
+  pageSizeLabel: "페이지 크기",
   nextLabel: "다음 페이지",
   prevLabel: "이전 페이지",
   emptyMessage: "enrichment review가 없습니다.",
-  dialogName: "enrichment review detail",
+  dialogName: "보강 상세 비교",
   dialogTitle: "Enrichment 상세 비교",
 };
 
@@ -276,10 +276,10 @@ async function runReadRoundTrip(page: Page, s: Surface): Promise<void> {
   await gotoSurface(page, s);
 
   await test.step("필터/페이지 컨트롤이 노출된다", async () => {
-    await expect(page.getByLabel(s.searchLabel)).toBeVisible(T);
-    await expect(page.getByLabel(s.statusLabel)).toBeVisible(T);
-    await expect(page.getByLabel(s.scoreLabel)).toBeVisible(T);
-    await expect(page.getByLabel(s.pageSizeLabel)).toBeVisible(T);
+    await expect(page.getByRole("textbox", { name: s.searchLabel, exact: true })).toBeVisible(T);
+    await expect(page.getByRole("combobox", { name: s.statusLabel, exact: true })).toBeVisible(T);
+    await expect(page.getByRole("combobox", { name: s.scoreLabel, exact: true })).toBeVisible(T);
+    await expect(page.getByRole("combobox", { name: s.pageSizeLabel, exact: true })).toBeVisible(T);
   });
 
   await test.step("status 필터가 list GET status 쿼리에 반영된다", async () => {
@@ -287,7 +287,7 @@ async function runReadRoundTrip(page: Page, s: Surface): Promise<void> {
       status: "accepted",
       page: "1",
     });
-    await page.getByLabel(s.statusLabel).selectOption("accepted");
+    await page.getByRole("combobox", { name: s.statusLabel, exact: true }).selectOption("accepted");
     const response = await wait;
     expect(response.status()).toBe(200);
     await expectEmptyOrTable(page, s);
@@ -298,7 +298,7 @@ async function runReadRoundTrip(page: Page, s: Surface): Promise<void> {
       min_score: "70",
       max_score: "90",
     });
-    await page.getByLabel(s.scoreLabel).selectOption("middle");
+    await page.getByRole("combobox", { name: s.scoreLabel, exact: true }).selectOption("middle");
     expect((await wait).status()).toBe(200);
     await expectEmptyOrTable(page, s);
   });
@@ -306,16 +306,16 @@ async function runReadRoundTrip(page: Page, s: Surface): Promise<void> {
   const term = F.SEARCH_TERMS[0];
   await test.step("검색어가 q 쿼리에 반영된다", async () => {
     const wait = waitForListQuery(page, s.listPath, { q: term });
-    await page.getByLabel(s.searchLabel).fill(term);
+    await page.getByRole("textbox", { name: s.searchLabel, exact: true }).fill(term);
     expect((await wait).status()).toBe(200);
-    await expect(page.getByLabel(s.searchLabel)).toHaveValue(term, T);
+    await expect(page.getByRole("textbox", { name: s.searchLabel, exact: true })).toHaveValue(term, T);
     await expectEmptyOrTable(page, s);
   });
 
   let total = 0;
   await test.step("page size가 page_size 쿼리에 반영된다", async () => {
     const wait = waitForListQuery(page, s.listPath, { page_size: "25" });
-    await page.getByLabel(s.pageSizeLabel).selectOption("25");
+    await page.getByRole("combobox", { name: s.pageSizeLabel, exact: true }).selectOption("25");
     const response = await wait;
     const body = (await response.json()) as
       | DedupReviewListResponse
@@ -463,7 +463,7 @@ test.describe("dedup + enrichment reviews — real reject decision (gated)", () 
       status: "pending",
       page_size: "200",
     });
-    await page.getByLabel(DEDUP.pageSizeLabel).selectOption("200");
+    await page.getByRole("combobox", { name: DEDUP.pageSizeLabel, exact: true }).selectOption("200");
     await sizeWait;
 
     const row = reviewRow(page, reviewId);
@@ -531,12 +531,12 @@ test.describe("dedup + enrichment reviews — real reject decision (gated)", () 
 
     // rejected는 비가역이라 누적되므로 feature_id로 좁혀(placeholder "feature id, name")
     // 대상 review를 1페이지에 확실히 노출시킨다.
-    await page.getByLabel(DEDUP.searchLabel).fill(featureAId);
+    await page.getByRole("textbox", { name: DEDUP.searchLabel, exact: true }).fill(featureAId);
     const rejectedWait = waitForListQuery(page, DEDUP.listPath, {
       status: "rejected",
       q: featureAId,
     });
-    await page.getByLabel(DEDUP.statusLabel).selectOption("rejected");
+    await page.getByRole("combobox", { name: DEDUP.statusLabel, exact: true }).selectOption("rejected");
     await rejectedWait;
     const rejectedRow = reviewRow(page, reviewId);
     await expect(rejectedRow).toBeVisible(T);
@@ -581,7 +581,7 @@ test.describe("dedup + enrichment reviews — real reject decision (gated)", () 
       status: "pending",
       page_size: "200",
     });
-    await page.getByLabel(ENRICHMENT.pageSizeLabel).selectOption("200");
+    await page.getByRole("combobox", { name: ENRICHMENT.pageSizeLabel, exact: true }).selectOption("200");
     await sizeWait;
 
     const row = reviewRow(page, reviewId);
@@ -646,12 +646,12 @@ test.describe("dedup + enrichment reviews — real reject decision (gated)", () 
 
     // rejected는 비가역이라 누적되므로 target feature_id로 좁혀(검색: review/target/source)
     // 대상 review를 1페이지에 확실히 노출시킨다.
-    await page.getByLabel(ENRICHMENT.searchLabel).fill(targetFeatureId);
+    await page.getByRole("textbox", { name: ENRICHMENT.searchLabel, exact: true }).fill(targetFeatureId);
     const rejectedWait = waitForListQuery(page, ENRICHMENT.listPath, {
       status: "rejected",
       q: targetFeatureId,
     });
-    await page.getByLabel(ENRICHMENT.statusLabel).selectOption("rejected");
+    await page.getByRole("combobox", { name: ENRICHMENT.statusLabel, exact: true }).selectOption("rejected");
     await rejectedWait;
     const rejectedRow = reviewRow(page, reviewId);
     await expect(rejectedRow).toBeVisible(T);
@@ -740,8 +740,8 @@ async function assertScoreBand(
     },
     { timeout: FLOW_TIMEOUT },
   );
-  await page.getByLabel(s.searchLabel).fill(token);
-  await page.getByLabel(s.scoreLabel).selectOption(option);
+  await page.getByRole("textbox", { name: s.searchLabel, exact: true }).fill(token);
+  await page.getByRole("combobox", { name: s.scoreLabel, exact: true }).selectOption(option);
   const response = await wait;
   expect(response.status()).toBe(200);
   await expectEmptyOrTable(page, s);
@@ -755,7 +755,7 @@ async function runDeepPagination(page: Page, s: Surface): Promise<void> {
     page_size: "25",
     page: "1",
   });
-  await page.getByLabel(s.pageSizeLabel).selectOption("25");
+  await page.getByRole("combobox", { name: s.pageSizeLabel, exact: true }).selectOption("25");
   const sizeResp = await sizeWait;
   const body = (await sizeResp.json()) as
     | DedupReviewListResponse
@@ -816,7 +816,7 @@ test.describe("dedup + enrichment reviews — 추가 필터 + score-band 경계 
 
     await test.step("kind 필터(NativeSelect)가 kind 쿼리에 반영된다", async () => {
       const wait = waitForListQuery(page, DEDUP.listPath, { kind: "place" });
-      await page.getByLabel("dedup kind").selectOption("place");
+      await page.getByRole("combobox", { name: "종류", exact: true }).selectOption("place");
       expect((await wait).status()).toBe(200);
       await expectEmptyOrTable(page, DEDUP);
     });
@@ -862,9 +862,9 @@ test.describe("dedup + enrichment reviews — 추가 필터 + score-band 경계 
     const wait = waitForListQuery(page, ENRICHMENT.listPath, {
       provider: "visitkorea",
     });
-    await page.getByLabel("enrichment provider").fill("visitkorea");
+    await page.getByRole("combobox", { name: "소스 provider", exact: true }).fill("visitkorea");
     expect((await wait).status()).toBe(200);
-    await expect(page.getByLabel("enrichment provider")).toHaveValue(
+    await expect(page.getByRole("combobox", { name: "소스 provider", exact: true })).toHaveValue(
       "visitkorea",
       T,
     );
@@ -1027,7 +1027,7 @@ test.describe("dedup + enrichment reviews — 상세 비교 다이얼로그 필�
     await expect(dialog).toContainText(body.data.default_detail_source);
 
     // audit source select(입력측 — 실제 API 효과는 gated accept 테스트에서 검증).
-    const audit = dialog.getByLabel("enrichment detail source audit note");
+    const audit = dialog.getByRole("combobox", { name: "기록 소스", exact: true });
     await expect(audit).toBeVisible(T);
     await audit.selectOption("visitkorea");
     await expect(audit).toHaveValue("visitkorea", T);
@@ -1077,7 +1077,7 @@ test.describe("dedup + enrichment reviews — real accept decision (gated)", () 
       status: "pending",
       page_size: "200",
     });
-    await page.getByLabel(DEDUP.pageSizeLabel).selectOption("200");
+    await page.getByRole("combobox", { name: DEDUP.pageSizeLabel, exact: true }).selectOption("200");
     await sizeWait;
 
     const row = reviewRow(page, reviewId);
@@ -1142,12 +1142,12 @@ test.describe("dedup + enrichment reviews — real accept decision (gated)", () 
       page.locator("tbody tr").filter({ hasText: reviewId.slice(0, 12) }),
     ).toHaveCount(0, { timeout: UI_TIMEOUT });
 
-    await page.getByLabel(DEDUP.searchLabel).fill(featureAId);
+    await page.getByRole("textbox", { name: DEDUP.searchLabel, exact: true }).fill(featureAId);
     const acceptedWait = waitForListQuery(page, DEDUP.listPath, {
       status: "accepted",
       q: featureAId,
     });
-    await page.getByLabel(DEDUP.statusLabel).selectOption("accepted");
+    await page.getByRole("combobox", { name: DEDUP.statusLabel, exact: true }).selectOption("accepted");
     await acceptedWait;
     const acceptedRow = reviewRow(page, reviewId);
     await expect(acceptedRow).toBeVisible(T);
@@ -1193,7 +1193,7 @@ test.describe("dedup + enrichment reviews — real accept decision (gated)", () 
       status: "pending",
       page_size: "200",
     });
-    await page.getByLabel(ENRICHMENT.pageSizeLabel).selectOption("200");
+    await page.getByRole("combobox", { name: ENRICHMENT.pageSizeLabel, exact: true }).selectOption("200");
     await sizeWait;
 
     await openDetailDialog(page, ENRICHMENT, reviewId);
@@ -1201,7 +1201,7 @@ test.describe("dedup + enrichment reviews — real accept decision (gated)", () 
     // visitkorea는 항상 활성(target은 target_detail_available 의존) → 선택값을
     // accept body의 selected_detail_source로 전달한다.
     await dialog
-      .getByLabel("enrichment detail source audit note")
+      .getByRole("combobox", { name: "기록 소스", exact: true })
       .selectOption("visitkorea");
 
     const decideWait = waitForApiResponse(
@@ -1275,12 +1275,12 @@ test.describe("dedup + enrichment reviews — real accept decision (gated)", () 
       page.locator("tbody tr").filter({ hasText: reviewId.slice(0, 12) }),
     ).toHaveCount(0, { timeout: UI_TIMEOUT });
 
-    await page.getByLabel(ENRICHMENT.searchLabel).fill(targetFeatureId);
+    await page.getByRole("textbox", { name: ENRICHMENT.searchLabel, exact: true }).fill(targetFeatureId);
     const acceptedWait = waitForListQuery(page, ENRICHMENT.listPath, {
       status: "accepted",
       q: targetFeatureId,
     });
-    await page.getByLabel(ENRICHMENT.statusLabel).selectOption("accepted");
+    await page.getByRole("combobox", { name: ENRICHMENT.statusLabel, exact: true }).selectOption("accepted");
     await acceptedWait;
     const acceptedRow = reviewRow(page, reviewId);
     await expect(acceptedRow).toBeVisible(T);

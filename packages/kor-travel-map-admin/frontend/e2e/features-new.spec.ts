@@ -65,9 +65,9 @@ test.describe("/admin/features/new", () => {
       ).toBeVisible();
     }
 
-    await expect(page.getByLabel("create name", { exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "이름", exact: true })).toBeVisible();
     await expect(
-      page.getByLabel("create category", { exact: true }),
+      page.getByRole("combobox", { name: "카테고리", exact: true }),
     ).toHaveValue("01070300");
     await expect(
       page.getByRole("textbox", { name: "경도", exact: true }),
@@ -81,13 +81,13 @@ test.describe("/admin/features/new", () => {
   test("kind 옵션은 place/event 2종", async ({ page }) => {
     await page.goto("/admin/features/new");
 
-    const kind = page.getByLabel("create kind", { exact: true });
+    const kind = page.getByRole("combobox", { name: "Feature 종류", exact: true });
     await expect(kind).toHaveValue("place");
     await kind.selectOption("event");
     await expect(kind).toHaveValue("event");
     // event 전환 시 detail 폼에 starts_at 노출.
     await expect(
-      page.getByLabel("create event start", { exact: true }),
+      page.getByLabel("행사 시작", { exact: true }),
     ).toBeVisible();
   });
 
@@ -103,7 +103,7 @@ test.describe("/admin/features/new", () => {
   test("검증 — 한국 본토 밖 좌표는 범위 에러", async ({ page }) => {
     await page.goto("/admin/features/new");
 
-    await page.getByLabel("create name", { exact: true }).fill("범위밖 테스트");
+    await page.getByRole("textbox", { name: "이름", exact: true }).fill("범위밖 테스트");
     await page.getByRole("textbox", { name: "사유", exact: true }).fill("e2e");
     await page.getByRole("textbox", { name: "경도", exact: true }).fill("200");
     await page.getByRole("textbox", { name: "위도", exact: true }).fill("10");

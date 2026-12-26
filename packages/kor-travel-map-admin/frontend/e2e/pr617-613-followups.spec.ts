@@ -70,7 +70,7 @@ test.describe("PR #617/#613 후속 UI", () => {
     await page.goto("/admin/features/new");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(
-      page.getByLabel("create sigungu code", { exact: true }),
+      page.getByRole("textbox", { name: "시군구 코드", exact: true }),
     ).toBeVisible();
   });
 

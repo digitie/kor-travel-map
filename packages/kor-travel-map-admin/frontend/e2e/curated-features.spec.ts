@@ -235,7 +235,7 @@ test.describe("/admin/features/curated", () => {
     await page.goto("/admin/features/curated");
 
     await page
-      .getByLabel("간절곶 등대 Feature 연결")
+      .getByLabel("간절곶 등대 연결할 Feature ID")
       .fill("feature-lighthouse-ganjeolgot");
     await page.getByRole("button", { name: "Feature 연결" }).click();
     await expect(page.getByText(/Feature feature-lighthouse-ganjeolgot/)).toBeVisible();

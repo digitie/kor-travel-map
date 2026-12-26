@@ -279,7 +279,6 @@ function MappingInput({
   if (headers && headers.length > 0) {
     return (
       <FormSelect
-        aria-label={`mapping ${label}`}
         className="font-mono"
         label={label}
         reserveMessage={false}
@@ -300,7 +299,6 @@ function MappingInput({
   }
   return (
     <FormField
-      aria-label={`mapping ${label}`}
       className="font-mono"
       label={label}
       reserveMessage={false}
@@ -1128,7 +1126,6 @@ export function OfflineUploadsClient() {
           <FilterBar>
             <FilterField label="상태">
               <NativeSelect
-                aria-label="offline upload status"
                 value={status}
                 onChange={(event) =>
                   setStatus(event.target.value as OfflineUploadStatus | "all")
@@ -1143,7 +1140,7 @@ export function OfflineUploadsClient() {
             </FilterField>
             <FilterField className="w-56" label="provider dataset ID">
               <Input
-                aria-label="provider dataset ID filter"
+                aria-label="provider dataset ID 목록 필터"
                 inputMode="numeric"
                 min="1"
                 placeholder="401"
