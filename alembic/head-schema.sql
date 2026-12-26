@@ -5746,11 +5746,10 @@ DECLARE
   v_candidate feature.theme_feature_candidates%ROWTYPE;
   v_expected record;
   -- 491: 이 규칙의 현재 후보. 한 번만 계산하고 아래의 모든 단계가 같은 값을 쓴다.
-  -- 여덟 배열의 같은 자리가 원천과 장소의 한 쌍이다.
+  -- 여섯 배열의 같은 자리가 원천과 장소의 한 쌍이다.
   v_now_entity_keys text[];
   v_now_feature_ids uuid[];
-  v_now_rule_revisions bigint[];
-  v_now_rule_hashes text[];
+  -- 잠근 규칙의 본문과 해시, 개정 번호는 후보마다 복사하지 않는다.
   v_now_record_keys text[];
   v_now_record_hashes text[];
   v_now_input_hashes text[];
@@ -6121,12 +6120,6 @@ BEGIN
       expected.feature_id ORDER BY expected.source_entity_key, expected.feature_id
     ), '{}'),
     COALESCE(array_agg(
-      expected.rule_row_revision ORDER BY expected.source_entity_key, expected.feature_id
-    ), '{}'),
-    COALESCE(array_agg(
-      expected.rule_input_hash ORDER BY expected.source_entity_key, expected.feature_id
-    ), '{}'),
-    COALESCE(array_agg(
       expected.source_record_key ORDER BY expected.source_entity_key, expected.feature_id
     ), '{}'),
     COALESCE(array_agg(
@@ -6136,10 +6129,11 @@ BEGIN
       expected.candidate_input_hash ORDER BY expected.source_entity_key, expected.feature_id
     ), '{}'),
     COALESCE(array_agg(
-      expected.match_evidence ORDER BY expected.source_entity_key, expected.feature_id
+      (expected.match_evidence - 'rule_input')
+      ORDER BY expected.source_entity_key, expected.feature_id
     ), '{}')
   INTO STRICT v_expected_candidate_count, o_generation_input_set_hash,
-    v_now_entity_keys, v_now_feature_ids, v_now_rule_revisions, v_now_rule_hashes,
+    v_now_entity_keys, v_now_feature_ids,
     v_now_record_keys, v_now_record_hashes, v_now_input_hashes, v_now_evidence
   FROM (
     SELECT entity.source_entity_key, link.feature_id, snapshot.*
@@ -6284,13 +6278,16 @@ BEGIN
   );
 
   FOR v_expected IN
-    SELECT expected.*
+    SELECT expected.source_entity_key, expected.feature_id,
+           v_rule.row_revision AS rule_row_revision, v_rule_input_hash AS rule_input_hash,
+           expected.source_record_key, expected.source_record_hash, expected.candidate_input_hash,
+           expected.evidence || jsonb_build_object('rule_input', v_rule_input) AS match_evidence
     FROM unnest(
-      v_now_entity_keys, v_now_feature_ids, v_now_rule_revisions, v_now_rule_hashes,
+      v_now_entity_keys, v_now_feature_ids,
       v_now_record_keys, v_now_record_hashes, v_now_input_hashes, v_now_evidence
     ) AS expected(
-      source_entity_key, feature_id, rule_row_revision, rule_input_hash,
-      source_record_key, source_record_hash, candidate_input_hash, match_evidence
+      source_entity_key, feature_id, source_record_key, source_record_hash,
+      candidate_input_hash, evidence
     )
     ORDER BY expected.source_entity_key, expected.feature_id
   LOOP
@@ -6446,17 +6443,16 @@ BEGIN
       WHERE observation.generation_id = o_generation_id)
        <> v_expected_candidate_count
      OR EXISTS (
-       SELECT 1
+       -- 통계가 0행이어도 관측 색인을 후보마다 처음부터 다시 읽지 않는다.
+       SELECT candidate.candidate_id
        FROM feature.theme_feature_candidates AS candidate
        WHERE candidate.rule_id = p_rule_id
          AND candidate.disposition = 'active'
          AND candidate.eligibility_present
-         AND NOT EXISTS (
-           SELECT 1
-           FROM feature.theme_candidate_generation_observations AS observation
-           WHERE observation.generation_id = o_generation_id
-             AND observation.candidate_id = candidate.candidate_id
-         )
+       EXCEPT
+       SELECT observation.candidate_id
+       FROM feature.theme_candidate_generation_observations AS observation
+       WHERE observation.generation_id = o_generation_id
      ) THEN
     RAISE EXCEPTION 'generation observation set is not complete'
       USING ERRCODE = '23514', CONSTRAINT = 'ck_theme_candidate_generation_complete';

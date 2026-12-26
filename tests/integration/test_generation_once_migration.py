@@ -10,9 +10,10 @@ import pytest
 from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, create_async_engine
 
 from alembic import command
+from kortravelmap.infra.db import normalize_async_dsn
 from tests.integration._application_300_bootstrap import alembic_schema_owner_role
 from tests.integration._rev491 import module
 from tests.integration._revision_db import database_at_revision
@@ -75,6 +76,37 @@ async def test_upgrade_and_downgrade_restore_the_exact_previous_state(
     await _move(config, _BEFORE)
     assert await _routines(connection) == before
     assert await connection.fetchval(schema_acl) == acl
+
+
+async def test_receipt_blocks_direct_and_staged_downgrade_below_490(
+    db_at_490: tuple[Config, Any, str],
+) -> None:
+    config, connection, _dsn = db_at_490
+    await _move(config, _AFTER)
+    await connection.execute(
+        """
+        INSERT INTO ops.application_schema_operation_receipts (
+          operation_id, operation, result_schema, result_sha256, map_candidate_commit,
+          map_candidate_image_id, postgres_image_id, writer_fence_receipt_sha256,
+          journal_sha256, journal_generation, destination_head, database_name, database_oid,
+          database_owner, postgres_system_identifier, result_payload
+        ) VALUES (
+          gen_random_uuid(), 'application-root-300', 'kor-travel-map.application-fresh-300-root.v2',
+          repeat('a',64), repeat('b',40), 'sha256:' || repeat('c',64), 'sha256:' || repeat('d',64),
+          repeat('e',64), repeat('f',64), 1, $1, 'test_map', 1,
+          'ktm_feature_schema_owner', '1', '{}'
+        )
+        """,
+        _AFTER,
+    )
+    for current in (_AFTER, _BEFORE):
+        if current == _BEFORE:
+            await _move(config, _BEFORE)
+        with pytest.raises(RuntimeError, match="491 영수증"):
+            await _move(config, "489_public_api_key_limits")
+        assert await connection.fetchval("SELECT version_num FROM alembic_version") == current
+    await _move(config, _AFTER)
+    assert await connection.fetchval("SELECT version_num FROM alembic_version") == _AFTER
 
 
 # --- 490과 491의 결과 비교 -------------------------------------------------------
@@ -385,3 +417,80 @@ async def test_split_lookups_answer_like_the_joined_ones(migrated_engine: AsyncE
     assert "2026-12-01::a1" in working[6]
     assert working[7] is None
     assert working[8] is None
+
+
+async def test_generation_blocks_competing_load_and_dataset_deactivation(
+    db_at_490: tuple[Config, Any, str],
+) -> None:
+    config, _, dsn = db_at_490
+    await _move(config, _AFTER)
+    engine = create_async_engine(normalize_async_dsn(dsn))
+    try:
+        async with engine.begin() as seed:
+            async with AsyncSession(bind=seed) as session:
+                await seed_hot_query_features(session, n=40)
+                await session.flush()
+            await seed.execute(text("SET LOCAL session_replication_role = replica"))
+            rule_id = str(await seed.scalar(text(_RULES_SQL)))
+            await seed.execute(text(_JOBS_SQL))
+        lock = "SELECT ops.lock_provider_feature_tracking_protocol(true)"
+        deactivate = (
+            "UPDATE provider_sync.provider_datasets SET is_active = false "
+            "WHERE provider = 'python-datagokr-api' "
+            "AND dataset_key = 'standard_tourist_attractions'"
+        )
+        async with engine.connect() as holder, engine.connect() as other:
+            async with holder.begin():
+                await holder.execute(text(lock))
+                await holder.execute(text("SELECT ops.lock_scoped_feature_write_protocol(true)"))
+                await _generate(holder, rule_id, 1)
+                await _assert_lock_timeout(other, lock)
+                await _assert_lock_timeout(other, deactivate)
+            # 완결 잠금이 없는 상태에서도 조회 자체가 데이터셋 행을 지켜야 한다.
+            for lookup in (
+                "SELECT provider_sync.assert_active_source_entity_dataset('perf:se:000001')",
+                "SELECT provider_sync.assert_active_source_record_dataset('perf:sr:000001')",
+            ):
+                async with holder.begin():
+                    await holder.execute(text(lookup))
+                    await _assert_lock_timeout(other, deactivate)
+            async with other.begin():
+                await other.execute(text("SET LOCAL lock_timeout = '1s'"))
+                await other.execute(text(lock))
+                result = await other.execute(text(deactivate))
+                assert result.rowcount == 1
+    finally:
+        await engine.dispose()
+
+
+async def _assert_lock_timeout(connection: AsyncConnection, sql: str) -> None:
+    async with connection.begin() as transaction:
+        await connection.execute(text("SET LOCAL lock_timeout = '250ms'"))
+        with pytest.raises(DBAPIError) as error:
+            await connection.execute(text(sql))
+        assert error.value.orig.sqlstate == "55P03"
+        await transaction.rollback()
+
+
+async def test_missing_observation_with_equal_counts(migrated_engine: AsyncEngine) -> None:
+    """관측 수가 맞아도 후보가 다르거나 다른 세대에만 있으면 거부한다."""
+    rev = module()
+    fixture = """
+        WITH candidates(rule_id, candidate_id, disposition, eligibility_present) AS (
+          VALUES (1, 10, 'active', true), (1, 20, 'active', true),
+                 (1, 30, 'active', false), (1, 40, 'retired', true), (2, 50, 'active', true)
+        ), observations(generation_id, candidate_id) AS (
+          VALUES (1, 10), (1, 20), (2, 10), (2, 30)
+        )
+    """
+    async with migrated_engine.connect() as connection:
+        for body in (rev._GENERATION_OLD_9, rev._GENERATION_NEW_9):
+            query = (
+                body.replace("feature.theme_feature_candidates", "candidates")
+                .replace("feature.theme_candidate_generation_observations", "observations")
+                .replace("p_rule_id", "1")
+                .replace("o_generation_id", ":generation")
+            )
+            check = text(f"{fixture} SELECT EXISTS ({query})")
+            assert await connection.scalar(check, {"generation": 1}) is False
+            assert await connection.scalar(check, {"generation": 2}) is True

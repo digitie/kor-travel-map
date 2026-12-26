@@ -3,18 +3,18 @@
 Revision ID: 491_generation_once_lookup_plans
 Revises: 490_place_reference_ownership
 
-1. ``feature.materialize_theme_candidate_generation``이 ``current_theme_candidate_snapshot``을 원천과
-   장소의 쌍마다 한 번만 부른다(T-THEME-GENERATION-ONCE). 입력 해시, 빠진 후보의 수, 후보 쓰기, 빠진
-   후보 쓰기, 다시 부른 때의 대조가 같은 결과를 쓴다. 잠금의 순서와 종류, 계산하는 값은 그대로다.
+1. ``feature.materialize_theme_candidate_generation``이 ``current_theme_candidate_snapshot``을
+   원천과 장소의 쌍마다 한 번만 부른다(T-THEME-GENERATION-ONCE). 해시와 빠진 수를 계산하고
+   후보를 쓰거나 재호출을 대조할 때 같은 결과를 쓴다. 잠금의 순서와 종류는 그대로다.
    임시 표는 쓰지 않는다. 호출자가 먼저 만든 임시 표를 SECURITY DEFINER 본문이 읽을 수 있어서다.
 2. 원천 행마다 도는 세 함수가 표를 합쳐 읽지 않는다(T-TRIGGER-LOOKUP-PLANS). 통계가 "0행"인 표에 큰
    묶음을 넣을 때 조건과 상관없는 색인을 훑는 계획이 남지 않는다. ``notice_lineage_key``는 문장을
    나누려고 plpgsql로 바꾼다. 돌려주는 값, 오류 코드, 데이터셋 행의 ``FOR SHARE``는 그대로다.
 
-표와 색인, 행은 바꾸지 않는다. 함수의 이름과 인자, 소유자, 권한, 설정도 그대로라 옛 앱이 이 revision을
-적용한 DB에서도 그대로 돈다.
+표와 색인, 행은 바꾸지 않는다. 함수의 이름과 인자, 소유자, 권한, 설정도 그대로라 옛 앱이
+이 revision을 적용한 DB에서도 그대로 돈다.
 
-되돌리기. ``alembic downgrade 490_place_reference_ownership``이 네 루틴을 490의 글자 그대로 돌려놓는다.
+되돌리기. ``alembic downgrade 490_place_reference_ownership``이 네 루틴을 490으로 되돌린다.
 receipt head CHECK는 491을 허용한 채로 둔다.
 """
 
@@ -49,11 +49,10 @@ _GENERATION_OLD_1: Final = """\
 _GENERATION_NEW_1: Final = """\
   v_expected record;
   -- 491: 이 규칙의 현재 후보. 한 번만 계산하고 아래의 모든 단계가 같은 값을 쓴다.
-  -- 여덟 배열의 같은 자리가 원천과 장소의 한 쌍이다.
+  -- 여섯 배열의 같은 자리가 원천과 장소의 한 쌍이다.
   v_now_entity_keys text[];
   v_now_feature_ids uuid[];
-  v_now_rule_revisions bigint[];
-  v_now_rule_hashes text[];
+  -- 잠근 규칙의 본문과 해시, 개정 번호는 후보마다 복사하지 않는다.
   v_now_record_keys text[];
   v_now_record_hashes text[];
   v_now_input_hashes text[];
@@ -79,12 +78,6 @@ _GENERATION_NEW_2: Final = """\
       expected.feature_id ORDER BY expected.source_entity_key, expected.feature_id
     ), '{}'),
     COALESCE(array_agg(
-      expected.rule_row_revision ORDER BY expected.source_entity_key, expected.feature_id
-    ), '{}'),
-    COALESCE(array_agg(
-      expected.rule_input_hash ORDER BY expected.source_entity_key, expected.feature_id
-    ), '{}'),
-    COALESCE(array_agg(
       expected.source_record_key ORDER BY expected.source_entity_key, expected.feature_id
     ), '{}'),
     COALESCE(array_agg(
@@ -94,10 +87,11 @@ _GENERATION_NEW_2: Final = """\
       expected.candidate_input_hash ORDER BY expected.source_entity_key, expected.feature_id
     ), '{}'),
     COALESCE(array_agg(
-      expected.match_evidence ORDER BY expected.source_entity_key, expected.feature_id
+      (expected.match_evidence - 'rule_input')
+      ORDER BY expected.source_entity_key, expected.feature_id
     ), '{}')
   INTO STRICT v_expected_candidate_count, o_generation_input_set_hash,
-    v_now_entity_keys, v_now_feature_ids, v_now_rule_revisions, v_now_rule_hashes,
+    v_now_entity_keys, v_now_feature_ids,
     v_now_record_keys, v_now_record_hashes, v_now_input_hashes, v_now_evidence
   FROM (
     SELECT entity.source_entity_key, link.feature_id, snapshot.*
@@ -212,13 +206,16 @@ _GENERATION_OLD_7: Final = """\
     ORDER BY entity.source_entity_key, link.feature_id
 """
 _GENERATION_NEW_7: Final = """\
-    SELECT expected.*
+    SELECT expected.source_entity_key, expected.feature_id,
+           v_rule.row_revision AS rule_row_revision, v_rule_input_hash AS rule_input_hash,
+           expected.source_record_key, expected.source_record_hash, expected.candidate_input_hash,
+           expected.evidence || jsonb_build_object('rule_input', v_rule_input) AS match_evidence
     FROM unnest(
-      v_now_entity_keys, v_now_feature_ids, v_now_rule_revisions, v_now_rule_hashes,
+      v_now_entity_keys, v_now_feature_ids,
       v_now_record_keys, v_now_record_hashes, v_now_input_hashes, v_now_evidence
     ) AS expected(
-      source_entity_key, feature_id, rule_row_revision, rule_input_hash,
-      source_record_key, source_record_hash, candidate_input_hash, match_evidence
+      source_entity_key, feature_id, source_record_key, source_record_hash,
+      candidate_input_hash, evidence
     )
     ORDER BY expected.source_entity_key, expected.feature_id
 """
@@ -243,6 +240,32 @@ _GENERATION_NEW_8: Final = """\
           AND expected.feature_id = candidate.feature_id
       )
     ORDER BY candidate.feature_id"""
+
+_GENERATION_OLD_9: Final = """\
+       SELECT 1
+       FROM feature.theme_feature_candidates AS candidate
+       WHERE candidate.rule_id = p_rule_id
+         AND candidate.disposition = 'active'
+         AND candidate.eligibility_present
+         AND NOT EXISTS (
+           SELECT 1
+           FROM feature.theme_candidate_generation_observations AS observation
+           WHERE observation.generation_id = o_generation_id
+             AND observation.candidate_id = candidate.candidate_id
+         )
+"""
+_GENERATION_NEW_9: Final = """\
+       -- 통계가 0행이어도 관측 색인을 후보마다 처음부터 다시 읽지 않는다.
+       SELECT candidate.candidate_id
+       FROM feature.theme_feature_candidates AS candidate
+       WHERE candidate.rule_id = p_rule_id
+         AND candidate.disposition = 'active'
+         AND candidate.eligibility_present
+       EXCEPT
+       SELECT observation.candidate_id
+       FROM feature.theme_candidate_generation_observations AS observation
+       WHERE observation.generation_id = o_generation_id
+"""
 
 _ENTITY_OLD: Final = """\
 
@@ -415,6 +438,7 @@ _ROUTINES: Final[dict[str, tuple[str, str, tuple[tuple[str, str], ...]]]] = {
             (_GENERATION_OLD_6, _GENERATION_NEW_6),
             (_GENERATION_OLD_7, _GENERATION_NEW_7),
             (_GENERATION_OLD_8, _GENERATION_NEW_8),
+            (_GENERATION_OLD_9, _GENERATION_NEW_9),
         ),
     ),
     ENTITY_SIGNATURE: (
