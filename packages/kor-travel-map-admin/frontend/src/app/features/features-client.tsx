@@ -290,7 +290,12 @@ export function FeatureDetailPanel({
                   ) : sourceProviders.length > 0 ? (
                     <span className="flex flex-wrap gap-1">
                       {sourceProviders.map((provider) => (
-                        <Badge key={provider} variant="outline">
+                        <Badge
+                          key={provider}
+                          // 상세 상자가 좁거나 글자가 크면 이름을 줄바꿈한다.
+                          className="h-auto min-h-6 max-w-full py-0.5 break-all whitespace-normal"
+                          variant="outline"
+                        >
                           {provider}
                         </Badge>
                       ))}

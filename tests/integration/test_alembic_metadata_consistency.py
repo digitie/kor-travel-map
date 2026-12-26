@@ -426,6 +426,10 @@ async def test_downgrade_to_an_older_image_keeps_the_pause(
                 )
         assert await _raw_version(admin_dsn) == (_HEAD,)
         assert await paused() == 0
+        # 491을 내리면 표는 그대로고 네 루틴의 본문만 돌아간다.
+        await asyncio.to_thread(command.downgrade, config, "490_place_reference_ownership")
+        assert await _raw_version(admin_dsn) == ("490_place_reference_ownership",)
+        assert await tables() == head_tables
         # 490을 내리면 표는 그대로고 두 루틴의 본문과 별칭만 돌아간다.
         await asyncio.to_thread(command.downgrade, config, "489_public_api_key_limits")
         assert await _raw_version(admin_dsn) == ("489_public_api_key_limits",)

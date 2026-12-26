@@ -525,6 +525,12 @@
         "489_public_api_key_limits"
       ],
       "revision": "490_place_reference_ownership"
+    },
+    {
+      "down_revision": [
+        "490_place_reference_ownership"
+      ],
+      "revision": "491_generation_once_lookup_plans"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

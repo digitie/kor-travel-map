@@ -2422,19 +2422,19 @@ operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설�
 
 ## T-TRIGGER-LOOKUP-PLANS
 
-- [ ] `assert_active_source_entity_dataset`, `assert_active_source_record_dataset`, `notice_lineage_key`가 표마다 기본 키로 따로 읽는다. 한 표만 읽는 문장에는 조건이 맞지 않는 색인이 후보로 오르지 않는다.
-- [ ] 결과가 종전과 같다: 꺼진 데이터셋의 거절과 오류 코드, 원천이 없을 때, 고속도로 돌발의 계보 키. 데이터셋 행의 `FOR SHARE` 잠금도 그대로다.
-- [ ] 통계가 "0행"인 표에 한 문장으로 큰 묶음을 넣어도 행 수에 비례하는 시간에 끝난다. `perf_gate`의 준비 단계에서 `ANALYZE`를 뺀 채로 확인한다.
-- [ ] 다른 트리거 함수에도 큰 표 둘을 합쳐 읽는 문장이 있는지 훑는다.
-- [ ] DB 구조 변경은 따로 배포하지 않고 다음 변경과 함께 넣는다.
+- [x] `assert_active_source_entity_dataset`, `assert_active_source_record_dataset`, `notice_lineage_key`가 표마다 기본 키로 따로 읽는다. 한 표만 읽는 문장에는 조건이 맞지 않는 색인이 후보로 오르지 않는다.
+- [x] 결과가 종전과 같다: 꺼진 데이터셋의 거절과 오류 코드, 원천이 없을 때, 고속도로 돌발의 계보 키. 데이터셋 행의 `FOR SHARE` 잠금도 그대로다.
+- [x] 통계가 "0행"인 표에 한 문장으로 큰 묶음을 넣어도 행 수에 비례하는 시간에 끝난다. `perf_gate`의 준비 단계에서 `ANALYZE`를 뺀 채로 확인한다.
+- [x] 다른 트리거 함수에도 큰 표 둘을 합쳐 읽는 문장이 있는지 훑는다. 행마다 도는 것 가운데 `validate_feature_base_field_value`가 남았다. 분류, 원천의 철회, 데이터셋을 켜고 끌 때 대표 원천을 맞추는 함수들도 합쳐 읽지만 큰 묶음의 적재에서는 돌지 않는다.
+- [ ] migration 491을 배포한다.
 
 ## T-THEME-GENERATION-ONCE
 
-- [ ] `current_theme_candidate_snapshot`을 원천과 장소의 쌍마다 한 번만 부른다. 입력 해시, 빠진 후보의 수, 후보 쓰기, 빠진 후보 쓰기가 같은 결과를 쓴다. 같은 작업을 다시 부른 때의 대조도 이 결과를 쓴다.
-- [ ] 결과가 종전과 같다: 생성 키와 입력 해시, 후보의 상태와 `row_revision`, 전이 기록, 관측 행, 같은 작업을 다시 부른 때의 답.
-- [ ] 잠금의 순서와 종류, 한 transaction으로 끝나는 것이 그대로다. 나눠 처리하지 않는다(`done`이면 완결됐다는 불변식을 지킨다).
+- [x] `current_theme_candidate_snapshot`을 원천과 장소의 쌍마다 한 번만 부른다. 입력 해시, 빠진 후보의 수, 후보 쓰기, 빠진 후보 쓰기가 같은 결과를 쓴다. 같은 작업을 다시 부른 때의 대조도 이 결과를 쓴다.
+- [x] 결과가 종전과 같다: 생성 키와 입력 해시, 후보의 상태와 `row_revision`, 전이 기록, 관측 행, 같은 작업을 다시 부른 때의 답.
+- [x] 잠금의 순서와 종류, 한 transaction으로 끝나는 것이 그대로다. 나눠 처리하지 않는다(`done`이면 완결됐다는 불변식을 지킨다).
 - [ ] 문체부 데이터셋 전체의 크기에서 완결 시간을 전과 후로 잰다. `statement_timeout`은 늘리지 않는다.
-- [ ] T-TRIGGER-LOOKUP-PLANS와 한 migration으로 넣고, 다음 정기 적재 전에 배포한다.
+- [ ] T-TRIGGER-LOOKUP-PLANS와 함께 넣은 migration 491을 다음 정기 적재 전에 배포한다.
 
 ## T-UPLOAD-VALIDATION-KOREAN
 

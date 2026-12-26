@@ -828,6 +828,7 @@ async def seed_hot_query_features(
     *,
     n: int = 3200,
     feature_id_prefix: str = _SEED_FEATURE_ID_PREFIX,
+    analyze_steps: bool = True,
 ) -> None:
     """서울/부산/제주 분포의 features + primary source lineage를 seed하고 ANALYZE한다.
 
@@ -840,6 +841,8 @@ async def seed_hot_query_features(
     바꾸며 tier-1 기본 계약은 ``perf:f:``를 유지한다. T-VN-39 재키 뒤 그 라벨은
     ``feature_id`` 값에 문자열로 남지 않고 uuid **대역**으로 접힌다
     (:func:`seed_uuid_namespace`) — 라벨별 분리와 순번 정렬은 그대로다.
+    ``analyze_steps=False``는 표마다 하는 ANALYZE를 뺀다. 통계가 "0행"인 채로 적재 트리거가 버티는지
+    잴 때만 쓴다.
     """
 
     uuid_namespace = seed_uuid_namespace(feature_id_prefix)
@@ -851,14 +854,17 @@ async def seed_hot_query_features(
         text(_SEED_FEATURES_SQL),
         {"n": n, "uuid_namespace": uuid_namespace},
     )
-    await _analyze_seeded(session, "feature.features")
+    if analyze_steps:
+        await _analyze_seeded(session, "feature.features")
     for subtype_sql in (_SEED_PLACE_SUBTYPE_SQL, _SEED_EVENT_SUBTYPE_SQL):
         await session.execute(text(subtype_sql), {"uuid_namespace": uuid_namespace})
     await session.execute(text(_SEED_PERF_PROVIDER_DATASETS_SQL))
     await session.execute(text(_SEED_SOURCE_ENTITIES_SQL), {"n": n})
-    await _analyze_seeded(session, "provider_sync.source_entities")
+    if analyze_steps:
+        await _analyze_seeded(session, "provider_sync.source_entities")
     await session.execute(text(_SEED_SOURCE_RECORDS_SQL), {"n": n})
-    await _analyze_seeded(session, "provider_sync.source_records")
+    if analyze_steps:
+        await _analyze_seeded(session, "provider_sync.source_records")
     await session.execute(text(_SEED_SOURCE_ENTITY_HEADS_SQL), {"n": n})
     await session.execute(
         text(_SEED_SOURCE_LINKS_SQL),

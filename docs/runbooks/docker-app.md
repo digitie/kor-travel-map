@@ -629,8 +629,9 @@ Compose healthcheck 기준은 다음과 같다.
 ### 4.1 빈 DB를 처음 채우거나 다른 DB로 옮길 때
 
 되돌렸거나 지운 행만 남은 표에 `ANALYZE`(autovacuum 포함)가 돌면 통계에 "0행"이 남는다. 그 상태로 큰 묶음을
-한 transaction에 넣으면 행마다 도는 트리거의 조회가 기본 키를 쓰지 않아, 행이 늘수록 급격히 느려진다. 행이 이미 있는
-표에서는 나타나지 않는다. 트리거를 고치는 일은 T-TRIGGER-LOOKUP-PLANS다.
+한 transaction에 넣으면 여러 표를 합쳐 읽는 조회가 기본 키를 쓰지 않아, 행이 늘수록 급격히 느려질 수 있다. 행이 이미 있는
+표에서는 나타나지 않는다. 원천 행마다 도는 트리거는 491부터 표를 따로 읽어 영향을 받지 않는다. 기본 필드 값의 검사
+(`feature.validate_feature_base_field_value`)처럼 아직 합쳐 읽는 함수가 있으므로 아래 순서는 그대로 지킨다.
 
 - 작은 묶음으로 나눠 넣고 묶음마다 commit한다. 첫 묶음 뒤에 `ANALYZE`를 한 번 돌리고 이어서 넣는다.
 - 한 transaction에 넣어야 하면 표를 하나 채울 때마다 같은 transaction에서 그 표를 `ANALYZE`한다. 순서는 `features`,

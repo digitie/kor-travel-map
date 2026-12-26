@@ -70,7 +70,10 @@ async def test_seed_survives_statistics_of_an_emptied_table(
     migrated_engine: AsyncEngine,
     migrated_session: AsyncSession,
 ) -> None:
-    """되돌린 행만 남아 통계가 "0행"이어도 가장 큰 준비 자료가 문장 한도 안에 들어간다."""
+    """되돌린 행만 남아 통계가 "0행"이어도 큰 묶음이 문장 한도 안에 들어간다.
+
+    도중의 ANALYZE는 뺀다. 행마다 도는 트리거의 조회가 스스로 기본 키를 써야 한다(491).
+    """
 
     largest = max(hot.seed_n for hot in HOT_QUERIES)
     tables = ("feature.features", "provider_sync.source_entities", "provider_sync.source_records")
@@ -97,7 +100,7 @@ async def test_seed_survives_statistics_of_an_emptied_table(
             break
     assert emptied, "준비한 상태가 아니다"
 
-    await seed_hot_query_features(migrated_session, n=largest)
+    await seed_hot_query_features(migrated_session, n=largest, analyze_steps=False)
 
 
 async def test_tier1_service_batch_query_count_is_constant(

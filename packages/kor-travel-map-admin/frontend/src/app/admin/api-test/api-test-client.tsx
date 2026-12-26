@@ -3,6 +3,7 @@
 import { hasAdminRole } from "@kor-travel/ui/admin-identity";
 import { ApiCheckSection, SettingsWorkspace } from "@kor-travel/ui/settings";
 import { useMapAdminRoles } from "@/api/adminSettings";
+import { responseErrorMessage } from "@/api/error-message";
 
 import { AdminShell } from "@/components/admin-shell";
 
@@ -23,7 +24,7 @@ export function ApiTestClient() {
               checks={[{ id: "database", label: "지도 데이터베이스" }]}
               run={async (_id, signal) => {
                 const response = await fetch("/api/proxy/v1/admin/api-checks/database", { method: "POST", signal });
-                if (!response.ok) throw new Error("점검 실패");
+                if (!response.ok) throw new Error(responseErrorMessage(response, await response.text()));
                 return response.json();
               }}
             />
