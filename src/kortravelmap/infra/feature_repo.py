@@ -54,6 +54,7 @@ import json
 import logging
 import math
 import os
+import re
 import unicodedata
 import uuid
 from dataclasses import dataclass, field, replace
@@ -1459,6 +1460,126 @@ def place_attribute_filter_sql(feature_alias: str, param: str = "attributes") ->
   )"""
 
 
+#: 어느 별칭에 건 ``place_attribute_filter_sql``이든 찾는다(1번 묶음 = 별칭).
+_PLACE_ATTRIBUTE_FILTER_RE: Final[re.Pattern[str]] = re.compile(
+    re.escape(place_attribute_filter_sql("ALIAS"))
+    .replace("ALIAS", r"(\w+)", 1)
+    .replace("ALIAS", r"\1")
+)
+
+
+#: 속성을 가진 장소가 이보다 많으면 하나씩 PK로 찾지 않고 좁은 표를 화면 범위로 훑는다.
+_ATTRIBUTE_PROBE_MAX: Final[int] = 5000
+
+_ATTRIBUTE_IS_COMMON_SQL: Final[str] = f"""
+SELECT count(*) > {_ATTRIBUTE_PROBE_MAX}
+FROM (
+    SELECT 1
+    FROM feature.dataset_place_attributes AS attr_map
+    JOIN provider_sync.source_entities AS attr_entity
+      ON attr_entity.provider_dataset_id = attr_map.provider_dataset_id
+     AND attr_entity.source_entity_type = attr_map.source_entity_type
+    WHERE attr_map.attribute_code = :attribute
+    LIMIT {_ATTRIBUTE_PROBE_MAX + 1}
+) AS probed
+"""
+
+
+async def is_common_attribute(session: AsyncSession, code: str) -> bool:
+    """속성의 원천이 ``_ATTRIBUTE_PROBE_MAX``보다 많은가. 그 수까지만 센다."""
+    result = await session.execute(text(_ATTRIBUTE_IS_COMMON_SQL), {"attribute": code})
+    return bool(result.scalar_one())
+
+
+def _attribute_features_in_view_sql(envelope: str, *, public_only: bool) -> str:
+    """``attribute_features(ids)`` 가운데 화면에 들 수 있는 장소만 남긴 CTE들.
+
+    속성을 가진 장소 수는 planner가 모른다(늘 한 행으로 본다). 그래서 두 방법을 모두 적고 실행할
+    때 센 수로 하나만 돌린다. 적으면 그 장소들만 PK로 찾는다. 많으면 하나씩 찾는 무작위 읽기가
+    범위를 훑는 것보다 느리므로 좁은 표를 범위로 훑으며 배열에서 이분 탐색한다.
+
+    route/area는 좌표가 아니라 geometry로 판정하므로 범위와 상관없이 남긴다. 줄이는 단계와
+    정렬하는 단계를 나누는 까닭은 ``attribute_features_cte_sql``과 같다.
+    """
+    public = "attr_point.public AND " if public_only else ""
+    in_view = f"attr_point.coord OPERATOR(x_extension.&&) {envelope}"
+    count = "SELECT COALESCE(cardinality(ids), 0) FROM attribute_all_features"
+    ids = "(SELECT ids FROM attribute_all_features)"
+    has_attribute = (
+        f"COALESCE(({ids})[width_bucket(attr_point.feature_id, {ids})]"
+        " = attr_point.feature_id, FALSE)"
+    )
+    return f"""attribute_all_features AS MATERIALIZED (
+    SELECT array_agg(feature_id ORDER BY feature_id) AS ids
+    FROM attribute_feature_rows
+),
+attribute_features_in_view AS MATERIALIZED (
+    SELECT attr_point.feature_id
+    FROM attribute_feature_rows AS attr_row
+    JOIN feature.feature_cluster_points AS attr_point ON attr_point.feature_id = attr_row.feature_id
+    WHERE ({count}) <= {_ATTRIBUTE_PROBE_MAX}
+      AND {public}(attr_point.kind IN ('route', 'area') OR {in_view})
+    UNION ALL
+    SELECT attr_point.feature_id
+    FROM feature.feature_cluster_points AS attr_point
+    WHERE ({count}) > {_ATTRIBUTE_PROBE_MAX}
+      AND {public}attr_point.kind NOT IN ('route', 'area', 'notice')
+      AND attr_point.coord IS NOT NULL
+      AND {in_view}
+      AND {has_attribute}
+    UNION ALL
+    SELECT attr_point.feature_id
+    FROM feature.feature_cluster_points AS attr_point
+    WHERE ({count}) > {_ATTRIBUTE_PROBE_MAX}
+      AND {public}attr_point.kind IN ('route', 'area', 'notice')
+      AND {has_attribute}
+),
+attribute_features AS MATERIALIZED (
+    SELECT array_agg(feature_id ORDER BY feature_id) AS ids
+    FROM attribute_features_in_view
+)"""
+
+
+def attribute_driven_sql(
+    sql: str, *, envelope: str | None = None, public_only: bool = True, max_arms: int | None = None
+) -> str:
+    """속성 필터가 있는 요청에 쓰는 목록 문장. ``sql``과 결과가 같고 속성 장소에서 출발한다.
+
+    ``sql``의 술어는 ``:attributes``가 NULL일 수 있어 색인 조건이 되지 못한다. 그래서 planner는
+    범위나 id 순서로 장소를 훑으며 거른다. 맞는 장소가 드물면 ``LIMIT``도 멈추지 못한다. 속성을
+    요청한 것이 확실하면 술어를 ``feature_id = ANY (배열)``로 바꿔 PK로 바로 찾는다.
+
+    ``envelope``을 주면 배열을 만들 때 좁은 표에서 화면 밖 장소를 먼저 버린다(``public_only``면
+    공개되지 않은 장소도). 화면 조건은 본문에도 그대로 있다.
+
+    겹친 영상 장소를 찾는 CTE(별칭 ``v``)의 술어는 그대로 둔다. 영상 원천에서 출발해야 싸다.
+    ``max_arms``를 주면 앞에서부터 그만큼만 바꾼다. 뒤 갈래가 더 작은 집합에서 출발할 때 쓴다.
+    묶음에는 쓰지 않는다. 묶음은 어차피 범위 전체를 훑고, 병렬 집계가 더 빠르다.
+    """
+    gather = attribute_features_cte_sql()
+    if sql.count(gather) != 1:
+        raise ValueError("sql must embed attribute_features exactly once")
+    replaced = 0
+
+    def by_id(match: re.Match[str]) -> str:
+        nonlocal replaced
+        if match[1] == "v" or replaced == max_arms:
+            return match[0]
+        replaced += 1
+        ids = "CAST((SELECT ids FROM attribute_features) AS uuid[])"
+        return f"{match[1]}.feature_id = ANY ({ids})"
+
+    driven = _PLACE_ATTRIBUTE_FILTER_RE.sub(by_id, sql)
+    if not replaced:
+        raise ValueError("sql must embed the place attribute filter")
+    if envelope is None:
+        return driven
+    rows, _, _ = gather.partition("attribute_features AS MATERIALIZED (")
+    return driven.replace(
+        gather, rows + _attribute_features_in_view_sql(envelope, public_only=public_only)
+    )
+
+
 def place_attribute_codes_sql(feature_alias: str, *, public_only: bool = True) -> str:
     """Feature 하나의 속성 코드 ``text[]``(코드 오름차순, 중복 없음) — 상관 ``ARRAY`` 식.
 
@@ -2033,6 +2154,14 @@ FROM candidates AS candidate
 LEFT JOIN price_summaries USING (feature_id)
 ORDER BY candidate.feature_id ASC
 """
+
+#: 속성 필터가 있는 목록. ``include_geometry``로 고른다.
+_FEATURES_IN_BBOX_BY_ATTRIBUTE_SQL: Final[dict[bool, str]] = {
+    False: attribute_driven_sql(_FEATURES_IN_BBOX_SQL, envelope=_bbox_envelope_sql()),
+    True: attribute_driven_sql(
+        _FEATURES_IN_BBOX_WITH_GEOMETRY_SQL, envelope=_bbox_envelope_sql()
+    ),
+}
 
 
 # bbox 내 region rollup 클러스터링 (T-213c). cluster_unit → 고정 canonical 행정코드
@@ -3281,6 +3410,27 @@ _FEATURE_SEARCH_COUNT_SQL: Final[str] = (
 SELECT count(*) AS total_count
 FROM candidates
 """
+)
+
+#: 검색어 없이 화면과 속성으로 찾는 page·개수.
+_FEATURE_SEARCH_BY_ATTRIBUTE_SQL: Final[str] = attribute_driven_sql(
+    _FEATURE_SEARCH_BY_ID_SQL, envelope=_bbox_envelope_sql()
+)
+#: 개수는 화면에 보일 열이 필요 없으므로 넓은 ``features`` 대신 좁은 표에서 센다.
+_FEATURE_SEARCH_COUNT_BY_ATTRIBUTE_SQL: Final[str] = attribute_driven_sql(
+    f"""
+WITH {attribute_features_cte_sql()}
+SELECT count(*) AS total_count
+FROM feature.feature_cluster_points AS f
+WHERE f.public
+  AND f.coord IS NOT NULL
+  AND f.coord OPERATOR(x_extension.&&) {_bbox_envelope_sql()}
+  AND (CAST(:kinds AS text[]) IS NULL OR f.kind = ANY(CAST(:kinds AS text[])))
+  AND (CAST(:categories AS text[]) IS NULL OR f.category = ANY(CAST(:categories AS text[])))
+  AND {place_attribute_filter_sql("f")}
+{_discovery_filter_sql("f")}{public_active_notice_filter_sql("f")}
+""",
+    envelope=_bbox_envelope_sql(),
 )
 
 _FEATURE_SEARCH_SCORE_COUNT_SQL: Final[str] = (
@@ -8943,9 +9093,14 @@ async def features_in_bbox(
     ``attribute_codes``를 싣는다. ``feature_match``는 선택자 ``match``(OR)·``exclude``(우선)
     필터다(ADR-134) — cluster rollup과 같은 조각이다. ``GET /features`` 목록은 넘기지 않는다.
     """
+    attribute_codes = _normalized_attributes(attributes)
+    if attribute_codes is not None:
+        sql = _FEATURES_IN_BBOX_BY_ATTRIBUTE_SQL[include_geometry]
+    else:
+        sql = _FEATURES_IN_BBOX_WITH_GEOMETRY_SQL if include_geometry else _FEATURES_IN_BBOX_SQL
     return await _bbox_rows(
         session,
-        _FEATURES_IN_BBOX_WITH_GEOMETRY_SQL if include_geometry else _FEATURES_IN_BBOX_SQL,
+        sql,
         {
             "min_lon": min_lon,
             "min_lat": min_lat,
@@ -8957,7 +9112,7 @@ async def features_in_bbox(
             "limit": limit,
             "cursor_feature_id": _bbox_cursor_feature_id(cursor),
             "price_stale_hide_days": price_stale_hide_days,
-            "attributes": _normalized_attributes(attributes),
+            "attributes": attribute_codes,
             **feature_match_binds(feature_match),
             **bbox_arm_binds(kinds, feature_match),
         },
@@ -9756,13 +9911,19 @@ async def search_features(
     region_params = _search_region_params(region, arms)
     score_sql, score_count_sql = _search_score_sql(region, arms)
     attribute_filter = list(contract.attributes) if contract.attributes is not None else None
+    if not q_enabled:
+        by_attribute = attribute_filter is not None
+        score_sql = _FEATURE_SEARCH_BY_ATTRIBUTE_SQL if by_attribute else _FEATURE_SEARCH_BY_ID_SQL
+        score_count_sql = (
+            _FEATURE_SEARCH_COUNT_BY_ATTRIBUTE_SQL if by_attribute else _FEATURE_SEARCH_COUNT_SQL
+        )
     effective_limit = contract.page_size
     # 공개 읽기 마감(T-READ-03): 별칭·지역 전처리가 쓴 시간을 빼고 본 질의 상한을 다시 건다.
     await apply_public_read_budget(session)
     rows = (
         (
             await session.execute(
-                text(score_sql if q_enabled else _FEATURE_SEARCH_BY_ID_SQL),
+                text(score_sql),
                 {
                     **region_params,
                     "q": contract.q,
@@ -9795,7 +9956,7 @@ async def search_features(
     if contract.include_total:
         await apply_public_read_budget(session)
         count_result = await session.execute(
-            text(score_count_sql if q_enabled else _FEATURE_SEARCH_COUNT_SQL),
+            text(score_count_sql),
             {
                 **region_params,
                 "q": contract.q,

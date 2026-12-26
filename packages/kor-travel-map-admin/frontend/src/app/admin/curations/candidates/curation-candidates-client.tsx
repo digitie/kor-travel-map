@@ -681,14 +681,23 @@ function boolLabel(value: boolean | null | undefined): string {
   return value ? "일치" : "불일치";
 }
 
+/** 화면 위에서 알릴 전이 오류. 보일 전이가 없으면 감사 전이 자리에서 알리므로 뺀다. */
+function transitionsPageError(
+  query: ReturnType<typeof useThemeCandidateTransitions>,
+) {
+  return query.data?.data.items.length ? query.error : null;
+}
+
 function TransitionTimeline({
   transitions,
   error,
   isLoading,
+  onRetry,
 }: {
   transitions: ThemeCandidateTransition[];
   error: unknown;
   isLoading: boolean;
+  onRetry: () => void;
 }) {
   return (
     <SectionCard
@@ -702,9 +711,14 @@ function TransitionTimeline({
           <Skeleton className="h-4 w-1/2" />
         </div>
       ) : error && transitions.length === 0 ? (
-        <p className="text-xs text-destructive">
-          {failureMessage("감사 전이를 불러오지 못했습니다.", error)}
-        </p>
+        <div className="flex flex-wrap items-center gap-2" role="alert">
+          <p className="text-xs text-destructive">
+            {failureMessage("감사 전이를 불러오지 못했습니다.", error)}
+          </p>
+          <Button size="sm" type="button" variant="outline" onClick={onRetry}>
+            다시 시도
+          </Button>
+        </div>
       ) : transitions.length === 0 ? (
         <p className="text-xs text-text-tertiary">기록된 전이가 없습니다.</p>
       ) : (
@@ -764,7 +778,7 @@ export function CurationCandidatesClient() {
   const queryError =
     candidatesQuery.error ??
     detailQuery.error ??
-    transitionsQuery.error ??
+    transitionsPageError(transitionsQuery) ??
     collectionsQuery.error ??
     collectionDetailQuery.error;
 
@@ -879,6 +893,7 @@ export function CurationCandidatesClient() {
         <TransitionTimeline
           error={transitionsQuery.error}
           isLoading={transitionsQuery.isLoading}
+          onRetry={() => void transitionsQuery.refetch()}
           transitions={transitionsQuery.data?.data.items ?? []}
         />
       </>

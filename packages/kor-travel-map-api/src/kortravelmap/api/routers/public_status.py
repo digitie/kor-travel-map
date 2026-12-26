@@ -76,11 +76,12 @@ class VersionData(BaseModel):
 
 
 class PublicVersionResponse(BaseModel):
-    """``GET /version`` 응답."""
+    """``GET /version`` 응답. ``commit``은 앱들이 함께 쓰는 자리이고 ``data.commit``과 같다."""
 
     model_config = ConfigDict(extra="forbid")
 
     data: VersionData
+    commit: str | None = None
     meta: Meta
 
 
@@ -121,20 +122,31 @@ async def get_public_readiness(
     )
 
 
+def _image_commit() -> str | None:
+    """이미지를 만든 커밋. ``docker/api.Dockerfile``이 빌드할 때 적는다.
+
+    커밋을 주지 않고 빌드하면 ``development``가 적히므로 커밋으로 보이지 않는다.
+    """
+    revision = os.environ.get("KOR_TRAVEL_MAP_IMAGE_REVISION", "").strip()
+    return None if revision in {"", "development"} else revision
+
+
 @router.get(
     "/version",
     response_model=PublicVersionResponse,
     summary="public version",
 )
 async def get_public_version() -> PublicVersionResponse:
-    """배포 프로그램(admin)/메인 lib 버전 + commit(env ``KOR_TRAVEL_MAP_GIT_COMMIT``)."""
+    """배포 프로그램(admin)/메인 lib 버전 + 이미지를 만든 commit."""
     started_at = perf_counter()
+    commit = _image_commit()
     return PublicVersionResponse(
         data=VersionData(
             version=API_VERSION,
             kor_travel_map_version=KOR_TRAVEL_MAP_VERSION,
             openapi_version=API_VERSION,
-            commit=os.environ.get("KOR_TRAVEL_MAP_GIT_COMMIT") or None,
+            commit=commit,
         ),
+        commit=commit,
         meta=make_meta(started_at=started_at),
     )

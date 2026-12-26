@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
@@ -49,13 +52,35 @@ def test_public_version(client: TestClient) -> None:
     assert "commit" in data  # 미설정이면 None
 
 
+def _image_revision_env() -> str:
+    """API Dockerfile의 ENV 가운데 빌드 커밋을 담는 이름."""
+    dockerfile = Path(__file__).parents[3] / "docker" / "api.Dockerfile"
+    names = re.findall(
+        r'^(?:ENV)?\s+([A-Z_]+)="\$KOR_TRAVEL_MAP_GIT_COMMIT"',
+        dockerfile.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    assert len(names) == 1
+    return names[0]
+
+
 @pytest.mark.unit
-def test_public_version_commit_from_env(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("revision", "commit"),
+    [("a" * 40, "a" * 40), ("development", None), ("", None), (None, None)],
+)
+def test_public_version_reports_the_commit_the_image_records(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, revision: str | None, commit: str | None
 ) -> None:
-    monkeypatch.setenv("KOR_TRAVEL_MAP_GIT_COMMIT", "abc1234")
-    r = client.get("/version")
-    assert r.json()["data"]["commit"] == "abc1234"
+    # 이름을 Dockerfile에서 읽는다. 코드와 이미지가 다른 이름을 쓰면 여기서 실패한다.
+    name = _image_revision_env()
+    if revision is None:
+        monkeypatch.delenv(name, raising=False)
+    else:
+        monkeypatch.setenv(name, revision)
+    body = client.get("/version").json()
+    assert body["commit"] == commit
+    assert body["data"]["commit"] == commit
 
 
 @pytest.mark.unit

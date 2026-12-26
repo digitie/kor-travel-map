@@ -34,7 +34,9 @@ from kortravelmap.infra.feature_projection import (
     typed_feature_detail_joins_sql,
 )
 from kortravelmap.infra.feature_repo import (
+    attribute_driven_sql,
     attribute_features_cte_sql,
+    is_common_attribute,
     place_attribute_codes_sql,
     place_attribute_filter_sql,
 )
@@ -943,6 +945,15 @@ LEFT JOIN feature.feature_places p ON p.feature_id = c.feature_id
 ORDER BY c.feature_id
 """
 
+#: 속성 필터가 있는 목록(공개 경로와 같은 변환). 도형 갈래는 화면과 겹친 도형에서 출발하므로
+#: 좌표 갈래만 바꾼다.
+_ADMIN_FEATURES_IN_BBOX_BY_ATTRIBUTE_SQL: Final[str] = attribute_driven_sql(
+    _ADMIN_FEATURES_IN_BBOX_SQL,
+    envelope=_admin_bbox_envelope_sql(),
+    public_only=False,
+    max_arms=1,
+)
+
 
 _ADMIN_CLUSTER_CODE_COLUMNS: Final[dict[str, str]] = {
     "sido": "sido_code",
@@ -1608,7 +1619,7 @@ def _admin_feature_filters_sql(q_clause: str) -> str:
 def _admin_features_sql(
     *, sort: str, order: str, exact_id: bool = False, exact_uuid: bool = False,
     search_scope: AdminFeatureSearchScope = "all", q_path: AdminFeatureQueryPath = "none",
-    provider_filter: bool = False, issue_filter: bool = False,
+    provider_filter: bool = False, issue_filter: bool = False, attribute_filter: bool = False,
 ) -> str:
     """키 단계(``base``) → 페이지(``page``) → 꾸밈 단계의 세 단으로 목록 SQL을 만든다.
 
@@ -1633,7 +1644,10 @@ def _admin_features_sql(
     else:
         q_clause = _admin_feature_scan_clause(search_scope, hangul=q_path == "hangul_scan")
     # 후보 경로는 id 배열에서 시작해야 한다 — 위 #1475 설명의 LIMIT 함정.
-    materialized = "MATERIALIZED " if q_clause == _ADMIN_FEATURES_Q_CANDIDATES_CLAUSE else ""
+    # 검색어 없는 속성 필터도 속성 장소의 id 배열에서 시작한다. 검색어가 있으면 종전 술어로 거른다.
+    attribute_driven = attribute_filter and not q_clause
+    from_ids = attribute_driven or q_clause == _ADMIN_FEATURES_Q_CANDIDATES_CLAUSE
+    materialized = "MATERIALIZED " if from_ids else ""
     filters = _admin_feature_filters_sql(q_clause)
     key_issue = sort == "issue_count" or issue_filter
     issue_join = _ADMIN_FEATURES_ISSUE_COUNT_JOIN if key_issue else ""
@@ -1658,7 +1672,7 @@ def _admin_features_sql(
     FROM feature.features AS f{source_join}{issue_join}
     WHERE {filters}{provider_clause}
 )"""
-    return f"""
+    sql = f"""
 WITH {attribute_features_cte_sql()},
 {key_ctes},
 page AS (
@@ -1697,6 +1711,7 @@ JOIN feature.features AS f
   ON f.feature_id = page.feature_id{decoration_joins}
 ORDER BY page.sort_key {order_sql}, page.feature_id {order_sql}
 """
+    return attribute_driven_sql(sql) if attribute_driven else sql
 
 
 def _admin_feature_row(row: Any) -> AdminFeatureRow:
@@ -2242,9 +2257,15 @@ async def admin_features_in_bbox(
 
     if min_lon > max_lon or min_lat > max_lat:
         raise ValueError("invalid bbox")
+    attribute_codes = _normalize_attributes(attributes)
+    sql = (
+        _ADMIN_FEATURES_IN_BBOX_SQL
+        if attribute_codes is None
+        else _ADMIN_FEATURES_IN_BBOX_BY_ATTRIBUTE_SQL
+    )
     rows = (
         await session.execute(
-            text(_ADMIN_FEATURES_IN_BBOX_SQL),
+            text(sql),
             {
                 "min_lon": min_lon,
                 "min_lat": min_lat,
@@ -2259,7 +2280,7 @@ async def admin_features_in_bbox(
                 "kinds": _normalize_values(kinds),
                 "categories": _normalize_values(categories),
                 "providers": _normalize_values(providers),
-                "attributes": _normalize_attributes(attributes),
+                "attributes": attribute_codes,
                 "include_geometry": include_geometry,
                 "limit": max(1, limit),
             },
@@ -2410,6 +2431,12 @@ async def list_admin_features(
         if len(probed) < probe_limit and len(candidate_ids) <= _ADMIN_FEATURES_Q_CANDIDATE_CAP:
             q_path = "candidates"
             params["q_candidate_ids"] = candidate_ids
+    # 흔한 속성 하나는 정렬 순서로 훑으면 한 페이지를 금방 채운다. 드문 속성이나 여러 속성(겹치는
+    # 장소가 적을 수 있다)은 속성 장소에서 출발한다. 틀려도 결과는 같다.
+    codes = params["attributes"]
+    from_attribute = codes is not None and (
+        len(codes) > 1 or not await is_common_attribute(session, codes[0])
+    )
     prior = (await session.execute(text(_ADMIN_FEATURES_CUSTOM_PLAN_ON_SQL), {})).one()
     rows = (
         await session.execute(
@@ -2423,6 +2450,7 @@ async def list_admin_features(
                     q_path=q_path,
                     provider_filter=provider_dataset_id is not None,
                     issue_filter=has_issue is not None,
+                    attribute_filter=from_attribute,
                 )
             ),
             params,

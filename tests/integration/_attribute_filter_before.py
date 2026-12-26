@@ -5,7 +5,11 @@ from __future__ import annotations
 import re
 
 _CURRENT = re.compile(
-    r"COALESCE\(\(\(SELECT ids FROM attribute_features\)\)\["
+    # 속성 장소에서 출발하는 문장(``attribute_driven_sql``)의 술어
+    r"(?P<driven>\w+\.feature_id)"
+    r" = ANY \(CAST\(\(SELECT ids FROM attribute_features\) AS uuid\[\]\)\)"
+    # 후보를 훑으며 거르는 술어
+    r"|COALESCE\(\(\(SELECT ids FROM attribute_features\)\)\["
     r"width_bucket\((?P<id>\w+\.feature_id), \(SELECT ids FROM attribute_features\)\)\]"
     r" = (?P=id), FALSE\)"
 )
@@ -14,7 +18,7 @@ _CURRENT = re.compile(
 def attribute_filter_before(sql: str) -> str:
     """현재 조회의 속성 술어를 종전 술어로 바꾼다. 술어가 없으면 실패한다."""
     before, count = _CURRENT.subn(
-        lambda match: f"""{match["id"]} IN (
+        lambda match: f"""{match["driven"] or match["id"]} IN (
       SELECT attr_link.feature_id
       FROM feature.dataset_place_attributes AS attr_map
       JOIN provider_sync.source_entities AS attr_entity

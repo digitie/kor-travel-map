@@ -339,6 +339,15 @@ test.describe("큐레이션 후보 검토", () => {
       page.getByText("감사 전이를 불러오지 못했습니다. (요청 번호 req-transitions)"),
     ).toBeVisible();
     await expect(page.getByText("기록된 전이가 없습니다.")).toHaveCount(0);
+    // 같은 실패를 화면 위에서 한 번 더 알리지 않는다.
+    await expect(page.getByText("후보 정보를 불러오지 못했습니다")).toHaveCount(0);
+    await page.unroute("**/api/proxy/v1/admin/theme-feature-candidates/*/transitions**");
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "감사 전이를 불러오지 못했습니다." })
+      .getByRole("button", { name: "다시 시도" })
+      .click();
+    await expect(page.getByText("provider:mcst")).toBeVisible();
   });
 
   test("stale CAS는 자동 재시도하지 않고 명시적 reload를 요구한다", async ({ page }) => {
