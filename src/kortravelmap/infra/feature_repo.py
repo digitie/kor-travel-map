@@ -10088,27 +10088,45 @@ def _normalized_attributes(values: Sequence[str] | None) -> list[str] | None:
     return list(normalized) if normalized is not None else None
 
 
-async def _nearby_rows(
-    session: AsyncSession, origin: str, *, sort: str, params: dict[str, Any]
-) -> Sequence[RowMapping]:
-    """nearby page 한 번. 속성을 요청하면 속성 장소에서 출발한다.
+#: 이보다 넓은 반경에서 흔한 속성을 거리순으로 볼 때는 속성이 아니라 가까운 장소에서 출발한다.
+_NEARBY_FROM_ATTRIBUTE_MAX_RADIUS_M: Final[float] = 10_000.0
 
-    흔한 속성 하나를 거리순으로 볼 때만 종전대로 가까운 장소부터 읽는다. 몇 곳만 읽으면 page가
-    찬다. 이름·갱신 순은 어차피 반경 안을 다 본다. 틀리게 골라도 결과는 같다.
+
+async def _nearby_rows(
+    session: AsyncSession,
+    origin: str,
+    *,
+    sort: str,
+    radius_m: float | None,
+    params: dict[str, Any],
+) -> Sequence[RowMapping]:
+    """nearby page 한 번. 속성을 요청하면 대개 속성 장소에서 출발한다.
+
+    흔한 속성 하나로 넓은 반경을 거리순으로 볼 때만 종전대로 가까운 장소부터 읽는다. 반경 안의 속성
+    장소를 모두 보는 것보다 page가 찰 때까지만 읽는 편이 싸다. 틀리게 골라도 결과는 같다.
+    ``radius_m``이 ``None``이면 대상이 정한 반경이고, 좁다고 본다.
+
+    거르는 값이 있으면 요청마다 계획을 새로 세운다. 값을 모르는 generic plan은 같은 연결에서 되풀이할
+    때 드문 값에 맞지 않는 계획으로 바뀐다.
     """
     codes = params["attributes"]
-    from_attribute = codes is not None and (
-        sort != "distance" or len(codes) > 1 or not await is_common_attribute(session, codes[0])
+    wide = radius_m is not None and radius_m > _NEARBY_FROM_ATTRIBUTE_MAX_RADIUS_M
+    from_nearest = codes is None or (
+        sort == "distance"
+        and wide
+        and len(codes) == 1
+        and await is_common_attribute(session, codes[0])
     )
     if codes is not None:
         # 공개 읽기 마감: 속성을 확인하느라 쓴 시간을 빼고 본 조회의 상한을 다시 건다.
         await apply_public_read_budget(session)
-    if from_attribute:
-        async with _plan_settings(session, _BBOX_CUSTOM_PLAN_ON_SQL):
-            result = await session.execute(text(_NEARBY_BY_ATTRIBUTE_SQL[origin, sort]), params)
-            return result.mappings().all()
-    statements = _NEARBY_SQL_BY_SORT if origin == "target" else _NEARBY_COORD_SQL_BY_SORT
-    return (await session.execute(text(statements[sort]), params)).mappings().all()
+    if not from_nearest:
+        sql = _NEARBY_BY_ATTRIBUTE_SQL[origin, sort]
+    else:
+        sql = (_NEARBY_SQL_BY_SORT if origin == "target" else _NEARBY_COORD_SQL_BY_SORT)[sort]
+    filtered = any(params[name] for name in ("attributes", "kinds", "categories", "providers"))
+    async with _plan_settings(session, _BBOX_CUSTOM_PLAN_ON_SQL if filtered else None):
+        return (await session.execute(text(sql), params)).mappings().all()
 
 
 async def features_nearby_poi_cache_target(
@@ -10144,6 +10162,7 @@ async def features_nearby_poi_cache_target(
         session,
         "target",
         sort=sort,
+        radius_m=None if radius_km is None else radius_km * 1000.0,
         params={
             "target_id": target_id,
             "radius_km": radius_km,
@@ -10200,6 +10219,7 @@ async def features_nearby(
         session,
         "coord",
         sort=sort,
+        radius_m=radius_m,
         params={
             "lon": lon,
             "lat": lat,

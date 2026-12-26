@@ -26,6 +26,18 @@ it("칸의 접근성 이름에는 보이는 라벨이 그대로 들어 있다", 
   expect(named).toBeGreaterThan(0);
 });
 
+it("도움말이 있는 FilterField는 라벨만 담은 이름을 따로 적는다", () => {
+  // `FilterField`는 도움말까지 <label>로 감싼다. 이름을 적지 않으면 도움말이 이름에 섞인다.
+  const hinted = sources.flatMap(({ path, text }) =>
+    [...text.matchAll(FIELDS)]
+      .map(([field]) => field)
+      .filter((field) => field.startsWith("<FilterField") && /\bhint=/.test(field))
+      .map((field) => ({ path, named: /\baria-label=/.test(field) })),
+  );
+  expect(hinted.length).toBeGreaterThan(0);
+  expect(hinted.filter(({ named }) => !named)).toEqual([]);
+});
+
 it("화면 부품의 접근성 이름은 한글이거나 보이는 고유 이름이다", () => {
   const shown = new Set(["bbox", "provider dataset ID"]);
   const english = sources.flatMap(({ path, text }) =>

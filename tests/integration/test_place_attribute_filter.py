@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import text
 
-from kortravelmap.infra import admin_feature_repo, feature_repo, place_attribute_repo
+from kortravelmap.infra import admin_feature_repo, feature_repo, merge_repo, place_attribute_repo
 from tests.integration._attribute_filter_before import attribute_filter_before
 from tests.integration._feature_ids import feature_uuid
 from tests.integration.conftest import as_api_runtime
@@ -616,11 +616,32 @@ class _Recorder:
         return await self._session.execute(statement, params, **kwargs)
 
 
+async def _seed_merged(session: AsyncSession) -> dict[str, str]:
+    """장소를 합친 뒤의 자료. 접힌 장소는 퇴역하고 그 원천이 남은 장소에 붙는다."""
+    ids = {**await _seed(session), **await _seed_edges(session)}
+    async with session.begin_nested(), as_api_runtime(session):
+        # 속성이 없던 장소가 무장애 원천을 받는다.
+        await merge_repo.apply_feature_merge(
+            session, master_id=ids[_NONE], loser_id=ids[_BARRIER_ONLY]
+        )
+        # 이미 무장애인 장소에 무장애 원천이 하나 더 붙는다.
+        await merge_repo.apply_feature_merge(
+            session, master_id=ids[_BOTH], loser_id=ids["pa:edge-outside"]
+        )
+    return ids
+
+
+@pytest.mark.parametrize("merged", [False, True], ids=["plain", "merged"])
 @pytest.mark.parametrize("read", _READS)
-async def test_reads_match_the_previous_filter(migrated_session: AsyncSession, read: str) -> None:
+async def test_reads_match_the_previous_filter(
+    migrated_session: AsyncSession, read: str, merged: bool
+) -> None:
     session = migrated_session
-    await _seed(session)
-    await _seed_edges(session)
+    if merged:
+        await _seed_merged(session)
+    else:
+        await _seed(session)
+        await _seed_edges(session)
     for codes in (["barrier_free"], ["pet_friendly"], _CODES, ["barrier_free", "no_such_code"]):
         async with session.begin_nested(), as_api_runtime(session):
             current, before = _Recorder(session), _Recorder(session, before=True)
@@ -656,6 +677,50 @@ async def test_edge_rows_keep_their_place(migrated_session: AsyncSession) -> Non
         assert _ours(ids, [item.feature_id for item in admin_listed.items]) == set(ids) - {
             "pa:edge-notice-ended"
         }
+
+
+@pytest.mark.parametrize("radius_m", [500, 10_000, 10_001, 100_000])
+async def test_nearby_choice_does_not_change_results(
+    migrated_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, radius_m: int
+) -> None:
+    """어느 문장을 고르든 종전 필터와 결과와 순서가 같다. 접힌 장소는 나오지 않는다."""
+    session = migrated_session
+    ids = await _seed_merged(session)
+    common = False
+
+    async def is_common(_session: Any, _code: str) -> bool:
+        return common
+
+    monkeypatch.setattr(feature_repo, "is_common_attribute", is_common)
+    near = {**_NEAR, "radius_m": radius_m}
+    filters: tuple[dict[str, Any], ...] = (
+        {}, {"kinds": ["place"]}, {"kinds": ["event"]}, {"categories": ["01040100"]},
+        {"categories": ["02010100"]}, {"providers": ["data.go.kr-standard"]},
+        {"providers": ["no-such-provider"]},
+    )
+    for sort in ("distance", "name", "last_updated_at"):
+        for wanted in filters:
+            for codes in (["barrier_free"], ["pet_friendly"], _CODES):
+                pages = []
+                for common in (False, True):
+                    current, before = _Recorder(session), _Recorder(session, before=True)
+                    async with session.begin_nested(), as_api_runtime(session):
+                        for reader in (current, before):
+                            pages.append(
+                                await feature_repo.features_nearby(
+                                    reader, **near, **wanted, sort=sort, attributes=codes
+                                )
+                            )
+                    from_attribute = "attribute_features_in_view" in current.sent[0][0]
+                    expected = not (
+                        common and radius_m > 10_000 and sort == "distance" and len(codes) == 1
+                    )
+                    assert from_attribute is expected
+                assert all(page == pages[0] for page in pages), (sort, wanted, codes)
+                if not wanted and codes == ["barrier_free"]:
+                    found = _ours(ids, [item.feature_id for item in pages[0].items])
+                    assert {_NONE, _BOTH} <= found
+                    assert not found & {_BARRIER_ONLY, "pa:edge-outside"}
 
 
 async def test_nearby_attribute_pages_join_without_gaps(migrated_session: AsyncSession) -> None:
@@ -706,7 +771,21 @@ async def test_repeated_attribute_reads_keep_custom_plans(migrated_session: Asyn
     """값을 모르는 generic plan으로 바뀌지 않게 하고, 설정은 조회 뒤 되돌린다."""
     session = migrated_session
     await _seed(session)
-    for read in ("nearby_name", "nearby_updated", "search_bbox", "map_items"):
+    reads: dict[str, tuple[str, Callable[[Any], Awaitable[Any]]]] = {
+        name: ("force_custom_plan", lambda s, name=name: _READS[name](s, ["barrier_free"]))
+        for name in (
+            "nearby_distance", "nearby_name", "nearby_updated", "nearby_target", "search_bbox",
+            "map_items",
+        )
+    }
+    for name, wanted in (("kinds", ["event"]), ("categories", ["02010100"]), ("providers", ["x"])):
+        reads[f"nearby_{name}"] = (
+            "force_custom_plan",
+            lambda s, kw={name: wanted}: feature_repo.features_nearby(s, **_NEAR, **kw),
+        )
+    # 거르는 값이 없는 주변 조회는 종전대로 둔다.
+    reads["nearby_plain"] = ("auto", lambda s: feature_repo.features_nearby(s, **_NEAR))
+    for read, (expected, call) in reads.items():
         modes: list[str] = []
 
         class _Mode(_Recorder):
@@ -716,9 +795,11 @@ async def test_repeated_attribute_reads_keep_custom_plans(migrated_session: Asyn
                     modes.append(shown.scalar_one())  # noqa: B023 - 이 바퀴 안에서만 쓴다
                 return await super().execute(statement, params, **kwargs)
 
-        await _READS[read](_Mode(session), ["barrier_free"])
-        assert modes, read
-        assert set(modes) == {"force_custom_plan"}, read
+        # PostgreSQL은 같은 연결의 여섯 번째 실행부터 generic plan을 고를 수 있다.
+        for _ in range(7):
+            await call(_Mode(session))
+        assert len(modes) >= 7, read
+        assert set(modes) == {expected}, read
         after = await session.execute(text("SHOW plan_cache_mode"))
         assert after.scalar_one() == "auto", read
 
