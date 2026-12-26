@@ -261,6 +261,19 @@ def _nearby_arguments(module: Any, _builder: Any) -> list[dict[str, Any]]:
     ]
 
 
+def _attribute_driven_arguments(module: Any, _builder: Any) -> list[dict[str, Any]]:
+    """바탕 문장은 호출부가 실제로 넘기는 것이다. 관리 문장은 상수와 조립기로 따로 모인다."""
+    envelope = module._bbox_envelope_sql()
+    return [
+        {"sql": sql, "envelope": envelope}
+        for sql in (
+            module._FEATURES_IN_BBOX_SQL,
+            module._FEATURES_IN_BBOX_WITH_GEOMETRY_SQL,
+            module._FEATURE_SEARCH_BY_ID_SQL,
+        )
+    ]
+
+
 #: bool이 아닌 필수 인자를 가진 조립기에 넣을 값. 도메인이 모듈에 있으면
 #: 리터럴을 박지 말고 거기서 뽑는다 — 도메인이 늘 때 검사도 같이 늘어야 한다.
 _BUILDER_ARGUMENTS: Final[dict[str, Any]] = {
@@ -294,6 +307,7 @@ _BUILDER_ARGUMENTS: Final[dict[str, Any]] = {
         _optional_filter_arguments
     ),
     "kortravelmap.infra.feature_repo._nearby_sql": _nearby_arguments,
+    "kortravelmap.infra.feature_repo.attribute_driven_sql": _attribute_driven_arguments,
     "kortravelmap.infra.feature_repo._video_repeats_ctes_sql": (
         lambda module, builder: [
             {"code_col": None},
@@ -361,9 +375,11 @@ def _builder_results(builder: Any, key: str, module: Any) -> list[tuple[str, str
         if factory is None:
             return []
         supplied = list(factory(module, builder))
-    # 조합 폭발 방지. 가장 많은 것은 ``_admin_features_sql``의 넷(exact_id·exact_uuid와 키 단계
-    # LATERAL을 고르는 provider_filter·issue_filter)이다 — 16조합 × 정렬·범위·경로.
-    if len(switches) > 4:
+    # 조합 폭발 방지. 가장 많은 것은 ``_admin_features_sql``의 다섯(exact_id·exact_uuid, 키
+    # 단계 LATERAL을 고르는 provider_filter·issue_filter, 속성 장소에서 출발하는
+    # attribute_filter)이다
+    # — 32조합 × 정렬·범위·경로.
+    if len(switches) > 5:
         return []
     results: list[tuple[str, str]] = []
     for base in supplied:
