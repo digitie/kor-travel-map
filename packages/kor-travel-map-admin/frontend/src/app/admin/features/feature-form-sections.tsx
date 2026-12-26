@@ -31,6 +31,7 @@ import {
   phoneNumber,
 } from "@/lib/form-validation";
 import { NULL_GLYPH } from "@/lib/format";
+import { placeKindLabel } from "@/lib/place-kind-label";
 import { cn } from "@/lib/utils";
 import { isVWorldApiKeyConfigured } from "@/lib/vworld-style";
 import { DEFAULT_VIEWPORT } from "@/state/map";
@@ -255,6 +256,7 @@ export function FeatureBasicInfoSection({
               PLACE_KIND_OPTIONS,
               placeKind,
               "현재 장소 종류",
+              placeKindLabel,
             ).map((option) => (
               <NativeSelectOption key={option.value} value={option.value}>
                 {option.label}
