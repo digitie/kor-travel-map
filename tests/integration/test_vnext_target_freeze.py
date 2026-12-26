@@ -44,6 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from kortravelmap.core.database_identity import canonical_json_bytes
 from kortravelmap.infra.db import make_async_engine, normalize_async_dsn
+from tests.integration._rev491 import module as load_rev491
 
 pytestmark = pytest.mark.integration
 
@@ -1860,11 +1861,20 @@ async def test_frozen_contract_matches_alembic_head(
         _restrict(head_constraints, declared_constraints),
         head_context=head_constraints,
     )
+    contract_functions = _normalize_function_bodies(
+        _by_required_signature(tvn33_declared_catalog["functions"])
+    )
+    # 491은 레코드와 원천을 기본 키로 따로 읽는다. 동결 계약이 490의 실행문과
+    # 같은지 먼저 확인하고, 이 함수의 본문만 491로 바꿔 나머지 속성까지 대조한다.
+    rev491 = load_rev491()
+    record = contract_functions[rev491.RECORD_SIGNATURE]
+    assert record["body"] == _executable_body(rev491._RECORD_OLD)
+    record["body"] = _executable_body(
+        rev491.edited_body(rev491.RECORD_SIGNATURE, rev491._RECORD_OLD)
+    )
     problems += _diff_catalog(
         "functions",
-        _normalize_function_bodies(
-            _by_required_signature(tvn33_declared_catalog["functions"])
-        ),
+        contract_functions,
         _normalize_function_bodies(
             _by_required_signature(
                 await _catalog_objects(head_db, _FUNCTIONS_SQL, declared_functions)

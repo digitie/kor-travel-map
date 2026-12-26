@@ -5745,6 +5745,15 @@ DECLARE
   v_existing_generation feature.theme_candidate_generations%ROWTYPE;
   v_candidate feature.theme_feature_candidates%ROWTYPE;
   v_expected record;
+  -- 491: 이 규칙의 현재 후보. 한 번만 계산하고 아래의 모든 단계가 같은 값을 쓴다.
+  -- 여섯 배열의 같은 자리가 원천과 장소의 한 쌍이다.
+  v_now_entity_keys text[];
+  v_now_feature_ids uuid[];
+  -- 잠근 규칙의 본문과 해시, 개정 번호는 후보마다 복사하지 않는다.
+  v_now_record_keys text[];
+  v_now_record_hashes text[];
+  v_now_input_hashes text[];
+  v_now_evidence jsonb[];
   v_feature_id uuid;
   v_provider_dataset_id bigint;
   v_rule_input jsonb;
@@ -6103,12 +6112,31 @@ BEGIN
       'sha256'
     ),
     'hex'
-  )
-  INTO STRICT v_expected_candidate_count, o_generation_input_set_hash
+  ),
+    COALESCE(array_agg(
+      expected.source_entity_key ORDER BY expected.source_entity_key, expected.feature_id
+    ), '{}'),
+    COALESCE(array_agg(
+      expected.feature_id ORDER BY expected.source_entity_key, expected.feature_id
+    ), '{}'),
+    COALESCE(array_agg(
+      expected.source_record_key ORDER BY expected.source_entity_key, expected.feature_id
+    ), '{}'),
+    COALESCE(array_agg(
+      expected.source_record_hash ORDER BY expected.source_entity_key, expected.feature_id
+    ), '{}'),
+    COALESCE(array_agg(
+      expected.candidate_input_hash ORDER BY expected.source_entity_key, expected.feature_id
+    ), '{}'),
+    COALESCE(array_agg(
+      (expected.match_evidence - 'rule_input')
+      ORDER BY expected.source_entity_key, expected.feature_id
+    ), '{}')
+  INTO STRICT v_expected_candidate_count, o_generation_input_set_hash,
+    v_now_entity_keys, v_now_feature_ids,
+    v_now_record_keys, v_now_record_hashes, v_now_input_hashes, v_now_evidence
   FROM (
-    SELECT entity.source_entity_key, snapshot.source_record_key,
-           snapshot.source_record_hash, link.feature_id,
-           snapshot.candidate_input_hash
+    SELECT entity.source_entity_key, link.feature_id, snapshot.*
     FROM provider_sync.source_entities AS entity
     JOIN provider_sync.source_links AS link
       ON link.source_entity_key = entity.source_entity_key
@@ -6165,17 +6193,13 @@ BEGIN
          (SELECT candidate.candidate_id, candidate.source_entity_key,
                  candidate.feature_id, candidate.source_record_key,
                  candidate.candidate_input_hash
-          FROM provider_sync.source_entities AS entity
-          JOIN provider_sync.source_links AS link
-            ON link.source_entity_key = entity.source_entity_key
-          CROSS JOIN LATERAL feature.current_theme_candidate_snapshot(
-            p_rule_id, entity.source_entity_key, link.feature_id
-          ) AS snapshot
+          FROM unnest(
+            v_now_entity_keys, v_now_feature_ids
+          ) AS expected(source_entity_key, feature_id)
           JOIN feature.theme_feature_candidates AS candidate
             ON candidate.rule_id = p_rule_id
-           AND candidate.source_entity_key = entity.source_entity_key
-           AND candidate.feature_id = link.feature_id
-          WHERE entity.provider_dataset_id = v_provider_dataset_id
+           AND candidate.source_entity_key = expected.source_entity_key
+           AND candidate.feature_id = expected.feature_id
           EXCEPT
           SELECT observation.candidate_id, observation.source_entity_key,
                  observation.feature_id, observation.source_record_key,
@@ -6192,17 +6216,13 @@ BEGIN
           SELECT candidate.candidate_id, candidate.source_entity_key,
                  candidate.feature_id, candidate.source_record_key,
                  candidate.candidate_input_hash
-          FROM provider_sync.source_entities AS entity
-          JOIN provider_sync.source_links AS link
-            ON link.source_entity_key = entity.source_entity_key
-          CROSS JOIN LATERAL feature.current_theme_candidate_snapshot(
-            p_rule_id, entity.source_entity_key, link.feature_id
-          ) AS snapshot
+          FROM unnest(
+            v_now_entity_keys, v_now_feature_ids
+          ) AS expected(source_entity_key, feature_id)
           JOIN feature.theme_feature_candidates AS candidate
             ON candidate.rule_id = p_rule_id
-           AND candidate.source_entity_key = entity.source_entity_key
-           AND candidate.feature_id = link.feature_id
-          WHERE entity.provider_dataset_id = v_provider_dataset_id)
+           AND candidate.source_entity_key = expected.source_entity_key
+           AND candidate.feature_id = expected.feature_id)
        ) OR EXISTS (
          SELECT 1
          FROM feature.theme_feature_candidates AS candidate
@@ -6211,15 +6231,11 @@ BEGIN
            AND candidate.eligibility_present
            AND NOT EXISTS (
              SELECT 1
-             FROM provider_sync.source_entities AS entity
-             JOIN provider_sync.source_links AS link
-               ON link.source_entity_key = entity.source_entity_key
-             CROSS JOIN LATERAL feature.current_theme_candidate_snapshot(
-               p_rule_id, entity.source_entity_key, link.feature_id
-             ) AS snapshot
-             WHERE entity.provider_dataset_id = v_provider_dataset_id
-               AND entity.source_entity_key = candidate.source_entity_key
-               AND link.feature_id = candidate.feature_id
+             FROM unnest(
+               v_now_entity_keys, v_now_feature_ids
+             ) AS expected(source_entity_key, feature_id)
+             WHERE expected.source_entity_key = candidate.source_entity_key
+               AND expected.feature_id = candidate.feature_id
            )
        ) THEN
       RAISE EXCEPTION 'generation replay no longer matches current canonical input'
@@ -6240,15 +6256,11 @@ BEGIN
     AND candidate.eligibility_present
     AND NOT EXISTS (
       SELECT 1
-      FROM provider_sync.source_entities AS entity
-      JOIN provider_sync.source_links AS link
-        ON link.source_entity_key = entity.source_entity_key
-      CROSS JOIN LATERAL feature.current_theme_candidate_snapshot(
-        p_rule_id, entity.source_entity_key, link.feature_id
-      ) AS snapshot
-      WHERE entity.provider_dataset_id = v_provider_dataset_id
-        AND entity.source_entity_key = candidate.source_entity_key
-        AND link.feature_id = candidate.feature_id
+      FROM unnest(
+        v_now_entity_keys, v_now_feature_ids
+      ) AS expected(source_entity_key, feature_id)
+      WHERE expected.source_entity_key = candidate.source_entity_key
+        AND expected.feature_id = candidate.feature_id
     );
 
   o_generation_id := x_extension.gen_random_uuid();
@@ -6266,18 +6278,18 @@ BEGIN
   );
 
   FOR v_expected IN
-    SELECT entity.source_entity_key, link.feature_id,
-           snapshot.rule_row_revision, snapshot.rule_input_hash,
-           snapshot.source_record_key, snapshot.source_record_hash,
-           snapshot.candidate_input_hash, snapshot.match_evidence
-    FROM provider_sync.source_entities AS entity
-    JOIN provider_sync.source_links AS link
-      ON link.source_entity_key = entity.source_entity_key
-    CROSS JOIN LATERAL feature.current_theme_candidate_snapshot(
-      p_rule_id, entity.source_entity_key, link.feature_id
-    ) AS snapshot
-    WHERE entity.provider_dataset_id = v_provider_dataset_id
-    ORDER BY entity.source_entity_key, link.feature_id
+    SELECT expected.source_entity_key, expected.feature_id,
+           v_rule.row_revision AS rule_row_revision, v_rule_input_hash AS rule_input_hash,
+           expected.source_record_key, expected.source_record_hash, expected.candidate_input_hash,
+           expected.evidence || jsonb_build_object('rule_input', v_rule_input) AS match_evidence
+    FROM unnest(
+      v_now_entity_keys, v_now_feature_ids,
+      v_now_record_keys, v_now_record_hashes, v_now_input_hashes, v_now_evidence
+    ) AS expected(
+      source_entity_key, feature_id, source_record_key, source_record_hash,
+      candidate_input_hash, evidence
+    )
+    ORDER BY expected.source_entity_key, expected.feature_id
   LOOP
     SELECT candidate.* INTO v_candidate
     FROM feature.theme_feature_candidates AS candidate
@@ -6386,15 +6398,11 @@ BEGIN
       AND candidate.eligibility_present
       AND NOT EXISTS (
         SELECT 1
-        FROM provider_sync.source_entities AS entity
-        JOIN provider_sync.source_links AS link
-          ON link.source_entity_key = entity.source_entity_key
-        CROSS JOIN LATERAL feature.current_theme_candidate_snapshot(
-          p_rule_id, entity.source_entity_key, link.feature_id
-        ) AS snapshot
-        WHERE entity.provider_dataset_id = v_provider_dataset_id
-          AND entity.source_entity_key = candidate.source_entity_key
-          AND link.feature_id = candidate.feature_id
+        FROM unnest(
+          v_now_entity_keys, v_now_feature_ids
+        ) AS expected(source_entity_key, feature_id)
+        WHERE expected.source_entity_key = candidate.source_entity_key
+          AND expected.feature_id = candidate.feature_id
       )
     ORDER BY candidate.feature_id, candidate.candidate_id
     FOR UPDATE
@@ -6435,17 +6443,16 @@ BEGIN
       WHERE observation.generation_id = o_generation_id)
        <> v_expected_candidate_count
      OR EXISTS (
-       SELECT 1
+       -- 통계가 0행이어도 관측 색인을 후보마다 처음부터 다시 읽지 않는다.
+       SELECT candidate.candidate_id
        FROM feature.theme_feature_candidates AS candidate
        WHERE candidate.rule_id = p_rule_id
          AND candidate.disposition = 'active'
          AND candidate.eligibility_present
-         AND NOT EXISTS (
-           SELECT 1
-           FROM feature.theme_candidate_generation_observations AS observation
-           WHERE observation.generation_id = o_generation_id
-             AND observation.candidate_id = candidate.candidate_id
-         )
+       EXCEPT
+       SELECT observation.candidate_id
+       FROM feature.theme_candidate_generation_observations AS observation
+       WHERE observation.generation_id = o_generation_id
      ) THEN
     RAISE EXCEPTION 'generation observation set is not complete'
       USING ERRCODE = '23514', CONSTRAINT = 'ck_theme_candidate_generation_complete';
@@ -15771,13 +15778,17 @@ CREATE FUNCTION provider_sync.assert_active_source_entity_dataset(entity_key tex
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog'
     AS $$
+        DECLARE entity_dataset_id bigint;
         BEGIN
-            PERFORM 1
+            -- 491: 표마다 기본 키로 따로 읽는다. 두 표를 합쳐 읽으면 통계가 "0행"일 때
+            -- 조건과 상관없는 색인을 처음부터 끝까지 훑는 계획이 남는다.
+            SELECT entity.provider_dataset_id INTO entity_dataset_id
             FROM provider_sync.source_entities AS entity
-            JOIN provider_sync.provider_datasets AS dataset
-              ON dataset.provider_dataset_id = entity.provider_dataset_id
-            WHERE entity.source_entity_key = entity_key AND dataset.is_active
-            FOR SHARE OF dataset;
+            WHERE entity.source_entity_key = entity_key;
+            PERFORM 1
+            FROM provider_sync.provider_datasets AS dataset
+            WHERE dataset.provider_dataset_id = entity_dataset_id AND dataset.is_active
+            FOR SHARE;
             IF NOT FOUND THEN
                 RAISE EXCEPTION 'inactive provider dataset cannot receive lineage writes'
                     USING ERRCODE = '23514',
@@ -15797,14 +15808,19 @@ CREATE FUNCTION provider_sync.assert_active_source_record_dataset(record_key tex
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog'
     AS $$
-        DECLARE resolved_dataset_id bigint;
+        DECLARE
+            resolved_entity_key text;
+            resolved_dataset_id bigint;
         BEGIN
             IF record_key IS NULL THEN RETURN NULL; END IF;
-            SELECT entity.provider_dataset_id INTO resolved_dataset_id
+            -- 491: 표마다 기본 키로 따로 읽는다.
+            SELECT record.source_entity_key INTO resolved_entity_key
             FROM provider_sync.source_records AS record
-            JOIN provider_sync.source_entities AS entity
-              ON entity.source_entity_key = record.source_entity_key
             WHERE record.source_record_key = record_key;
+            IF NOT FOUND THEN RETURN NULL; END IF;
+            SELECT entity.provider_dataset_id INTO resolved_dataset_id
+            FROM provider_sync.source_entities AS entity
+            WHERE entity.source_entity_key = resolved_entity_key;
             IF NOT FOUND THEN RETURN NULL; END IF;
             PERFORM provider_sync.assert_active_provider_dataset(resolved_dataset_id);
             RETURN resolved_dataset_id;
@@ -16459,9 +16475,27 @@ ALTER TABLE provider_sync.source_entity_heads OWNER TO ktm_feature_schema_owner;
 --
 
 CREATE FUNCTION provider_sync.notice_lineage_key(head provider_sync.source_entity_heads) RETURNS text
-    LANGUAGE sql STABLE
+    LANGUAGE plpgsql STABLE
     AS $$
-            SELECT CASE
+        DECLARE
+            entity record;
+            dataset record;
+            payload jsonb;
+        BEGIN
+            -- 491: 표마다 기본 키로 따로 읽는다. 어느 하나라도 없으면 종전처럼 NULL이다.
+            SELECT e.source_entity_id, e.source_entity_type, e.provider_dataset_id INTO entity
+            FROM provider_sync.source_entities AS e
+            WHERE e.source_entity_key = head.source_entity_key;
+            IF NOT FOUND THEN RETURN NULL; END IF;
+            SELECT d.provider, d.dataset_key INTO dataset
+            FROM provider_sync.provider_datasets AS d
+            WHERE d.provider_dataset_id = entity.provider_dataset_id;
+            IF NOT FOUND THEN RETURN NULL; END IF;
+            SELECT r.raw_data INTO payload
+            FROM provider_sync.source_records AS r
+            WHERE r.source_record_key = head.current_source_record_key;
+            IF NOT FOUND THEN RETURN NULL; END IF;
+            RETURN CASE
               WHEN dataset.provider = 'kor-travel-transport'
                AND dataset.dataset_key = 'transport_highway_incidents'
                AND entity.source_entity_type = 'traffic_notice'
@@ -16469,13 +16503,13 @@ CREATE FUNCTION provider_sync.notice_lineage_key(head provider_sync.source_entit
                 NULLIF(
                   concat_ws(
                     '::',
-                    NULLIF(lower(btrim(record.raw_data->>'occurred_date')), ''),
-                    NULLIF(lower(btrim(record.raw_data->>'occurred_time')), ''),
-                    NULLIF(lower(btrim(record.raw_data->>'route_no')), ''),
-                    NULLIF(lower(btrim(record.raw_data->>'direction')), ''),
-                    NULLIF(lower(btrim(record.raw_data->>'point_name')), ''),
+                    NULLIF(lower(btrim(payload->>'occurred_date')), ''),
+                    NULLIF(lower(btrim(payload->>'occurred_time')), ''),
+                    NULLIF(lower(btrim(payload->>'route_no')), ''),
+                    NULLIF(lower(btrim(payload->>'direction')), ''),
+                    NULLIF(lower(btrim(payload->>'point_name')), ''),
                     NULLIF(
-                      lower(btrim(record.raw_data->>'incident_type_code')), ''
+                      lower(btrim(payload->>'incident_type_code')), ''
                     )
                   ),
                   ''
@@ -16486,13 +16520,8 @@ CREATE FUNCTION provider_sync.notice_lineage_key(head provider_sync.source_entit
               -- COALESCE(head.lineage_key, entity.source_entity_id)로 물러나면
               -- **두 테이블에 걸친 식**이 되어 어떤 단일 인덱스도 받지 못한다.
               ELSE entity.source_entity_id
-            END
-            FROM provider_sync.source_entities AS entity
-            JOIN provider_sync.provider_datasets AS dataset
-              ON dataset.provider_dataset_id = entity.provider_dataset_id
-            JOIN provider_sync.source_records AS record
-              ON record.source_record_key = head.current_source_record_key
-            WHERE entity.source_entity_key = head.source_entity_key
+            END;
+        END;
         $$;
 
 
@@ -18661,7 +18690,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text, '477_ops_telemetry_logs'::text, '478_lotte_hotel_brand_alias'::text, '479_place_ai_research'::text, '480_ops_action_resolution'::text, '481_travel_content'::text, '482_retire_transport_operations'::text, '483_cluster_notice_points'::text, '484_provider_credentials'::text, '485_forest_overlap_pause'::text, '486_mois_authority_identity'::text, '487_retire_forest_datasets'::text, '488_common_admin_tables'::text, '489_public_api_key_limits'::text, '490_place_reference_ownership'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text, '477_ops_telemetry_logs'::text, '478_lotte_hotel_brand_alias'::text, '479_place_ai_research'::text, '480_ops_action_resolution'::text, '481_travel_content'::text, '482_retire_transport_operations'::text, '483_cluster_notice_points'::text, '484_provider_credentials'::text, '485_forest_overlap_pause'::text, '486_mois_authority_identity'::text, '487_retire_forest_datasets'::text, '488_common_admin_tables'::text, '489_public_api_key_limits'::text, '490_place_reference_ownership'::text, '491_generation_once_lookup_plans'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
