@@ -53,7 +53,8 @@ def test_every_openapi_write_operation_has_exact_static_policy() -> None:
     # 관리자 API 연결 점검은 읽기 전용 POST다.
     # Weather 상태 조회 batch 종료.
     # Transport 근처 묶음 POST 두 경로 종료.
-    assert len(writes) == 90
+    # Pinvi 공개 보강 PUT은 장소별 판으로 중복 적용을 막는다.
+    assert len(writes) == 91
     assert command_policy("POST", "/v1/admin/api-checks/{check_id}").kind == CommandPolicyKind.QUERY
 
 

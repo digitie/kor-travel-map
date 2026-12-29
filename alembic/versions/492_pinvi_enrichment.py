@@ -12,6 +12,8 @@ down_revision: str = "491_generation_once_lookup_plans"
 branch_labels = None
 depends_on = None
 
+_SCHEMA_OWNER: Final = "ktm_feature_schema_owner"
+
 _RECEIPT_HEAD_CHECK_SQL: Final[str] = """
 ALTER TABLE ops.application_schema_operation_receipts
     DROP CONSTRAINT ck_application_schema_operation_receipts_head,
@@ -123,6 +125,12 @@ ALTER TABLE ops.application_schema_operation_receipts
     ))
 """
 
+_UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
+    "SET ROLE " + _SCHEMA_OWNER,
+    _RECEIPT_HEAD_CHECK_SQL,
+    "SET ROLE " + _SCHEMA_OWNER,
+)
+
 # 491의 공개 조회 정의를 고정한다. 내릴 때도 기존 뷰의 의존성과 권한을 유지한다.
 _BASE: Final = """CREATE OR REPLACE VIEW feature.public_features AS
  SELECT core.feature_id,
@@ -230,7 +238,8 @@ def upgrade() -> None:
     """수동 장소를 제외하고 공개 분류·상세·조회 판에만 보강을 적용한다."""
     bind = op.get_bind()
     bind.exec_driver_sql("SET LOCAL lock_timeout = '5s'")
-    bind.exec_driver_sql(_RECEIPT_HEAD_CHECK_SQL)
+    for statement in _UPGRADE_STATEMENTS:
+        bind.exec_driver_sql(statement)
     bind.exec_driver_sql("""
         CREATE TABLE feature.pinvi_enrichments (
           feature_id uuid PRIMARY KEY REFERENCES feature.features(feature_id) ON DELETE CASCADE,
