@@ -18243,7 +18243,9 @@ CREATE VIEW feature.public_features AS
     (core.feature_id)::text AS feature_uuid,
     core.kind,
     core.name,
-    (COALESCE(pv.category_code, (core.category)::text))::character varying AS category,
+    (COALESCE(( SELECT pv.category_code
+           FROM feature.pinvi_place_overlay pv
+          WHERE ((pv.feature_id = core.feature_id) AND ((core.kind)::text = 'place'::text))), (core.category)::text))::character varying AS category,
     core.coord,
     core.coord_5179,
     core.coord_precision_digits,
@@ -18262,7 +18264,9 @@ CREATE VIEW feature.public_features AS
     core.raw_refs,
     core.created_at,
     core.updated_at,
-    (core.row_revision + COALESCE(pv.revision, (0)::bigint)) AS row_revision,
+    (core.row_revision + COALESCE(( SELECT pv.revision
+           FROM feature.pinvi_place_overlay pv
+          WHERE ((pv.feature_id = core.feature_id) AND ((core.kind)::text = 'place'::text))), (0)::bigint)) AS row_revision,
     COALESCE(route_geom.geom, area.geom) AS geom,
     (COALESCE(
         CASE core.kind
@@ -18300,19 +18304,16 @@ CREATE VIEW feature.public_features AS
                 ELSE jsonb_build_object('feature_id', core.feature_id, 'area_kind', area.area_kind, 'boundary_source', area.boundary_source, 'area_square_meters', to_jsonb((area.area_square_meters)::text), 'regulation_scope', area.regulation_scope, 'administrative_office', area.administrative_office, 'description', area.description, 'payload', area.payload)
             END
             ELSE NULL::jsonb
-        END, '{}'::jsonb) ||
-        CASE
-            WHEN (pv.data IS NULL) THEN '{}'::jsonb
-            ELSE jsonb_build_object('pinvi_enrichment', pv.data, 'source_category_code', core.category)
-        END) AS detail
-   FROM (((((((feature.features core
+        END, '{}'::jsonb) || COALESCE(( SELECT jsonb_build_object('pinvi_enrichment', pv.data, 'source_category_code', core.category) AS jsonb_build_object
+           FROM feature.pinvi_place_overlay pv
+          WHERE ((pv.feature_id = core.feature_id) AND ((core.kind)::text = 'place'::text) AND (pv.data IS NOT NULL))), '{}'::jsonb)) AS detail
+   FROM ((((((feature.features core
      LEFT JOIN feature.feature_places place ON ((place.feature_id = core.feature_id)))
      LEFT JOIN feature.feature_events event ON ((event.feature_id = core.feature_id)))
      LEFT JOIN feature.feature_notices notice ON ((notice.feature_id = core.feature_id)))
      LEFT JOIN feature.feature_routes route ON ((route.feature_id = core.feature_id)))
      LEFT JOIN feature.feature_route_geometries route_geom ON ((route_geom.feature_id = core.feature_id)))
      LEFT JOIN feature.feature_areas area ON ((area.feature_id = core.feature_id)))
-     LEFT JOIN feature.pinvi_place_overlay pv ON (((pv.feature_id = core.feature_id) AND ((core.kind)::text = 'place'::text))))
   WHERE ((core.lifecycle_state = 'active'::text) AND (core.publication_state = 'published'::text) AND (core.quality_state = 'valid'::text));
 
 

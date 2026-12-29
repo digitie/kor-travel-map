@@ -257,23 +257,29 @@ def upgrade() -> None:
         LEFT JOIN ops.feature_overrides o ON o.feature_id = e.feature_id
           AND o.field_path = 'core.category' AND o.status = 'active'
     """)
+    # 공개 뷰 전체를 보강 행과 조인하면 거리순 KNN의 LIMIT과 각 원천의
+    # 선택적 색인이 무력해진다. 필요한 열만 결과 행의 기본키로 읽는다.
+    overlay = (
+        " FROM feature.pinvi_place_overlay pv"
+        " WHERE pv.feature_id = core.feature_id AND core.kind = 'place')"
+    )
     bind.exec_driver_sql(
         _BASE.replace(
-            "core.category,", "COALESCE(pv.category_code, core.category)::varchar AS category,"
+            "core.category,",
+            "COALESCE((SELECT pv.category_code"
+            + overlay
+            + ", core.category)::varchar AS category,",
         )
         .replace(
-            "core.row_revision,", "core.row_revision + COALESCE(pv.revision, 0) AS row_revision,"
+            "core.row_revision,",
+            "core.row_revision + COALESCE((SELECT pv.revision" + overlay + ", 0) AS row_revision,",
         )
         .replace(
             " AS detail",
-            " || CASE WHEN pv.data IS NULL THEN '{}'::jsonb "
-            "ELSE jsonb_build_object('pinvi_enrichment', pv.data, "
-            "'source_category_code', core.category) END AS detail",
-        )
-        .replace(
-            "  WHERE ",
-            "  LEFT JOIN feature.pinvi_place_overlay pv ON pv.feature_id = core.feature_id "
-            "AND core.kind = 'place' WHERE ",
+            " || COALESCE((SELECT jsonb_build_object('pinvi_enrichment', pv.data, "
+            "'source_category_code', core.category)"
+            + overlay[:-1]
+            + " AND pv.data IS NOT NULL), '{}'::jsonb) AS detail",
         )
     )
     # 런타임에 생성자 정보가 있는 원장 조회 권한을 열지 않는다.
