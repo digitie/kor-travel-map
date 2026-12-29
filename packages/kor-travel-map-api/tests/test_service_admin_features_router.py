@@ -171,6 +171,7 @@ def test_detail_keeps_canonical_resolver_sources_and_nonpublic_curations(
     response = client.get("/v1/service/admin-features/feature-1", headers=_headers())
     assert response.status_code == 200
     assert detail.await_args.args[1] == "feature-1"
+    assert detail.await_args.kwargs["service"] is True
     assert curations.await_args.kwargs == {"feature_ids": ["feature-1"], "public_only": False}
     data = response.json()["data"]
     assert data["sources"][0]["raw_data"] == {"id": "sr-feature-1"}

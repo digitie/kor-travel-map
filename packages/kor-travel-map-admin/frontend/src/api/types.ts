@@ -3890,6 +3890,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/service/features/{feature_id}/pinvi-enrichment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Pinvi Enrichment
+         * @description 공개 장소의 최신 보강본을 교체한다. 분류 취소는 분류만, 숨김은 두 값 모두 null이다.
+         */
+        put: operations["put_pinvi_enrichment_v1_service_features__feature_id__pinvi_enrichment_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/service/refresh-requests": {
         parameters: {
             query?: never;
@@ -11534,6 +11554,7 @@ export interface components {
             /** Status */
             status: string;
         };
+        Id: string;
         /**
          * InBoundsCoverage
          * @description in-bounds 응답 완결성 기술자 (F-8 silent truncation 해소, ADR-073 D-9-2).
@@ -15266,6 +15287,7 @@ export interface components {
             /** Status */
             status: ("QUEUED" | "NOT_STARTED" | "STARTING" | "STARTED" | "SUSPENDED" | "CANCELING" | "SUCCESS" | "FAILURE" | "CANCELED") | null;
         };
+        OptionalText: components["schemas"]["Text"] | null;
         /**
          * PageMeta
          * @description Cursor pagination metadata.
@@ -15279,6 +15301,181 @@ export interface components {
             page_size: number;
             /** Total */
             total?: number | null;
+        };
+        /** PinviEnrichment */
+        PinviEnrichment: {
+            /** Category Code */
+            category_code: string | null;
+            data: components["schemas"]["PinviPublicData"] | null;
+            /** Revision */
+            revision: number;
+        };
+        /** PinviEnrichmentReceipt */
+        PinviEnrichmentReceipt: {
+            /**
+             * Feature Id
+             * Format: uuid
+             */
+            feature_id: string;
+            /** Revision */
+            revision: number;
+        };
+        /** PinviEnrichmentResponse */
+        PinviEnrichmentResponse: {
+            data: components["schemas"]["PinviEnrichmentReceipt"];
+        };
+        /** PinviExhibition */
+        PinviExhibition: {
+            admission?: components["schemas"]["OptionalText"];
+            age?: components["schemas"]["OptionalText"];
+            artists?: components["schemas"]["OptionalText"];
+            /** Booking Url */
+            booking_url?: string | null;
+            description: components["schemas"]["Text"];
+            duration?: components["schemas"]["OptionalText"];
+            /** End Date */
+            end_date?: string | null;
+            hours?: components["schemas"]["OptionalText"];
+            id: components["schemas"]["Id"];
+            /** Opening Hours */
+            opening_hours?: {
+                [key: string]: unknown;
+            } | null;
+            /** Permanent */
+            permanent: boolean;
+            /** Source Ids */
+            source_ids: components["schemas"]["Id"][];
+            /** Start Date */
+            start_date?: string | null;
+            title: components["schemas"]["Text"];
+            /** Url */
+            url?: string | null;
+            venue?: components["schemas"]["OptionalText"];
+        };
+        /** PinviHomepage */
+        PinviHomepage: {
+            operator: components["schemas"]["Text"];
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "branch" | "brand" | "institution";
+            /** Source Ids */
+            source_ids: components["schemas"]["Id"][];
+            title: components["schemas"]["Text"];
+            /** Url */
+            url: string;
+        };
+        /** PinviMenu */
+        PinviMenu: {
+            /** Featured */
+            featured: boolean;
+            id: components["schemas"]["Id"];
+            name: components["schemas"]["Text"];
+            /** Price Krw */
+            price_krw?: number | null;
+            /** Source Ids */
+            source_ids: components["schemas"]["Id"][];
+        };
+        /** PinviNote */
+        PinviNote: {
+            /** Closure Scope */
+            closure_scope?: ("full" | "partial") | null;
+            /** End Date */
+            end_date?: string | null;
+            menu_id?: components["schemas"]["Id"] | null;
+            /** Source Ids */
+            source_ids: components["schemas"]["Id"][];
+            /** Start Date */
+            start_date?: string | null;
+            text: components["schemas"]["Text"];
+        };
+        /** PinviPublicData */
+        PinviPublicData: {
+            /** Checked At */
+            checked_at?: string | null;
+            /** Confidence */
+            confidence?: number | null;
+            /**
+             * Exhibitions
+             * @default []
+             */
+            exhibitions: components["schemas"]["PinviExhibition"][];
+            /**
+             * Family
+             * @default []
+             */
+            family: components["schemas"]["PinviNote"][];
+            homepage?: components["schemas"]["PinviHomepage"] | null;
+            /**
+             * Menus
+             * @default []
+             */
+            menus: components["schemas"]["PinviMenu"][];
+            /**
+             * Notices
+             * @default []
+             */
+            notices: components["schemas"]["PinviNote"][];
+            /**
+             * Reservations
+             * @default []
+             */
+            reservations: components["schemas"]["PinviReservation"][];
+            /**
+             * Reviews
+             * @default []
+             */
+            reviews: components["schemas"]["PinviNote"][];
+            /**
+             * Sources
+             * @default []
+             */
+            sources: components["schemas"]["PinviSource"][];
+            /** Tips */
+            tips?: components["schemas"]["PinviNote"][];
+            visit?: components["schemas"]["PinviVisit"] | null;
+        };
+        /** PinviReservation */
+        PinviReservation: {
+            deadline?: components["schemas"]["OptionalText"];
+            method?: components["schemas"]["OptionalText"];
+            /** Source Ids */
+            source_ids: components["schemas"]["Id"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "required" | "optional" | "unavailable" | "unknown";
+            target: components["schemas"]["Text"];
+            /** Url */
+            url?: string | null;
+        };
+        /** PinviSource */
+        PinviSource: {
+            id: components["schemas"]["Id"];
+            title: components["schemas"]["Text"];
+            /** Url */
+            url: string;
+        };
+        /** PinviVisit */
+        PinviVisit: {
+            admission?: components["schemas"]["OptionalText"];
+            break_time?: components["schemas"]["OptionalText"];
+            closed_days?: components["schemas"]["OptionalText"];
+            hours?: components["schemas"]["OptionalText"];
+            last_entry?: components["schemas"]["OptionalText"];
+            last_order?: components["schemas"]["OptionalText"];
+            /** Opening Hours */
+            opening_hours?: {
+                [key: string]: unknown;
+            } | null;
+            parking?: components["schemas"]["OptionalText"];
+            /**
+             * Source Ids
+             * @default []
+             */
+            source_ids: components["schemas"]["Id"][];
         };
         /**
          * PipelineCancellationDetailRecord
@@ -18060,6 +18257,7 @@ export interface components {
             data: components["schemas"]["SystemLogsListData"];
             meta: components["schemas"]["Meta"];
         };
+        Text: string;
         /**
          * TextContentLicense
          * @description 보조 안내 본문의 이용 조건(공공누리 아닌 텍스트 라이선스).
@@ -32094,6 +32292,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResearchResponse_ResearchTicket_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    put_pinvi_enrichment_v1_service_features__feature_id__pinvi_enrichment_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feature_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinviEnrichment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinviEnrichmentResponse"];
                 };
             };
             /** @description Validation Error */

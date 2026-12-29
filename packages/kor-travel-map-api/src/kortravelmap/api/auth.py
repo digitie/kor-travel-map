@@ -88,6 +88,7 @@ __all__ = [
     "require_cache_target_service_scope",
     "require_curation_cutover_service_principal",
     "require_curation_snapshot_service_principal",
+    "require_pinvi_enrichment_service_principal",
     "require_pinvi_ai_research_service_principal",
     "require_pinvi_admin_features_read_service_principal",
     "require_feature_request_service_principal",
@@ -973,6 +974,17 @@ def _require_scoped_service_principal(
         ) from None
     _accept(request, caller)
     return CurationSnapshotServicePrincipalContext(principal_id=caller.actor, scopes=caller.scopes)
+
+
+async def require_pinvi_enrichment_service_principal(
+    request: Request,
+    _token: Annotated[str | None, Security(_service_token_scheme)] = None,
+) -> CurationSnapshotServicePrincipalContext:
+    """PinVi의 공개 장소 보강 쓰기만 허용하는 독립 principal을 확인한다."""
+
+    return _require_scoped_service_principal(
+        request, scope="pinvi:enrichment:write", error_prefix="PINVI_ENRICHMENT"
+    )
 
 
 async def require_pinvi_ai_research_service_principal(

@@ -1323,7 +1323,7 @@ SELECT
       WHEN requested.known_row_revision = visible.row_revision THEN 'unchanged'
       ELSE 'found'
     END AS state,
-    base.row_revision,
+    COALESCE(visible.row_revision, base.row_revision) AS row_revision,
     visible.kind,
     visible.name,
     visible.category,
@@ -2026,7 +2026,8 @@ price_summaries AS (
 # 표에서 읽은 뒤 2,000행만 남겼다. 좁은 표의 ``public``·``coord``·``kind``·``category``는 DB
 # trigger가 같은 transaction에서 맞추므로 후보 집합과 순서는 같다(T-READ-10 후속, 아래 주석).
 #
-# 후보는 셋으로 나눈다: 공지가 아닌 점, 공지, geometry로 판정하는 route/area. kind로 갈라 서로소다.
+# 공지가 아닌 점, 공지, geometry로 판정하는 route/area는 종류가 달라 서로소다.
+# 점 중 Pinvi가 분류를 바꾼 장소는 원래 분류로 고른 후보와 섞이지 않게 따로 고른다.
 #
 # - 세 갈래를 한 ``WHERE``의 OR로 묶지 않는다. kind나 분류 조건이 부분 색인의 조건을 만족시키면
 #   planner가 화면 좌표를 색인 조건에 넣지 않고 좌표 색인 전체를 훑는 계획을 골랐다(부산 장소
@@ -2037,12 +2038,25 @@ price_summaries AS (
 #   끝까지 읽어도 표를 무작위로 읽지 않는다. 드문 kind·분류는 ``..._kind_category``로 찾는다.
 # - 요청이 고를 수 없는 갈래는 ``:pick_*``로 끈다(``bbox_arm_binds``). custom plan에서는 상수라
 #   계획에서 빠진다.
-def _bbox_picked_arm_sql(arm: str, predicate: str, *, discovery: bool = False) -> str:
-    return f"""(
-    SELECT cluster_point.feature_id
+# 묶음과 속성 검색 개수는 좁은 표에 상세와 같은 분류를 적용한다.
+_PUBLIC_CLUSTER_POINTS: Final = """(
+    SELECT cluster_point.feature_id, cluster_point.kind,
+           COALESCE(pv.category_code, cluster_point.category) AS category,
+           cluster_point.sido_code, cluster_point.sigungu_code, cluster_point.legal_dong_code,
+           cluster_point.coord, cluster_point.public
     FROM feature.feature_cluster_points AS cluster_point
+    LEFT JOIN feature.pinvi_place_overlay AS pv
+      ON pv.feature_id = cluster_point.feature_id AND cluster_point.kind = 'place'
+)"""
+
+
+def _bbox_picked_arm_sql(arm: str, predicate: str, *, discovery: bool = False) -> str:
+    def page(source: str, membership: str) -> str:
+        return f"""(
+    SELECT cluster_point.feature_id
+    FROM {source} AS cluster_point
     WHERE CAST(:{arm} AS boolean)
-      AND cluster_point.public
+      AND {membership}
       AND {predicate}
     {_bbox_attribute_filter_sql("cluster_point", discovery=discovery)}
       AND (
@@ -2052,6 +2066,22 @@ def _bbox_picked_arm_sql(arm: str, predicate: str, *, discovery: bool = False) -
     ORDER BY cluster_point.feature_id ASC
     LIMIT :limit
     )"""
+
+    if arm != "pick_points":
+        return page("feature.feature_cluster_points", "cluster_point.public")
+
+    # 원래 분류 열의 통계와 페이지 색인을 유지한다. 분류가 바뀐 장소만 따로 읽어
+    # 같은 필터와 커서를 적용한 뒤 전체 순서에서 합친다. 두 집합은 서로소다.
+    original = page(
+        "feature.feature_cluster_points",
+        "cluster_point.public AND cluster_point.feature_id NOT IN (SELECT feature_id FROM recoded)",
+    )
+    corrected = page(
+        "feature.public_features",
+        "cluster_point.kind = 'place' "
+        "AND cluster_point.feature_id IN (SELECT feature_id FROM recoded)",
+    )
+    return f"{original} UNION ALL {corrected}"
 
 
 _BBOX_POINT_IN_VIEW_SQL: Final[str] = f"""cluster_point.coord IS NOT NULL
@@ -2078,6 +2108,9 @@ _BBOX_GEOMETRY_ARM_SQL: Final[str] = _bbox_picked_arm_sql(
 )
 _BBOX_PICKED_CTE: Final[str] = f"""{attribute_features_cte_sql()},
 {_video_repeats_ctes_sql(None)},
+recoded AS MATERIALIZED (
+    SELECT feature_id FROM feature.pinvi_place_overlay WHERE category_code IS NOT NULL
+),
 picked AS MATERIALIZED (
     SELECT feature_id FROM (
     {_BBOX_POINT_ARM_SQL}
@@ -2242,7 +2275,7 @@ def _cluster_bbox_sql(code_col: str, *, include_geometry_arm: bool = True) -> st
         cluster_point.feature_id,
         x_extension.ST_X(cluster_point.coord) AS lon,
         x_extension.ST_Y(cluster_point.coord) AS lat
-    FROM feature.feature_cluster_points AS cluster_point
+    FROM {_PUBLIC_CLUSTER_POINTS} AS cluster_point
     WHERE cluster_point.public
       AND cluster_point.kind NOT IN ('route', 'area', 'notice')
       AND cluster_point.{code_col} IS NOT NULL
@@ -3431,7 +3464,7 @@ _FEATURE_SEARCH_COUNT_BY_ATTRIBUTE_SQL: Final[str] = attribute_driven_sql(
     f"""
 WITH {attribute_features_cte_sql()}
 SELECT count(*) AS total_count
-FROM feature.feature_cluster_points AS f
+FROM {_PUBLIC_CLUSTER_POINTS} AS f
 WHERE f.public
   AND f.coord IS NOT NULL
   AND f.coord OPERATOR(x_extension.&&) {_bbox_envelope_sql()}
@@ -9291,21 +9324,30 @@ async def areas_containing_point(
 #: ``idx_feature_places_transport_lines``(485)로 그 노선을 가진 장소만 읽는다. ``@>``는 배열 안의
 #: 객체만 맞춘다. 모양이 다른 행은 걸리지 않는다.
 _RAIL_STATIONS_BY_IDENTITY_KEY_SQL: Final[str] = """
-SELECT DISTINCT ON (wanted.identity_key)
-    wanted.identity_key,
+-- 요청한 노선 키의 역만 공개 뷰에서 묶어 읽는다. 통계를 갱신하기 전에도
+-- 노선별로 보강 분류를 전체 역에 반복 평가하지 않는다.
+WITH station_keys AS MATERIALIZED (
+    SELECT wanted.identity_key, p.feature_id
+    FROM unnest(CAST(:identity_keys AS text[])) AS wanted(identity_key)
+    JOIN feature.feature_places AS p
+      ON p.facility_info #> '{transport_ref,lines}'
+         @> jsonb_build_array(jsonb_build_object('identity_key', wanted.identity_key))
+     AND p.facility_info #> '{transport_ref,lines}' IS NOT NULL
+), visible AS MATERIALIZED (
+    SELECT feature_id, feature_uuid, name, coord, category
+    FROM feature.public_features
+    WHERE feature_id = ANY(ARRAY(SELECT feature_id FROM station_keys)) AND kind = 'place'
+)
+SELECT DISTINCT ON (candidate.identity_key)
+    candidate.identity_key,
     f.feature_id,
     CAST(f.feature_uuid AS text) AS feature_uuid,
     f.name,
     x_extension.ST_X(f.coord) AS lon, x_extension.ST_Y(f.coord) AS lat
-FROM unnest(CAST(:identity_keys AS text[])) AS wanted(identity_key)
-JOIN feature.feature_places AS p
-  ON p.facility_info #> '{transport_ref,lines}'
-     @> jsonb_build_array(jsonb_build_object('identity_key', wanted.identity_key))
- AND p.facility_info #> '{transport_ref,lines}' IS NOT NULL
-JOIN feature.public_features AS f ON f.feature_id = p.feature_id
-WHERE f.kind = 'place'
-  AND f.category IN ('06030200', '06030300')
-ORDER BY wanted.identity_key, f.feature_id
+FROM station_keys AS candidate
+JOIN visible AS f ON f.feature_id = candidate.feature_id
+WHERE f.category IN ('06030200', '06030300')
+ORDER BY candidate.identity_key, f.feature_id
 """
 
 

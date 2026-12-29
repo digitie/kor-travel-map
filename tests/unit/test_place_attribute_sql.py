@@ -144,7 +144,7 @@ def test_attribute_requests_start_from_the_attribute_places() -> None:
         assert driven.count("attribute_features AS MATERIALIZED (") == 1, name
         assert driven.count("attribute_feature_rows AS MATERIALIZED (") == 1, name
         # 일부 갈래만 바뀌면 결과는 같고 조용히 느려진다. 바뀐 갈래 수를 센다.
-        arms = 3 if name in ("items", "items+geometry") else 1
+        arms = 4 if name in ("items", "items+geometry") else 1
         assert driven.count(_BY_ID) == arms, name
     # 영상 원천에서 출발하는 CTE와 도형에서 출발하는 관리 갈래는 종전 술어를 지킨다.
     items = _driven_sql()["items"][0]

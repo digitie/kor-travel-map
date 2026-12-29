@@ -88,7 +88,6 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-29 ADR-126 개정 — unverified_images additive(user·admin baseline 재고정).
     # 2026-11-30 ADR-126 개정 — 반려동물 pet_policy·PetPolicy 제거(user·admin baseline 재고정).
     # 2026-11-30 ADR-131 — 위키백과 보조 안내 판별 union(user·admin 재고정).
-
     # 2026-11-30 ADR-129 — visitor_info.beach·mof_beach, BeachPublicView 관련 사이트(user·admin),
     # user·admin schema_changes 1건씩.
     # 2026-11-29 ADR-130 — 관광사진 source enum 추가(user·admin 재고정).
@@ -118,12 +117,11 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-23 Map #1723 — 파일 검증 결과의 주소 이유별 건수, full-admin만 재고정(pending 유지).
     # 2026-12-25 Map #1734 — 수집 상태 필드 셋, full-admin만 재고정(pending 유지).
     # 2026-12-26 Map #1740 — `/version` 응답의 commit으로 user·full 지문 갱신(pending 유지).
-    "openapi-diff-v1.json": (
-        "45404137af52e0e1a497cb7ae36ca62548a17c7d4cc06e2f2925d8d70f367dbc"
-    ),
+    # Pinvi 보강 전용 PUT 도입으로 service·full 지문 갱신. 소비자 확인은 pending 유지.
+    "openapi-diff-v1.json": ("974051708b0e071a8bd762ff1e85b77f00bda2056266ddfc9812627a681d24ea"),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
-# 2026-09-08 T-VN-39 — removal manifest에서 notice_states 대체 항목을 뺐다.
+    # 2026-09-08 T-VN-39 — removal manifest에서 notice_states 대체 항목을 뺐다.
     # 2026-09-09 T-VN-39/ADR-098 결정 6 — 32B 문안의 alias 원자 생성을 provider 경로로
     # 한정했다(manual·요청승인·큐레이션·core는 legacy 주소를 갖지 않는다).
     # 2026-10-12 ADR-108 — T-VN-40 pending receipt의 full-admin sha 재핀(description만 변경).
@@ -143,7 +141,6 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-29 ADR-126 개정 — unverified_images로 user·full 지문 갱신(pending 유지).
     # 2026-11-30 ADR-126 개정 — 반려동물 필드 제거로 user·full 지문 갱신(pending 유지).
     # 2026-11-30 ADR-131 — 위키백과 보조 안내로 user·full 지문 갱신(pending 유지).
-
     # 2026-11-30 ADR-129 — 해수욕장 안내로 user·full 지문 갱신(pending 유지).
     # 2026-11-29 ADR-130 — 관광사진 source enum으로 user·full 지문 갱신(pending 유지).
     # 2026-11-29 ADR-130 — 고캠핑 source enum으로 user·full 지문 갱신(pending 유지).
@@ -166,8 +163,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-23 Map #1723 — 파일 검증 결과의 주소 이유별 건수로 full-admin 지문 갱신(pending 유지).
     # 2026-12-25 Map #1734 — 수집 상태 필드 셋으로 full-admin 지문 갱신(pending 유지).
     # 2026-12-26 Map #1740 — `/version` 응답의 commit으로 user·full 지문 갱신(pending 유지).
+    # Pinvi 보강 전용 PUT 도입으로 service·full 지문 갱신. 소비자 확인은 pending 유지.
     "consumer-rollout-v1.json": (
-        "a5cfe775ef68dc99221a7266cb99073fd6d64bbdbb2fbb97b45aa4b5cd5bdc53"
+        "9b25f05c584a12314720c06d549c0d2412eb5892c3084deb1a75c6168ba3e333"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"
@@ -640,9 +638,7 @@ def test_tvn40_live_acceptance_evidence_is_secret_free_and_scoped() -> None:
     assert evidence["map_snapshot"]["first_page_status"] == 200
     assert evidence["map_snapshot"]["collection_revision_before_cleanup"] == 2
     assert evidence["schema_version"] == 1
-    receipt = _load_json("consumer-rollout-v1.json")["tasks"]["T-VN-40"][
-        "pinvi_snapshot_receipt"
-    ]
+    receipt = _load_json("consumer-rollout-v1.json")["tasks"]["T-VN-40"]["pinvi_snapshot_receipt"]
     if receipt["state"] == "complete":
         assert evidence["source_pair"] == {
             "map_commit": receipt["map_commit"],
@@ -992,9 +988,7 @@ def _synthetic_paired_receipt(state: str, service_sha256: str) -> dict[str, Any]
     else:
         receipt[f"{prefix}c7_attestation_sha256"] = "4" * 64
         receipt["verification"] = [*receipt["verification"], "final main C7 attestation passed"]
-    for index, (_generation_field, receipt_field) in enumerate(
-        _C7_ROLE_RECEIPT_FIELDS.values()
-    ):
+    for index, (_generation_field, receipt_field) in enumerate(_C7_ROLE_RECEIPT_FIELDS.values()):
         receipt[f"{prefix}{receipt_field}"] = "sha256:" + f"{index:x}" * 64
     return receipt
 

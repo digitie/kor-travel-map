@@ -107,6 +107,11 @@ _INBOUND_RAW_CREDENTIALS: tuple[tuple[str, str, str, str], ...] = (
 )
 _INBOUND_DIGEST_CREDENTIALS: tuple[tuple[str, str, str], ...] = (
     (
+        "PinVi enrichment token digest",
+        "pinvi_enrichment_token_sha256",
+        "pinvi:enrichment:write",
+    ),
+    (
         "PinVi AI research token digest",
         "pinvi_ai_research_token_sha256",
         "pinvi:ai-research:submit",
@@ -154,6 +159,7 @@ _ROTATING_TOKENS: tuple[str, ...] = (
     "ops_fixture_token",
 )
 _ROTATING_DIGESTS: tuple[str, ...] = (
+    "pinvi_enrichment_token_sha256",
     "pinvi_ai_research_token_sha256",
     "pinvi_admin_features_read_token_sha256",
     "pinvi_curation_snapshot_token_sha256",
@@ -170,6 +176,7 @@ _SERVICE_ACTORS: dict[str, str] = {
     "ops:cancel": "service:pinvi",
     "ops:logs": "service:pinvi",
     "ops:fixture": "service:docker-manager",
+    "pinvi:enrichment:write": "service:pinvi:enrichment:write",
     "pinvi:ai-research:submit": "service:pinvi:ai-research:submit",
     "pinvi:admin-features:read": "service:pinvi:admin-features:read",
     "pinvi:curation-snapshot:read": "service:pinvi",
@@ -861,6 +868,12 @@ class ApiSettings(BaseSettings):
         ),
     )
     ai_research_worker_enabled: bool = False
+    pinvi_enrichment_token_sha256: str | None = Field(
+        default=None,
+        min_length=64,
+        max_length=64,
+        description="PinVi 공개 장소 보강 쓰기 전용 ServiceToken의 소문자 SHA-256 digest.",
+    )
     pinvi_ai_research_token_sha256: str | None = Field(
         default=None,
         min_length=64,
@@ -929,6 +942,7 @@ class ApiSettings(BaseSettings):
             "``KOR_TRAVEL_MAP_API_FEATURE_REFERENCE_RECONCILIATION_ACK_TOKEN_SHA256``."
         ),
     )
+    pinvi_enrichment_token_sha256_next: str | None = _next_key("pinvi_enrichment_token_sha256")
     pinvi_ai_research_token_sha256_next: str | None = _next_key("pinvi_ai_research_token_sha256")
     pinvi_admin_features_read_token_sha256_next: str | None = _next_key(
         "pinvi_admin_features_read_token_sha256"

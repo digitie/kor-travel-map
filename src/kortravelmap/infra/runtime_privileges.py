@@ -79,6 +79,7 @@ _FEATURE_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "place_wikipedia_matches": ("SELECT", "INSERT", "UPDATE", "DELETE"),
     # 463(ADR-131): 관리자 차단 목록. 런타임은 읽기만 한다(넣기는 운영자 SQL — 소유자 롤).
     "place_wikipedia_blocks": ("SELECT",),
+    "pinvi_enrichments": ("SELECT", "INSERT", "UPDATE"),
     "place_ai_research": ("SELECT", "INSERT", "UPDATE", "DELETE"),
     "place_ai_photos": ("SELECT", "INSERT", "DELETE"),
     # place_gallery_images(ADR-130): 관광사진 장소 이미지. Dagster job(런타임)이 전량
@@ -109,6 +110,8 @@ _FEATURE_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
 # assembly is explicit repository SQL.  A new view therefore fails
 # reconciliation until its intended consumer is reviewed.
 _FEATURE_VIEW_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
+    "pinvi_place_targets": ("SELECT",),
+    "pinvi_place_overlay": ("SELECT",),
     "public_features": ("SELECT",),
     # 459(ADR-125): 대표 원천 규칙의 유일한 정의. 정합성 검사(F10)가 저장값과 대조한다.
     "feature_primary_source_rule": ("SELECT",),

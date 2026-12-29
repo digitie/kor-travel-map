@@ -2028,7 +2028,7 @@ async def _list_admin_feature_files(
 
 
 async def get_admin_feature_detail(
-    session: AsyncSession, feature_id: str
+    session: AsyncSession, feature_id: str, *, service: bool = False
 ) -> AdminFeatureDetail | None:
     """Admin 상세 화면용 feature aggregate를 조회한다."""
     feature_row = (
@@ -2039,6 +2039,19 @@ async def get_admin_feature_detail(
     ).mappings().first()
     if feature_row is None:
         return None
+
+    detail_row = dict(feature_row)
+    if service and feature_row["kind"] == "place":
+        # 관리자 편집 화면과 감사 자료는 원래 값을 보존한다.
+        public = (
+            await session.execute(
+                text("""SELECT category, detail, row_revision FROM feature.public_features
+                        WHERE feature_id=:feature_id"""),
+                {"feature_id": feature_id},
+            )
+        ).mappings().first()
+        if public is not None:
+            detail_row.update(public)
 
     sources = (
         await session.execute(
@@ -2059,7 +2072,7 @@ async def get_admin_feature_detail(
         )
     ).mappings().all()
     return AdminFeatureDetail(
-        feature=_admin_feature_detail_feature(feature_row),
+        feature=_admin_feature_detail_feature(detail_row),
         sources=tuple(_admin_feature_detail_source(row) for row in sources),
         issues=tuple(_admin_feature_detail_issue(row) for row in issues),
         overrides=tuple(_admin_feature_detail_override(row) for row in overrides),

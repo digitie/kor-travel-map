@@ -164,6 +164,9 @@ _COMMAND_REGISTRY: Final[dict[OperationKey, CommandPolicy]] = {
     # 같은 키가 **다른 라우트의** terminal 결과로 replay된다. 내부 writer가
     # field override로 통일된 것과 무관하게 이름은 라우트별로 갈라 둔다
     # (admin UI의 idempotency slot 이름도 이 이름을 그대로 쓴다).
+    ("PUT", "/v1/service/features/{feature_id}/pinvi-enrichment"): _resource(
+        "장소별 최신 판보다 높은 판만 적용하며 철회 판도 보존한다."
+    ),
     ("POST", "/v1/service/features/{feature_id}/ai-research"): _resource(
         "장소 정본 키의 유일 제약으로 기존 요청을 그대로 반환한다."
     ),

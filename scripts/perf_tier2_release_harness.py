@@ -412,8 +412,8 @@ async def _prepare_region_search(
     )
 
 
-#: 지도 목록은 후보 세 갈래와 합친 page에 같은 ``LIMIT``를 둔다(483).
-_BBOX_PAGE_LIMIT_COUNT: Final[int] = 4
+#: 지도 목록의 지점 두 갈래, 공지, 경로·영역과 합친 페이지에 같은 ``LIMIT``를 둔다.
+_BBOX_PAGE_LIMIT_COUNT: Final[int] = 5
 _BATCH_CARDINALITY = 200
 _PUBLIC_BATCH_CANDIDATE_PREDICATE_SQL = "kind <> 'notice'"
 _SELECT_PUBLIC_BATCH_IDS_SQL = f"""

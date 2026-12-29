@@ -649,3 +649,36 @@ async def test_unneeded_arms_leave_the_plan(migrated_session: AsyncSession) -> N
         scans = await _item_scans(migrated_session, small, {"kinds": kinds} if kinds else {})
         tables = [scan for scan in scans if "Relation Name" in scan]
         assert len(tables) == arms, (kinds, tables)
+
+
+async def test_recoded_points_share_order_and_filters(migrated_session: AsyncSession) -> None:
+    """분류가 바뀐 점과 원래 점을 한 개씩 이어 읽어도 집계와 같은 장소만 한 번씩 나온다."""
+    from uuid import UUID
+
+    from kortravelmap.infra.pinvi_enrichment_repo import put
+
+    db = migrated_session
+    ids = [UUID(int=n) for n in range(1, 5)]
+    await db.execute(
+        text("""INSERT INTO feature.features(feature_id, kind, name, category, coord, sido_code)
+            VALUES (:fid, 'place', '분류 시험', :category,
+                    x_extension.ST_SetSRID(x_extension.ST_MakePoint(127, 37), 4326), '11')"""),
+        [{"fid": fid, "category": "02020100" if fid == ids[1] else "02010100"} for fid in ids],
+    )
+    await put(db, ids[1], 1, "02010100", {})
+    await put(db, ids[2], 1, "02020100", {})
+    for filters in ({"categories": ["02010100"]}, {"match": ["place:02010000"]}):
+        args = _call(filters)
+        cursor = None
+        for expected in (ids[0], ids[1], ids[3]):
+            rows = await feature_repo.features_in_bbox(
+                db, **_NATIONWIDE, **args, limit=1, cursor=cursor
+            )
+            assert [row["feature_id"] for row in rows] == [expected]
+            assert rows[0]["category"] == "02010100"
+            cursor = feature_repo.encode_bbox_cursor(str(expected))
+        assert not await feature_repo.features_in_bbox(db, **_NATIONWIDE, **args, cursor=cursor)
+        groups = await feature_repo.cluster_features_in_bbox(
+            db, **_NATIONWIDE, **args, cluster_unit="sido"
+        )
+        assert [group["feature_count"] for group in groups] == [3]

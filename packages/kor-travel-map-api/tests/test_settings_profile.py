@@ -513,9 +513,7 @@ def test_inbound_credential_list_covers_every_credential_setting() -> None:
     """자격 증명 설정을 새로 만들면 단일 목록에도 넣어야 한다. 빠지면 distinctness와 403 판정
     양쪽에서 조용히 빠진다. 다음 키는 지금 키의 이름에 접미사를 붙인 것만 있다."""
 
-    following = {
-        name + _NEXT_FIELD for name in (*_ROTATING_TOKENS, *_ROTATING_DIGESTS)
-    }
+    following = {name + _NEXT_FIELD for name in (*_ROTATING_TOKENS, *_ROTATING_DIGESTS)}
     credential_fields = {
         name
         for name, field in ApiSettings.model_fields.items()
@@ -525,7 +523,7 @@ def test_inbound_credential_list_covers_every_credential_setting() -> None:
     }
     listed = {field for _name, field in _CREDENTIAL_SLOTS}
     assert credential_fields == listed | following
-    assert len(_CREDENTIAL_SLOTS) == 23
+    assert len(_CREDENTIAL_SLOTS) == 24
     scopes = [entry[-1] for entry in (*_INBOUND_RAW_CREDENTIALS, *_INBOUND_DIGEST_CREDENTIALS)]
     assert len(scopes) == len(set(scopes))
     for _name, field, env_name, _scope in _INBOUND_RAW_CREDENTIALS:
