@@ -45,7 +45,7 @@ const timeline = {
   start: at("00:00"), end: "2026-12-23T00:00:00+09:00", now: at("11:38"), crowd_limit: 2, recent_max: 2, missing: [], rows: [row], counts: [],
 };
 
-function answer(path: string, query: URLSearchParams) {
+function answer(path: string, query: URLSearchParams, preview: Record<string, unknown> = {}) {
   if (path === "") return ok({ items: [collection(), lockedCollection] });
   if (path === "/timeline") return ok(timeline);
   if (path === "/live") return ok({ server: null, db: null, runs: [] });
@@ -69,7 +69,7 @@ function answer(path: string, query: URLSearchParams) {
       revision: 3, daily_share: null, before: side(NOW_CRON), after: side(query.get("cron") ?? ""),
       blockers: [], timeline,
       warnings: [{ code: "DELAYS_OTHERS", message: "3분 넘게 늦게 시작하는 날이 늘어나는 수집: 꺼 둔 수집." }],
-      timeline_before: row,
+      timeline_before: row, ...preview,
     });
   }
   return problem(404, "NOT_FOUND");
@@ -176,5 +176,105 @@ test.describe("/ops/collections — 수집 일정", () => {
     failing = false;
     await page.getByRole("button", { name: /다시/ }).first().click();
     await expect(page.getByRole("heading", { name: "수집 2개" })).toBeVisible();
+  });
+});
+
+test.describe("수집 주기 저장 보호", () => {
+  async function edit(page: Page, overrides: Partial<OpsMockState> = {}) {
+    const state = await install(page, overrides);
+    await page.goto(URL_);
+    await changeButton(page).click();
+    const dialog = page.getByRole("dialog");
+    const minute = dialog.getByLabel("시작 분");
+    const reason = dialog.getByLabel("바꾸는 이유");
+    const save = dialog.getByRole("button", { name: "저장", exact: true });
+    await minute.selectOption("20");
+    return { dialog, minute, reason, save, state };
+  }
+
+  test("사유 없는 변경과 원래 주기로 되돌린 변경은 저장할 수 없다", async ({ page }) => {
+    const { dialog, minute, reason, save, state } = await edit(page);
+    await expect(dialog.getByText("다른 수집이 늦어집니다")).toBeVisible();
+    await reason.fill("   ");
+    await expect(save).toBeDisabled();
+    await reason.fill("중복 수집 방지");
+    await expect(save).toBeEnabled();
+    await minute.selectOption("10");
+    await expect(save).toBeDisabled();
+    await dialog.getByRole("button", { name: "취소" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.posts).toHaveLength(0);
+  });
+
+  test("일일 한도 초과 미리보기는 저장을 막고 주기를 고치면 차단을 해제한다", async ({ page }) => {
+    const { dialog, minute, reason, save, state } = await edit(page, {
+      collections: (path, query) => answer(path, query, {
+        blockers: query.get("cron")?.startsWith("20 ")
+          ? [{ code: "DAILY_BUDGET_EXCEEDED", message: "하루 허용 요청을 초과합니다." }]
+          : [],
+      }),
+    });
+    await reason.fill("호출 한도에 맞춰 조정");
+    const blocker = dialog.getByText("하루 허용 요청을 초과합니다.");
+    await expect(blocker).toBeVisible();
+    await expect(save).toBeDisabled();
+    await minute.selectOption("30");
+    await expect(save).toBeEnabled();
+    await expect(blocker).toHaveCount(0);
+    expect(state.posts).toHaveLength(0);
+  });
+
+  test("결과 미상은 편집을 잠그고 같은 명령의 접수를 조회해 중복 저장을 막는다", async ({ page }) => {
+    const checked: string[] = [];
+    const { dialog, minute, reason, save, state } = await edit(page, {
+      runAction: (post) => outcome(post, "unknown"),
+      checkAction: (id) => {
+        checked.push(id);
+        return ok({
+          action_id: id, action: "schedule.set_cron", result: "accepted", reason_code: null,
+          target: { kind: "schedule", id: SCHEDULE }, effect: { applied: true },
+        });
+      },
+    });
+    await reason.fill("수집 시각 조정");
+    await save.click();
+    await expect(dialog.getByText(/저장됐는지 확인하지 못했습니다/)).toBeVisible();
+    await expect(minute).toBeDisabled();
+    await expect(reason).toBeDisabled();
+    await dialog.getByRole("button", { name: "다시 확인", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.posts).toHaveLength(1);
+    expect(checked).toEqual([state.posts[0]?.idempotencyKey]);
+  });
+
+  test("판 번호 충돌 후에는 사유를 유지하고 새 번호와 새 멱등 키로만 다시 저장한다", async ({ page }) => {
+    let revision = 3;
+    const { dialog, reason, save, state } = await edit(page, {
+      collections: (path, query) => answer(path, query, { revision }),
+      runAction: (post) => {
+        if (revision === 4) return outcome(post, "accepted");
+        revision = 4;
+        return outcome(post, "rejected", { reason_code: "REVISION_CONFLICT" });
+      },
+    });
+    await reason.fill("주기 조정 후 재확인");
+    await save.click();
+    await expect(dialog.getByText(/그 사이 다른 변경이 저장됐습니다/)).toBeVisible();
+    await expect(reason).toHaveValue("주기 조정 후 재확인");
+    await expect(save).toBeEnabled();
+    expect(state.posts).toHaveLength(1);
+    await save.click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.posts).toHaveLength(2);
+    for (const [index, post] of state.posts.entries()) {
+      expect(post.idempotencyKey).toMatch(/\S/);
+      expect(post.body).toMatchObject({
+        action: "schedule.set_cron",
+        target: { kind: "schedule", id: SCHEDULE },
+        reason: "주기 조정 후 재확인",
+        params: { cron: "20 */4 * * *", expected_cron: NOW_CRON, expected_revision: index === 0 ? 3 : 4 },
+      });
+    }
+    expect(state.posts[1]?.idempotencyKey).not.toBe(state.posts[0]?.idempotencyKey);
   });
 });
