@@ -68,3 +68,32 @@ Map은 `KOR_TRAVEL_MAP_API_PINVI_AI_RESEARCH_TOKEN_SHA256`에 설정한 소문�
    행 잠금 안에서 판과 상태를 확인하므로 진행 중인 작업은 유지된다. 조사 삭제는 종속 사진도 지운다.
    전역 시퀀스로 판을 발급하므로 같은 장소를 재접수해도 과거 변경 요청이 통과하지 않는다.
    관리자가 이후 명시적으로 재조사하면 새 결과가 수동 편집 값을 대체할 수 있다.
+
+## Pinvi가 게시한 공개 보강본
+
+Map 조사 접수와 별개로 `PUT /v1/service/features/{feature_id}/pinvi-enrichment`는
+정본 UUID로 공개 장소의 보강본 전체를 교체한다. 직접 등록 장소와 비공개 장소는 404다.
+이미 보강 행이 있는 비공개 장소에 한해 철회는 받는다. 공개 전환 뒤에도 낮은 판으로 복구되지 않는다.
+`X-Kor-Travel-Map-Service-Token`에 `pinvi:enrichment:write` 전용 토큰 원문을 보낸다.
+Map에는 소문자 SHA-256 값만 `KOR_TRAVEL_MAP_API_PINVI_ENRICHMENT_TOKEN_SHA256`와
+교체용 `KOR_TRAVEL_MAP_API_PINVI_ENRICHMENT_TOKEN_SHA256_NEXT`로 설정한다.
+
+`revision`은 1 이상 9007199254740991 이하의 정수다. 같은 판과 과거 판은 쓰지 않는다.
+응답은 200이며 `data.feature_id`와 현재 `data.revision`을 돌려준다.
+`category_code`는 확정된 8자리 장소 분류 또는 취소를 뜻하는 null이다.
+`data`는 256 KiB 이내의 요청에 담는 공개본이다. 빈 객체도 이전 내용을 대체한다.
+숨김은 두 값 모두 null로 보내며 마지막 판을 남겨 이전 전송이 내용을 되살리지 못하게 한다.
+
+`data`는 visit, homepage, menus, reservations, notices, tips, exhibitions, family,
+reviews, confidence, checked_at, sources만 받는다. 하위 항목도 OpenAPI에 명시된 필드만
+받고 사진과 예약 메모는 받지 않는다. 사실마다 같은 판의 출처 ID를 참조해야 한다.
+중복 출처 ID와 인용한 출처에 없는 홈페이지·예약·전시 주소는 422로 거절한다. 송신자는 자유 서술과 출처에서 개인 정보를 제외해야 한다.
+Map 관리자 분류가 있으면 우선하며 Pinvi 분류를 철회하면 원천의 최신 분류를 사용한다.
+공개 상세와 서비스 상세에서 보강본은 `detail.pinvi_enrichment`에 둔다.
+`category`는 화면에 쓰는 분류다. Pinvi가 원래 분류를 기록할 때는 관리자 수정을 포함한
+보강 전 Map 분류인 `detail.source_category_code`를 우선 읽고, 보강본이 없어 이 필드가
+없을 때만 `category`를 쓴다. 공개 조회 판은 원천 판과
+수신 판의 합이며 관리자 쓰기는 관리자 상세의 원천 판을 사용한다.
+
+492 이행과 런타임 권한 조정 후에 전송을 시작한다. 491로 내리면 보강 표가 사라지므로
+전송을 중단하고 백업한다. 다시 올린 뒤 최신 게시본과 철회 판을 복원해야 한다.

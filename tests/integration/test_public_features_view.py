@@ -1001,3 +1001,136 @@ async def test_collection_items_redact_non_public_linked_features(
     assert suppressed.place_name == "복제 장소명 suppressed"
     assert suppressed.address_hint == "복제 주소 suppressed"
     assert suppressed.metadata == {"copied_name": "아이템장소 suppressed"}
+
+
+async def test_pinvi_publication_and_withdrawal(migrated_session: AsyncSession) -> None:
+    """공개 장소만 받아 목록·검색·상세에 반영하고, 원천과 최종 수신 판은 보존한다."""
+    from kortravelmap.infra import admin_feature_repo, pinvi_enrichment_repo
+    from tests.integration.conftest import as_api_runtime
+
+    db = migrated_session
+    ids = await _seed_matrix(db, "pfv:pinvi", name_token="보강시험장소")
+    key = ids["active"]
+    fid = UUID(key)
+    put = pinvi_enrichment_repo.put
+    data = {"visit": {"parking": "무료"}}
+    for other in set(ids.values()) - {key}:
+        assert await put(db, UUID(other), 1, None, data) is None
+        assert await put(db, UUID(other), 1, None, None) is None
+    before = await feature_repo.get_public_feature_row(db, key)
+    assert before is not None
+    async with as_api_runtime(db):
+        assert await put(db, fid, 2, "01040103", data) == 2
+        assert await put(db, fid, 2, None, None) == 2
+        assert await put(db, fid, 1, None, None) == 2
+    public = await feature_repo.get_public_feature_row(db, key)
+    assert public is not None
+    assert public["category"] == "01040103"
+    assert public["detail"]["pinvi_enrichment"] == data
+    assert public["detail"]["source_category_code"] == before["category"]
+    assert public["row_revision"] > before["row_revision"]
+    service = await admin_feature_repo.get_admin_feature_detail(db, key, service=True)
+    assert service
+    assert service.feature.category == "01040103"
+    assert service.feature.detail["pinvi_enrichment"] == data
+    assert service.feature.detail["source_category_code"] == before["category"]
+    raw = await admin_feature_repo.get_admin_feature_detail(db, key)
+    assert raw
+    assert raw.feature.category == before["category"]
+    assert "pinvi_enrichment" not in raw.feature.detail
+    for category, expected in [("01040103", 1), (before["category"], 0)]:
+        rows = await feature_repo.features_in_bbox(db, **_BBOX, categories=[category])
+        assert len(rows) == expected
+        found = await feature_repo.search_features(
+            db, q="보강시험장소", categories=[category], cursor_signing_key=_SEARCH_CURSOR_KEY
+        )
+        assert len(found.items) == expected
+    # 관리자가 기존 분류를 고정하면 Pinvi 분류만 가려진다.
+    await db.execute(
+        text("""INSERT INTO ops.feature_overrides
+            (feature_id,field_path,override_value,status,reason,created_by)
+            VALUES (:fid,'core.category',to_jsonb(CAST(:category AS text)),'active',
+                    '분류 고정','admin:test')"""),
+        {"fid": fid, "category": before["category"]},
+    )
+    manual = await feature_repo.get_public_feature_row(db, key)
+    assert manual is not None
+    assert manual["category"] == before["category"]
+    assert manual["detail"]["pinvi_enrichment"] == data
+    await db.execute(
+        text("UPDATE ops.feature_overrides SET status='inactive' WHERE feature_id=:fid"),
+        {"fid": fid},
+    )
+    assert await put(db, fid, 3, None, data) == 3
+    restored = await feature_repo.get_public_feature_row(db, key)
+    assert restored
+    assert restored["category"] == before["category"]
+    assert restored["detail"]["pinvi_enrichment"] == data
+    assert await put(db, fid, 4, None, None) == 4
+    assert await put(db, fid, 3, "01040103", data) == 4
+    hidden = await feature_repo.get_public_feature_row(db, key)
+    assert hidden is not None
+    assert hidden["detail"] == before["detail"]
+    assert await put(db, fid, 5, "01040103", {}) == 5
+    assert await put(db, fid, 6, None, {"sources": []}) == 6
+    replaced = await feature_repo.get_public_feature_row(db, key)
+    assert replaced is not None
+    assert replaced["category"] == before["category"]
+    assert replaced["detail"]["pinvi_enrichment"] == {"sources": []}
+
+    # 수동 등록 기원이 확인된 장소에는 공개 여부와 관계없이 쓰지 않는다.
+    manual_id = _fixture_feature_uuid("pinvi:manual")
+    await _ins_feature(db, feature_id=manual_id, name="직접 등록")
+    command = await db.scalar(
+        text("""INSERT INTO ops.domain_commands
+            (actor, operation, idempotency_key, request_fingerprint)
+            VALUES ('admin:pinvi','admin.manual-feature.create.v1',
+                    x_extension.gen_random_uuid(), repeat('d', 64))
+            RETURNING command_id""")
+    )
+    args = {"fid": UUID(manual_id), "cmd": command}
+    await db.execute(
+        text("""INSERT INTO feature.manual_feature_identity_claims
+            (feature_id, feature_kind, name_key, lon_e6, lat_e6,
+             claimed_by_command_id, claim_basis, claimed_at)
+            VALUES (:fid,'place','직접 등록',126978000,37566500,:cmd,'manual_create',now())"""),
+        args,
+    )
+    await db.execute(
+        text("""INSERT INTO feature.feature_creation_origins
+            (feature_id,origin_kind,creation_command_id,creator_principal_id,created_by_actor,
+             created_at,invoker_role,procedure_definer)
+            VALUES (:fid,'manual_admin',:cmd,'admin-ui-bff.manual-feature-create.v1',
+                    'admin:pinvi',now(),'ktm_feature_service','ktm_manual_feature_procedure_owner')
+        """),
+        args,
+    )
+    assert await put(db, UUID(manual_id), 1, None, data) is None
+
+
+async def test_pinvi_withdraw_while_suppressed(migrated_session: AsyncSession) -> None:
+    """기존 비공개 장소에서는 철회만 받아 재공개 뒤에도 지운 판을 유지한다."""
+    from kortravelmap.infra.pinvi_enrichment_repo import put
+    from tests.integration.conftest import as_api_runtime
+
+    db = migrated_session
+    key = _fixture_feature_uuid("pinvi:withdraw")
+    fid = UUID(key)
+    await _ins_feature(db, feature_id=key, name="재공개 시험")
+    before = await feature_repo.get_public_feature_row(db, key)
+    assert before is not None
+    change = text("UPDATE feature.features SET publication_state=:state WHERE feature_id=:fid")
+    assert await put(db, fid, 5, "01040103", {}) == 5
+    await db.execute(change, {"state": "suppressed", "fid": fid})
+    async with as_api_runtime(db):
+        assert await put(db, fid, 6, None, {}) is None
+        assert await put(db, fid, 4, None, None) == 5
+        assert await put(db, fid, 7, None, None) == 7
+        assert await put(db, fid, 7, None, None) == 7
+        assert await put(db, fid, 8, "01040103", {}) is None
+    await db.execute(change, {"state": "published", "fid": fid})
+    assert await put(db, fid, 6, "01040103", {}) == 7
+    restored = await feature_repo.get_public_feature_row(db, key)
+    assert restored is not None
+    assert restored["category"] == before["category"]
+    assert restored["detail"] == before["detail"]

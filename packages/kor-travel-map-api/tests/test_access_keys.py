@@ -39,6 +39,10 @@ pytestmark = pytest.mark.unit
 
 ISSUED = "issued-public-key-0123456789abcdef"
 _SCOPED = {
+    "pinvi_enrichment_token_sha256": (
+        "pinvi:enrichment:write",
+        auth.require_pinvi_enrichment_service_principal,
+    ),
     "pinvi_ai_research_token_sha256": (
         "pinvi:ai-research:submit",
         auth.require_pinvi_ai_research_service_principal,

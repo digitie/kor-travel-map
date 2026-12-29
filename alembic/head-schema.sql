@@ -18165,6 +18165,174 @@ CREATE TABLE feature.manual_feature_purge_records (
 ALTER TABLE feature.manual_feature_purge_records OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: pinvi_enrichments; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.pinvi_enrichments (
+    feature_id uuid NOT NULL,
+    revision bigint NOT NULL,
+    category_code text,
+    data jsonb,
+    CONSTRAINT pinvi_enrichments_check CHECK (((data IS NOT NULL) OR (category_code IS NULL))),
+    CONSTRAINT pinvi_enrichments_data_check CHECK ((jsonb_typeof(data) = 'object'::text)),
+    CONSTRAINT pinvi_enrichments_revision_check CHECK (((revision >= 1) AND (revision <= '9007199254740991'::bigint)))
+);
+
+
+ALTER TABLE feature.pinvi_enrichments OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: feature_overrides; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.feature_overrides (
+    override_id uuid DEFAULT x_extension.gen_random_uuid() NOT NULL,
+    feature_id uuid NOT NULL,
+    source_record_key character varying,
+    field_path text NOT NULL,
+    source_value jsonb,
+    override_value jsonb,
+    prevent_provider_reactivation boolean DEFAULT false NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    reason text,
+    created_by text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    source_provider_dataset_id bigint,
+    source_entity_key text,
+    source_raw_payload_hash text,
+    value_geometry x_extension.geometry(Geometry,4326),
+    command_id bigint,
+    base_revision bigint,
+    revoked_at timestamp with time zone,
+    revoked_by text,
+    revoked_reason text,
+    CONSTRAINT ck_feature_overrides_base_revision CHECK (((base_revision IS NULL) OR (base_revision >= 1))),
+    CONSTRAINT ck_feature_overrides_ck_overrides_status CHECK ((status = ANY (ARRAY['active'::text, 'inactive'::text, 'superseded'::text, 'revoked'::text]))),
+    CONSTRAINT ck_feature_overrides_lifecycle_state_value CHECK (((field_path <> 'lifecycle_state'::text) OR ((jsonb_typeof(override_value) = 'string'::text) AND ((override_value #>> '{}'::text[]) = ANY (ARRAY['active'::text, 'retired'::text]))))),
+    CONSTRAINT ck_feature_overrides_revocation_pair CHECK (((status <> 'revoked'::text) OR ((revoked_at IS NOT NULL) AND (btrim(revoked_by) <> ''::text)))),
+    CONSTRAINT ck_feature_overrides_value_storage CHECK (((value_geometry IS NULL) OR (override_value IS NULL)))
+);
+
+
+ALTER TABLE ops.feature_overrides OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: pinvi_place_overlay; Type: VIEW; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE VIEW feature.pinvi_place_overlay AS
+ SELECT e.feature_id,
+    e.revision,
+    e.data,
+        CASE
+            WHEN (o.feature_id IS NULL) THEN e.category_code
+            ELSE NULL::text
+        END AS category_code
+   FROM (feature.pinvi_enrichments e
+     LEFT JOIN ops.feature_overrides o ON (((o.feature_id = e.feature_id) AND (o.field_path = 'core.category'::text) AND (o.status = 'active'::text))));
+
+
+ALTER VIEW feature.pinvi_place_overlay OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: public_features; Type: VIEW; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE VIEW feature.public_features AS
+ SELECT core.feature_id,
+    (core.feature_id)::text AS feature_uuid,
+    core.kind,
+    core.name,
+    (COALESCE(pv.category_code, (core.category)::text))::character varying AS category,
+    core.coord,
+    core.coord_5179,
+    core.coord_precision_digits,
+    core.address,
+    core.legal_dong_code,
+    core.road_name_code,
+    core.road_address_management_no,
+    core.admin_dong_code,
+    core.sido_code,
+    core.sigungu_code,
+    core.urls,
+    core.marker_icon,
+    core.marker_color,
+    core.parent_feature_id,
+    core.sibling_group_id,
+    core.raw_refs,
+    core.created_at,
+    core.updated_at,
+    (core.row_revision + COALESCE(pv.revision, (0)::bigint)) AS row_revision,
+    COALESCE(route_geom.geom, area.geom) AS geom,
+    (COALESCE(
+        CASE core.kind
+            WHEN 'place'::text THEN
+            CASE
+                WHEN (place.feature_id IS NULL) THEN NULL::jsonb
+                ELSE jsonb_build_object('feature_id', core.feature_id, 'place_kind', place.place_kind, 'phones', to_jsonb(place.phones), 'biz_number', place.biz_number, 'license_date', to_jsonb(place.license_date), 'business_hours', place.business_hours, 'facility_info', place.facility_info, 'reviews_link', place.reviews_link, 'payload', place.payload)
+            END
+            WHEN 'event'::text THEN
+            CASE
+                WHEN (event.feature_id IS NULL) THEN NULL::jsonb
+                ELSE jsonb_build_object('feature_id', core.feature_id, 'event_kind', event.event_kind, 'starts_on', to_jsonb(event.starts_on), 'ends_on', to_jsonb(event.ends_on), 'timezone', event.timezone, 'opening_hours', event.opening_hours, 'venue_name', event.venue_name, 'tel', event.tel, 'content_id', event.content_id, 'content_type_id', event.content_type_id, 'area_code', event.area_code, 'sigungu_code', event.sigungu_code, 'payload', event.payload)
+            END
+            WHEN 'notice'::text THEN
+            CASE
+                WHEN (notice.feature_id IS NULL) THEN NULL::jsonb
+                ELSE jsonb_build_object('feature_id', core.feature_id, 'notice_type', notice.notice_type, 'severity', notice.severity, 'valid_start_time', to_jsonb(to_char((notice.valid_start_time AT TIME ZONE 'Asia/Seoul'::text),
+                CASE
+                    WHEN (((EXTRACT(microsecond FROM notice.valid_start_time))::bigint % (1000000)::bigint) = 0) THEN 'YYYY-MM-DD"T"HH24:MI:SS"+09:00"'::text
+                    ELSE 'YYYY-MM-DD"T"HH24:MI:SS.US"+09:00"'::text
+                END)), 'valid_end_time', to_jsonb(to_char((notice.valid_end_time AT TIME ZONE 'Asia/Seoul'::text),
+                CASE
+                    WHEN (((EXTRACT(microsecond FROM notice.valid_end_time))::bigint % (1000000)::bigint) = 0) THEN 'YYYY-MM-DD"T"HH24:MI:SS"+09:00"'::text
+                    ELSE 'YYYY-MM-DD"T"HH24:MI:SS.US"+09:00"'::text
+                END)), 'source_agency', notice.source_agency, 'officer_name', notice.officer_name, 'payload', notice.payload)
+            END
+            WHEN 'route'::text THEN
+            CASE
+                WHEN (route.feature_id IS NULL) THEN NULL::jsonb
+                ELSE jsonb_build_object('feature_id', core.feature_id, 'route_type', route.route_type, 'geometry_source', route.geometry_source, 'geometry_status', route.geometry_status, 'total_distance_meters', to_jsonb((route.total_distance_meters)::text), 'expected_duration_minutes', route.expected_duration_minutes, 'difficulty', route.difficulty, 'begin_name', route.begin_name, 'begin_address', route.begin_address, 'end_name', route.end_name, 'end_address', route.end_address, 'payload', route.payload)
+            END
+            WHEN 'area'::text THEN
+            CASE
+                WHEN (area.feature_id IS NULL) THEN NULL::jsonb
+                ELSE jsonb_build_object('feature_id', core.feature_id, 'area_kind', area.area_kind, 'boundary_source', area.boundary_source, 'area_square_meters', to_jsonb((area.area_square_meters)::text), 'regulation_scope', area.regulation_scope, 'administrative_office', area.administrative_office, 'description', area.description, 'payload', area.payload)
+            END
+            ELSE NULL::jsonb
+        END, '{}'::jsonb) ||
+        CASE
+            WHEN (pv.data IS NULL) THEN '{}'::jsonb
+            ELSE jsonb_build_object('pinvi_enrichment', pv.data, 'source_category_code', core.category)
+        END) AS detail
+   FROM (((((((feature.features core
+     LEFT JOIN feature.feature_places place ON ((place.feature_id = core.feature_id)))
+     LEFT JOIN feature.feature_events event ON ((event.feature_id = core.feature_id)))
+     LEFT JOIN feature.feature_notices notice ON ((notice.feature_id = core.feature_id)))
+     LEFT JOIN feature.feature_routes route ON ((route.feature_id = core.feature_id)))
+     LEFT JOIN feature.feature_route_geometries route_geom ON ((route_geom.feature_id = core.feature_id)))
+     LEFT JOIN feature.feature_areas area ON ((area.feature_id = core.feature_id)))
+     LEFT JOIN feature.pinvi_place_overlay pv ON (((pv.feature_id = core.feature_id) AND ((core.kind)::text = 'place'::text))))
+  WHERE ((core.lifecycle_state = 'active'::text) AND (core.publication_state = 'published'::text) AND (core.quality_state = 'valid'::text));
+
+
+ALTER VIEW feature.public_features OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: pinvi_place_targets; Type: VIEW; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE VIEW feature.pinvi_place_targets AS
+ SELECT feature_id
+   FROM feature.public_features f
+  WHERE (((kind)::text = 'place'::text) AND (NOT (EXISTS ( SELECT 1
+           FROM feature.feature_creation_origins origin
+          WHERE (origin.feature_id = f.feature_id)))));
+
+
+ALTER VIEW feature.pinvi_place_targets OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: place_ai_photos; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -18394,85 +18562,6 @@ CREATE TABLE feature.provider_field_shadow_policies (
 ALTER TABLE feature.provider_field_shadow_policies OWNER TO ktm_feature_schema_owner;
 
 --
--- Name: public_features; Type: VIEW; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-CREATE VIEW feature.public_features AS
- SELECT core.feature_id,
-    (core.feature_id)::text AS feature_uuid,
-    core.kind,
-    core.name,
-    core.category,
-    core.coord,
-    core.coord_5179,
-    core.coord_precision_digits,
-    core.address,
-    core.legal_dong_code,
-    core.road_name_code,
-    core.road_address_management_no,
-    core.admin_dong_code,
-    core.sido_code,
-    core.sigungu_code,
-    core.urls,
-    core.marker_icon,
-    core.marker_color,
-    core.parent_feature_id,
-    core.sibling_group_id,
-    core.raw_refs,
-    core.created_at,
-    core.updated_at,
-    core.row_revision,
-    COALESCE(route_geom.geom, area.geom) AS geom,
-    COALESCE(
-        CASE core.kind
-            WHEN 'place'::text THEN
-            CASE
-                WHEN (place.feature_id IS NULL) THEN NULL::jsonb
-                ELSE jsonb_build_object('feature_id', core.feature_id, 'place_kind', place.place_kind, 'phones', to_jsonb(place.phones), 'biz_number', place.biz_number, 'license_date', to_jsonb(place.license_date), 'business_hours', place.business_hours, 'facility_info', place.facility_info, 'reviews_link', place.reviews_link, 'payload', place.payload)
-            END
-            WHEN 'event'::text THEN
-            CASE
-                WHEN (event.feature_id IS NULL) THEN NULL::jsonb
-                ELSE jsonb_build_object('feature_id', core.feature_id, 'event_kind', event.event_kind, 'starts_on', to_jsonb(event.starts_on), 'ends_on', to_jsonb(event.ends_on), 'timezone', event.timezone, 'opening_hours', event.opening_hours, 'venue_name', event.venue_name, 'tel', event.tel, 'content_id', event.content_id, 'content_type_id', event.content_type_id, 'area_code', event.area_code, 'sigungu_code', event.sigungu_code, 'payload', event.payload)
-            END
-            WHEN 'notice'::text THEN
-            CASE
-                WHEN (notice.feature_id IS NULL) THEN NULL::jsonb
-                ELSE jsonb_build_object('feature_id', core.feature_id, 'notice_type', notice.notice_type, 'severity', notice.severity, 'valid_start_time', to_jsonb(to_char((notice.valid_start_time AT TIME ZONE 'Asia/Seoul'::text),
-                CASE
-                    WHEN (((EXTRACT(microsecond FROM notice.valid_start_time))::bigint % (1000000)::bigint) = 0) THEN 'YYYY-MM-DD"T"HH24:MI:SS"+09:00"'::text
-                    ELSE 'YYYY-MM-DD"T"HH24:MI:SS.US"+09:00"'::text
-                END)), 'valid_end_time', to_jsonb(to_char((notice.valid_end_time AT TIME ZONE 'Asia/Seoul'::text),
-                CASE
-                    WHEN (((EXTRACT(microsecond FROM notice.valid_end_time))::bigint % (1000000)::bigint) = 0) THEN 'YYYY-MM-DD"T"HH24:MI:SS"+09:00"'::text
-                    ELSE 'YYYY-MM-DD"T"HH24:MI:SS.US"+09:00"'::text
-                END)), 'source_agency', notice.source_agency, 'officer_name', notice.officer_name, 'payload', notice.payload)
-            END
-            WHEN 'route'::text THEN
-            CASE
-                WHEN (route.feature_id IS NULL) THEN NULL::jsonb
-                ELSE jsonb_build_object('feature_id', core.feature_id, 'route_type', route.route_type, 'geometry_source', route.geometry_source, 'geometry_status', route.geometry_status, 'total_distance_meters', to_jsonb((route.total_distance_meters)::text), 'expected_duration_minutes', route.expected_duration_minutes, 'difficulty', route.difficulty, 'begin_name', route.begin_name, 'begin_address', route.begin_address, 'end_name', route.end_name, 'end_address', route.end_address, 'payload', route.payload)
-            END
-            WHEN 'area'::text THEN
-            CASE
-                WHEN (area.feature_id IS NULL) THEN NULL::jsonb
-                ELSE jsonb_build_object('feature_id', core.feature_id, 'area_kind', area.area_kind, 'boundary_source', area.boundary_source, 'area_square_meters', to_jsonb((area.area_square_meters)::text), 'regulation_scope', area.regulation_scope, 'administrative_office', area.administrative_office, 'description', area.description, 'payload', area.payload)
-            END
-            ELSE NULL::jsonb
-        END, '{}'::jsonb) AS detail
-   FROM ((((((feature.features core
-     LEFT JOIN feature.feature_places place ON ((place.feature_id = core.feature_id)))
-     LEFT JOIN feature.feature_events event ON ((event.feature_id = core.feature_id)))
-     LEFT JOIN feature.feature_notices notice ON ((notice.feature_id = core.feature_id)))
-     LEFT JOIN feature.feature_routes route ON ((route.feature_id = core.feature_id)))
-     LEFT JOIN feature.feature_route_geometries route_geom ON ((route_geom.feature_id = core.feature_id)))
-     LEFT JOIN feature.feature_areas area ON ((area.feature_id = core.feature_id)))
-  WHERE ((core.lifecycle_state = 'active'::text) AND (core.publication_state = 'published'::text) AND (core.quality_state = 'valid'::text));
-
-
-ALTER VIEW feature.public_features OWNER TO ktm_feature_schema_owner;
-
---
 -- Name: theme_candidate_generation_observations; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -18690,7 +18779,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text, '477_ops_telemetry_logs'::text, '478_lotte_hotel_brand_alias'::text, '479_place_ai_research'::text, '480_ops_action_resolution'::text, '481_travel_content'::text, '482_retire_transport_operations'::text, '483_cluster_notice_points'::text, '484_provider_credentials'::text, '485_forest_overlap_pause'::text, '486_mois_authority_identity'::text, '487_retire_forest_datasets'::text, '488_common_admin_tables'::text, '489_public_api_key_limits'::text, '490_place_reference_ownership'::text, '491_generation_once_lookup_plans'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text, '477_ops_telemetry_logs'::text, '478_lotte_hotel_brand_alias'::text, '479_place_ai_research'::text, '480_ops_action_resolution'::text, '481_travel_content'::text, '482_retire_transport_operations'::text, '483_cluster_notice_points'::text, '484_provider_credentials'::text, '485_forest_overlap_pause'::text, '486_mois_authority_identity'::text, '487_retire_forest_datasets'::text, '488_common_admin_tables'::text, '489_public_api_key_limits'::text, '490_place_reference_ownership'::text, '491_generation_once_lookup_plans'::text, '492_pinvi_enrichment'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
@@ -19516,41 +19605,6 @@ CREATE TABLE ops.feature_override_field_paths (
 
 
 ALTER TABLE ops.feature_override_field_paths OWNER TO ktm_feature_schema_owner;
-
---
--- Name: feature_overrides; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-CREATE TABLE ops.feature_overrides (
-    override_id uuid DEFAULT x_extension.gen_random_uuid() NOT NULL,
-    feature_id uuid NOT NULL,
-    source_record_key character varying,
-    field_path text NOT NULL,
-    source_value jsonb,
-    override_value jsonb,
-    prevent_provider_reactivation boolean DEFAULT false NOT NULL,
-    status text DEFAULT 'active'::text NOT NULL,
-    reason text,
-    created_by text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    source_provider_dataset_id bigint,
-    source_entity_key text,
-    source_raw_payload_hash text,
-    value_geometry x_extension.geometry(Geometry,4326),
-    command_id bigint,
-    base_revision bigint,
-    revoked_at timestamp with time zone,
-    revoked_by text,
-    revoked_reason text,
-    CONSTRAINT ck_feature_overrides_base_revision CHECK (((base_revision IS NULL) OR (base_revision >= 1))),
-    CONSTRAINT ck_feature_overrides_ck_overrides_status CHECK ((status = ANY (ARRAY['active'::text, 'inactive'::text, 'superseded'::text, 'revoked'::text]))),
-    CONSTRAINT ck_feature_overrides_lifecycle_state_value CHECK (((field_path <> 'lifecycle_state'::text) OR ((jsonb_typeof(override_value) = 'string'::text) AND ((override_value #>> '{}'::text[]) = ANY (ARRAY['active'::text, 'retired'::text]))))),
-    CONSTRAINT ck_feature_overrides_revocation_pair CHECK (((status <> 'revoked'::text) OR ((revoked_at IS NOT NULL) AND (btrim(revoked_by) <> ''::text)))),
-    CONSTRAINT ck_feature_overrides_value_storage CHECK (((value_geometry IS NULL) OR (override_value IS NULL)))
-);
-
-
-ALTER TABLE ops.feature_overrides OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: feature_reference_reconciliation_acks; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
@@ -21686,6 +21740,14 @@ ALTER TABLE ONLY feature.feature_state_transitions
 
 ALTER TABLE ONLY feature.manual_feature_purge_records
     ADD CONSTRAINT manual_feature_purge_records_pkey PRIMARY KEY (purge_id);
+
+
+--
+-- Name: pinvi_enrichments pinvi_enrichments_pkey; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.pinvi_enrichments
+    ADD CONSTRAINT pinvi_enrichments_pkey PRIMARY KEY (feature_id);
 
 
 --
@@ -27240,6 +27302,14 @@ ALTER TABLE ONLY feature.theme_feature_candidates
 
 
 --
+-- Name: pinvi_enrichments pinvi_enrichments_feature_id_fkey; Type: FK CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.pinvi_enrichments
+    ADD CONSTRAINT pinvi_enrichments_feature_id_fkey FOREIGN KEY (feature_id) REFERENCES feature.features(feature_id) ON DELETE CASCADE;
+
+
+--
 -- Name: place_ai_photos place_ai_photos_feature_id_fkey; Type: FK CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -31120,6 +31190,134 @@ GRANT SELECT ON TABLE feature.manual_feature_identity_claims TO ktm_manual_provi
 
 
 --
+-- Name: TABLE feature_overrides; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+GRANT SELECT ON TABLE ops.feature_overrides TO ktm_feature_runtime;
+GRANT SELECT ON TABLE ops.feature_overrides TO ktm_curation_command_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.source_record_key; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(source_record_key) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.source_value; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(source_value) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.override_value; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(override_value) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.prevent_provider_reactivation; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(prevent_provider_reactivation) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.status; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(status) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.reason; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(reason) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.created_by; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(created_by) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.created_at; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(created_at) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.source_provider_dataset_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(source_provider_dataset_id) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.source_entity_key; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(source_entity_key) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.source_raw_payload_hash; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(source_raw_payload_hash) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.value_geometry; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(value_geometry) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.command_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(command_id) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.base_revision; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(base_revision) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.revoked_at; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(revoked_at) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.revoked_by; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(revoked_by) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN feature_overrides.revoked_reason; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(revoked_reason) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
+
+
+--
 -- Name: TABLE provider_field_shadow_candidates; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -31307,134 +31505,6 @@ GRANT SELECT ON TABLE ops.feature_merge_history TO ktm_manual_provider_dedup_pro
 
 GRANT SELECT ON TABLE ops.feature_override_field_paths TO ktm_feature_state_procedure_owner;
 GRANT SELECT ON TABLE ops.feature_override_field_paths TO ktm_feature_runtime;
-
-
---
--- Name: TABLE feature_overrides; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT SELECT,INSERT ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-GRANT SELECT ON TABLE ops.feature_overrides TO ktm_feature_runtime;
-GRANT SELECT ON TABLE ops.feature_overrides TO ktm_curation_command_owner;
-
-
---
--- Name: COLUMN feature_overrides.source_record_key; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(source_record_key) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.source_value; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(source_value) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.override_value; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(override_value) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.prevent_provider_reactivation; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(prevent_provider_reactivation) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.status; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(status) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.reason; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(reason) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.created_by; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(created_by) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.created_at; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(created_at) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.source_provider_dataset_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(source_provider_dataset_id) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.source_entity_key; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(source_entity_key) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.source_raw_payload_hash; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(source_raw_payload_hash) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.value_geometry; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(value_geometry) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.command_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(command_id) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.base_revision; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(base_revision) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.revoked_at; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(revoked_at) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.revoked_by; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(revoked_by) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN feature_overrides.revoked_reason; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(revoked_reason) ON TABLE ops.feature_overrides TO ktm_feature_state_procedure_owner;
 
 
 --

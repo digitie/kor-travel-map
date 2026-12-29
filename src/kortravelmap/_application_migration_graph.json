@@ -531,6 +531,12 @@
         "490_place_reference_ownership"
       ],
       "revision": "491_generation_once_lookup_plans"
+    },
+    {
+      "down_revision": [
+        "491_generation_once_lookup_plans"
+      ],
+      "revision": "492_pinvi_enrichment"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

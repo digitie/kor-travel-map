@@ -1323,7 +1323,7 @@ SELECT
       WHEN requested.known_row_revision = visible.row_revision THEN 'unchanged'
       ELSE 'found'
     END AS state,
-    base.row_revision,
+    COALESCE(visible.row_revision, base.row_revision) AS row_revision,
     visible.kind,
     visible.name,
     visible.category,
@@ -2037,10 +2037,21 @@ price_summaries AS (
 #   끝까지 읽어도 표를 무작위로 읽지 않는다. 드문 kind·분류는 ``..._kind_category``로 찾는다.
 # - 요청이 고를 수 없는 갈래는 ``:pick_*``로 끈다(``bbox_arm_binds``). custom plan에서는 상수라
 #   계획에서 빠진다.
+# 페이지를 자르기 전의 좁은 표에도 상세와 같은 분류를 적용한다.
+_PUBLIC_CLUSTER_POINTS: Final = """(
+    SELECT cp.feature_id, cp.kind, COALESCE(pv.category_code, cp.category) AS category,
+           cp.sido_code, cp.sigungu_code, cp.legal_dong_code, cp.coord, cp.public,
+           cp.marker_point, cp.geom_xmin, cp.geom_xmax, cp.geom_ymin, cp.geom_ymax, cp.geom_bounds
+    FROM feature.feature_cluster_points AS cp
+    LEFT JOIN feature.pinvi_place_overlay AS pv
+      ON pv.feature_id = cp.feature_id AND cp.kind = 'place'
+)"""
+
+
 def _bbox_picked_arm_sql(arm: str, predicate: str, *, discovery: bool = False) -> str:
     return f"""(
     SELECT cluster_point.feature_id
-    FROM feature.feature_cluster_points AS cluster_point
+    FROM {_PUBLIC_CLUSTER_POINTS} AS cluster_point
     WHERE CAST(:{arm} AS boolean)
       AND cluster_point.public
       AND {predicate}
@@ -2242,7 +2253,7 @@ def _cluster_bbox_sql(code_col: str, *, include_geometry_arm: bool = True) -> st
         cluster_point.feature_id,
         x_extension.ST_X(cluster_point.coord) AS lon,
         x_extension.ST_Y(cluster_point.coord) AS lat
-    FROM feature.feature_cluster_points AS cluster_point
+    FROM {_PUBLIC_CLUSTER_POINTS} AS cluster_point
     WHERE cluster_point.public
       AND cluster_point.kind NOT IN ('route', 'area', 'notice')
       AND cluster_point.{code_col} IS NOT NULL
@@ -3431,7 +3442,7 @@ _FEATURE_SEARCH_COUNT_BY_ATTRIBUTE_SQL: Final[str] = attribute_driven_sql(
     f"""
 WITH {attribute_features_cte_sql()}
 SELECT count(*) AS total_count
-FROM feature.feature_cluster_points AS f
+FROM {_PUBLIC_CLUSTER_POINTS} AS f
 WHERE f.public
   AND f.coord IS NOT NULL
   AND f.coord OPERATOR(x_extension.&&) {_bbox_envelope_sql()}

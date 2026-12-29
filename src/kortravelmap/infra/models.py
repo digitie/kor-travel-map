@@ -2256,6 +2256,36 @@ class ProviderCredentialEventRow(Base):
     )
 
 
+class PinviEnrichmentRow(Base):
+    """철회 뒤에도 마지막 수신 판을 보존한다."""
+
+    __tablename__ = "pinvi_enrichments"
+    __table_args__ = (
+        PrimaryKeyConstraint(name=conv("pinvi_enrichments_pkey")),
+        CheckConstraint(
+            "revision BETWEEN 1 AND 9007199254740991", name=conv("pinvi_enrichments_revision_check")
+        ),
+        CheckConstraint("jsonb_typeof(data) = 'object'", name=conv("pinvi_enrichments_data_check")),
+        CheckConstraint(
+            "data IS NOT NULL OR category_code IS NULL", name=conv("pinvi_enrichments_check")
+        ),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey(
+            "feature.features.feature_id",
+            name="pinvi_enrichments_feature_id_fkey",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    category_code: Mapped[str | None] = mapped_column(Text)
+    data: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+
+
 class PlaceAiResearchRow(Base):
     """Pinvi가 요청한 장소별 조사 상태와 결과(migration 479)."""
 

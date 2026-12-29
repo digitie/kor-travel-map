@@ -1767,13 +1767,18 @@ async def get_feature_creation_provenance_route(
 )
 async def get_feature_detail_route(
     feature_id: str,
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_read_snapshot_session)],
 ) -> AdminFeatureDetailResponse:
     started_at = perf_counter()
     # T-VN-32B 경계 alias 해석 — 이후 내부 조회는 해석된 정본 키로만 한다.
     identity = await resolve_feature_ref_or_error(session, feature_id)
     canonical_id = identity.feature_id
-    row = await get_admin_feature_detail(session, canonical_id)
+    service = request.scope["route"].operation_id == "service_admin_features_detail"
+    if service:
+        row = await get_admin_feature_detail(session, canonical_id, service=True)
+    else:
+        row = await get_admin_feature_detail(session, canonical_id)
     if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

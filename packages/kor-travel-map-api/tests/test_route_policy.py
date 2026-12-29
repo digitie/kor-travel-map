@@ -366,6 +366,7 @@ def test_service_policy_covers_feature_batch_and_service_surfaces() -> None:
         "/v1/service/feature-alias-maps/checksum",
         "/v1/service/feature-reference-reconciliations",
         "/v1/service/feature-reference-reconciliations/{event_id}/acks",
+        "/v1/service/features/{feature_id}/pinvi-enrichment",
         "/v1/service/features/{feature_id}/ai-research",
         "/v1/service/admin-features",
         "/v1/service/admin-features/{feature_id}",
@@ -384,6 +385,8 @@ def test_service_policy_covers_feature_batch_and_service_surfaces() -> None:
             expected_enforcement = {"require_curation_cutover_service_principal"}
         elif row.path.startswith("/v1/service/curation-"):
             expected_enforcement = {"require_curation_snapshot_service_principal"}
+        elif row.path == "/v1/service/features/{feature_id}/pinvi-enrichment":
+            expected_enforcement = {"require_pinvi_enrichment_service_principal"}
         elif row.path == "/v1/service/features/{feature_id}/ai-research":
             expected_enforcement = {"require_pinvi_ai_research_service_principal"}
         elif row.path in {"/v1/service/admin-features", "/v1/service/admin-features/{feature_id}"}:

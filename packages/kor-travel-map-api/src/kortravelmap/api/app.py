@@ -128,6 +128,7 @@ from kortravelmap.api.routers import (
     ops_logs_router,
     ops_pipeline_router,
     ops_router,
+    pinvi_enrichment,
     place_attributes_router,
     poi_cache_targets_router,
     public_providers_router,
@@ -1467,6 +1468,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         )
         application.include_router(service_admin_features_router, prefix="/v1")
         application.include_router(ai_research.service_router, prefix="/v1")
+        application.include_router(pinvi_enrichment.router, prefix="/v1")
         application.include_router(
             service_curation_snapshots_router,
             prefix="/v1",
