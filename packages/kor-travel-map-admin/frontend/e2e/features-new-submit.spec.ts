@@ -778,3 +778,76 @@ test.describe("/admin/features/new (mocked routes)", () => {
     ).toBeVisible();
   });
 });
+
+test.describe("신규 Feature 분류", () => {
+  const category = (page: Page) => page.getByRole("combobox", { name: "카테고리" });
+  const submit = (page: Page) => page.getByRole("button", { name: "Feature 생성" });
+
+  async function openForm(page: Page, unavailable = false) {
+    const response: CategoriesResponse = {
+      data: {
+        include_counts: false,
+        items: [{
+          code: "01080100", label: "정원", depth: 3, path: ["관광", "자연", "정원"],
+          parent_code: "01080000", is_active: true, maki_icon: "garden", sort_order: 1,
+          tier1_code: "01", tier1_name: "관광", tier2_code: "08", tier2_name: "자연",
+          tier3_code: "01", tier3_name: "정원", tier4_code: "00", tier4_name: null,
+        }],
+      },
+      meta: { duration_ms: 1, request_id: "create-catalog" },
+    };
+    await page.route("**/v1/categories**", (route) =>
+      unavailable ? fulfillJson(route, { request_id: "catalog-down" }, 503) : fulfillJson(route, response),
+    );
+    await mockNearbyRoute(page, () => makeNearbyResponse([]));
+    const create = await mockCreateRoute(page, (route) => fulfillJson(route, makeCreateResponse(), 201));
+    await page.goto("/admin/features/new");
+    if (unavailable) {
+      await expect(page.getByText("카테고리 목록을 불러오지 못했습니다")).toBeVisible();
+    } else {
+      await expect(category(page).locator('option[value="01080100"]')).toHaveText("01080100 · 관광 > 자연 > 정원");
+    }
+    await page.getByRole("textbox", { name: "이름", exact: true }).fill("숲 정원");
+    await page.getByRole("textbox", { name: "사유", exact: true }).fill("분류 확인");
+    await fillCoord(page);
+    return create;
+  }
+
+  test("목록에서 사라진 기본 코드는 생성을 막고 경로를 보고 고른 분류는 저장한다", async ({ page }) => {
+    const create = await openForm(page);
+    await submit(page).click();
+    await expect(page.getByText(/목록에 있는 카테고리를 선택하세요/)).toBeVisible();
+    expect(create.count).toBe(0);
+    await category(page).selectOption("01080100");
+    await submit(page).click();
+    await expect(page.getByText("Feature 생성됨")).toBeVisible();
+    expect(create.bodies[0]?.category).toBe("01080100");
+  });
+
+  test("카테고리 서버 장애를 알리고 현재 코드로 장소를 만들 수 있다", async ({ page }) => {
+    const create = await openForm(page, true);
+    await expect(category(page)).toHaveValue("01070300");
+    await expect(page.getByRole("alert").filter({ hasText: "catalog-down" })).toBeVisible();
+    await submit(page).click();
+    await expect(page.getByText("Feature 생성됨")).toBeVisible();
+    expect(create.bodies[0]?.category).toBe("01070300");
+  });
+
+  test("장소에서 행사로 전환하면 분류는 유지하고 장소 전용 상세는 보내지 않는다", async ({ page }) => {
+    const create = await openForm(page);
+    await category(page).selectOption("01080100");
+    const placeKind = page.getByRole("combobox", { name: "장소 종류" });
+    await placeKind.selectOption("park");
+    await page.getByRole("combobox", { name: "Feature 종류" }).selectOption("event");
+    await expect(placeKind).toHaveCount(0);
+    await expect(category(page)).toHaveValue("01080100");
+    await page.getByLabel("주최", { exact: true }).fill("정원 모임");
+    await page.getByLabel("행사 상태").selectOption("scheduled");
+    await submit(page).click();
+    await expect(page.getByText("Feature 생성됨")).toBeVisible();
+    expect(create.bodies[0]).toMatchObject({
+      category: "01080100", kind: "event", detail: { organizer: "정원 모임", event_status: "scheduled" },
+    });
+    expect(create.bodies[0]?.detail).not.toHaveProperty("place_kind");
+  });
+});

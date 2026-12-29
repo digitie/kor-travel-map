@@ -553,3 +553,159 @@ test.describe("/admin/poi-cache-targets (edge/depth)", () => {
     ).toBeVisible();
   });
 });
+
+function nearbyFor(target: PoiCacheTargetRecord, name: string) {
+  return {
+    data: {
+      target: {
+        external_system: target.external_system,
+        target_key: target.target_key,
+        ...target.coord,
+      },
+      items: [{
+        feature_id: "f_nearby_001",
+        name,
+        category: "01070300",
+        kind: "place",
+        lon: 126.979,
+        lat: 37.5665,
+        distance_m: 88.26,
+      }],
+    },
+    meta: { duration_ms: 1, request_id: "poi-nearby" },
+  } satisfies components["schemas"]["FeaturesNearbyByTargetResponse"];
+}
+
+test.describe("POI 대상 변경과 주변 조회", () => {
+  const path = "/admin/poi-cache-targets";
+
+  test("다른 외부 시스템에서 같은 키를 쓰면 선택한 시스템의 주변 장소로 교체한다", async ({ page }) => {
+    await installInertOpsLiveWebSocket(page);
+    const a = makePoiTarget({ name: "첫 대상", target_id: TARGET_ID_A });
+    const b = makePoiTarget({ name: "둘째 대상", target_id: TARGET_ID_B, external_system: "second" });
+    await routeListAndUpsert(page, {
+      onGet: (route) => fulfillJson(route, makeListResponse([a, b])),
+    });
+    let selected = a;
+    await page.route("**/v1/features/nearby/by-target**", async (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      expect(query.getAll("external_system")).toEqual([selected.external_system]);
+      expect(query.getAll("target_key")).toEqual([selected.target_key]);
+      await fulfillJson(route, nearbyFor(selected, selected === a ? "첫 공원" : "둘째 공원"));
+    });
+    await page.goto(path);
+    await page.getByText("첫 대상").click();
+    await expect(page.getByText("첫 공원")).toBeVisible();
+    selected = b;
+    await page.getByText("둘째 대상").click();
+    const nearby = page.getByRole("row", { name: /둘째 공원/ });
+    await expect(nearby).toContainText("88.3 m");
+    await expect(nearby.getByRole("link")).toHaveAttribute("href", "/features/f_nearby_001");
+    await expect(page.getByText("첫 공원")).toHaveCount(0);
+  });
+
+  test("운영자가 삭제할 수 없는 대상도 주변 조회 실패 후 선택을 유지해 재조회한다", async ({ page }) => {
+    await installInertOpsLiveWebSocket(page, { identityRoles: ["viewer", "operator"] });
+    const target = makePoiTarget();
+    await routeListAndUpsert(page, {
+      onGet: (route) => fulfillJson(route, makeListResponse([target])),
+    });
+    let offline = true;
+    await page.route("**/v1/features/nearby/by-target**", (route) =>
+      offline ? fulfillJson(route, { detail: "조회 중단" }, 503) : fulfillJson(route, nearbyFor(target, "복구된 공원")),
+    );
+    await page.goto(path);
+    await page.getByText("Mock target").click();
+    const alert = page.getByRole("alert").filter({ hasText: "주변 feature 조회 실패" });
+    await expect(alert).toBeVisible();
+    offline = false;
+    await alert.getByRole("button", { name: "다시 시도" }).click();
+    await expect(page.getByText("복구된 공원")).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "삭제" })).toHaveCount(0);
+  });
+
+  test("다른 행의 삭제를 취소하면 기존 선택과 주변 목록이 바뀌지 않는다", async ({ page }) => {
+    await installInertOpsLiveWebSocket(page);
+    const current = makePoiTarget();
+    const other = makePoiTarget({ target_id: TARGET_ID_B, name: "다른 행", target_key: "other" });
+    await routeListAndUpsert(page, {
+      onGet: (route) => fulfillJson(route, makeListResponse([current, other])),
+    });
+    await page.route("**/v1/features/nearby/by-target**", async (route) => {
+      expect(new URL(route.request().url()).searchParams.get("target_key")).toBe(current.target_key);
+      await fulfillJson(route, nearbyFor(current, "선택 공원"));
+    });
+    await page.goto(path);
+    await page.getByText("Mock target").click();
+    await expect(page.getByText("선택 공원")).toBeVisible();
+    const row = page.getByRole("row", { name: /다른 행/ });
+    await row.getByRole("button", { name: "삭제" }).click();
+    const dialog = page.getByRole("alertdialog", { name: /'other'/ });
+    await dialog.getByRole("button", { name: "취소" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(row).toBeVisible();
+    await expect(page.getByText("선택 공원")).toBeVisible();
+  });
+
+  test("잘못된 경도부터 고치게 하고 반경 최솟값은 이름 없는 대상으로 저장한다", async ({ page }) => {
+    await installInertOpsLiveWebSocket(page);
+    let saved = false;
+    const target = makePoiTarget({ radius_km: 0.1, name: null });
+    await routeListAndUpsert(page, {
+      onGet: (route) => fulfillJson(route, makeListResponse(saved ? [target] : [])),
+      onPut: async (route) => {
+        expect(route.request().postDataJSON()).toMatchObject({ radius_km: 0.1, name: null });
+        saved = true;
+        await fulfillJson(route, makeUpsertResponse(target));
+      },
+    });
+    await page.goto(path);
+    await expect(page.getByText("1쪽 · 0건")).toBeVisible();
+    await page.getByRole("textbox", { name: "대상 키" }).fill("  mock-target-1  ");
+    await page.getByRole("textbox", { name: "이름" }).fill("  ");
+    const lon = page.getByRole("textbox", { name: "경도" });
+    const radius = page.getByRole("textbox", { name: "반경(km)" });
+    const save = page.getByRole("button", { name: "저장" });
+    await lon.fill("0");
+    await radius.fill("0.09");
+    await save.click();
+    await expect(lon).toBeFocused();
+    await lon.fill("126.978");
+    await save.click();
+    await expect(radius).toBeFocused();
+    await expect(page.getByText("반경은 0.1 이상이어야 합니다.")).toBeVisible();
+    await radius.fill("0.1");
+    await save.click();
+    await expect(page.getByText("mock-target-1", { exact: true })).toBeVisible();
+    await expect(page.getByText("반경은 0.1 이상이어야 합니다.")).toHaveCount(0);
+  });
+
+  test("저장 거절 시 입력을 유지하고 직접 재시도한 뒤 오류와 빈 목록을 지운다", async ({ page }) => {
+    await installInertOpsLiveWebSocket(page);
+    const target = makePoiTarget({ name: "다시 등록" });
+    let attempts = 0;
+    await routeListAndUpsert(page, {
+      onGet: (route) => fulfillJson(route, makeListResponse(attempts === 2 ? [target] : [])),
+      onPut: async (route) => {
+        attempts++;
+        if (attempts === 1) return fulfillJson(route, { request_id: "poi-denied" }, 403);
+        await fulfillJson(route, makeUpsertResponse(target));
+      },
+    });
+    await page.goto(path);
+    await expect(page.getByText("1쪽 · 0건")).toBeVisible();
+    await page.getByRole("textbox", { name: "대상 키" }).fill("mock-target-1");
+    const name = page.getByRole("textbox", { name: "이름" });
+    await name.fill("다시 등록");
+    const save = page.getByRole("button", { name: "저장" });
+    await save.click();
+    const alert = page.getByRole("alert").filter({ hasText: "저장:" });
+    await expect(alert).toContainText("poi-denied");
+    await expect(name).toHaveValue("다시 등록");
+    expect(attempts).toBe(1);
+    await save.click();
+    await expect(page.getByRole("row", { name: /다시 등록/ })).toBeVisible();
+    await expect(alert).toHaveCount(0);
+  });
+});

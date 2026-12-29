@@ -40,8 +40,8 @@ async function mock(page: Page, identityRoles: string[]) {
 for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
   test(`계정을 더하고 임시 비밀번호로 로그인해 새 비밀번호를 정한다 (${width}px)`, async ({ page, browser }, testInfo) => {
     const password = process.env.E2E_ADMIN_PASSWORD!;
-    // 재시도하면 앞 시도에서 더한 계정이 저장소에 남아 있다.
-    const username = `reviewer-${width}-${testInfo.retry}`;
+    // 중지한 아이디도 다시 쓸 수 없다. 같은 로컬 저장소에서 반복 실행해도 충돌하지 않게 한다.
+    const username = `reviewer-${width}-${randomBytes(5).toString("hex")}`;
     const shoot = (target: Page, name: string) =>
       target.screenshot({ animations: "disabled", path: testInfo.outputPath(`accounts-${width}-${name}.png`) });
     const fits = (target: Page) => target.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);

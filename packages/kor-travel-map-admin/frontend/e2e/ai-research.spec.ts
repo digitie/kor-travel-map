@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import type { Place } from "../src/api/place-research";
 import { closeMainMenu, fullMenuAccess, openMainMenu } from "./menu-access";
 
-async function mockResearch(page: Page) {
+async function mockResearch(page: Page, roles = ["viewer", "operator", "admin"]) {
   const now = "2026-12-17T02:00:00Z";
   const place: Place = {
     feature_id: "84b3c218-a31a-4fb2-bc9c-9036236bfb6f",
@@ -36,7 +36,7 @@ async function mockResearch(page: Page) {
       prices: [{ name: "온돌방", price: "120,000원" }],
     },
   };
-  let items = [place];
+  const items = [place];
   const actions: string[] = [];
   const root = "/api/proxy/v1/admin/ai-research";
   const detail = root + "/" + place.feature_id;
@@ -49,7 +49,7 @@ async function mockResearch(page: Page) {
     if (req.method() === "GET" && path === "/api/proxy/v1/admin/me")
       return route.fulfill({
         json: {
-          data: { actor: "e2e-admin", roles: ["viewer", "operator", "admin"] },
+          data: { actor: "e2e-admin", roles },
           meta: { duration_ms: 1, request_id: "e2e-admin-me" },
         },
       });
@@ -83,13 +83,23 @@ async function mockResearch(page: Page) {
           "base64",
         ),
       });
-    if (req.method() === "GET" && path === root)
-      return route.fulfill({ json: { data: { items, total: items.length } } });
+    if (req.method() === "GET" && path === root) {
+      const params = new URL(req.url()).searchParams;
+      expect(params.getAll("limit")).toEqual(["20"]);
+      const offset = Number(params.get("offset"));
+      const status = params.get("status");
+      const matches = items.filter((item) =>
+        (!status || item.status === status) && item.name.includes(params.get("q") ?? ""),
+      );
+      return route.fulfill({
+        json: { data: { items: matches.slice(offset, offset + 20), total: matches.length } },
+      });
+    }
     expect(req.headers()["if-match"]).toBe('"' + place.revision + '"');
-    expect(place.status).toBe("completed");
+    expect(["completed", "failed"]).toContain(place.status);
     actions.push(req.method() + " " + path);
     if (req.method() === "DELETE" && path === detail) {
-      items = [];
+      items.splice(items.indexOf(place), 1);
       return route.fulfill({
         json: { data: { feature_id: place.feature_id, deleted: true } },
       });
@@ -113,7 +123,7 @@ async function mockResearch(page: Page) {
       .getByRole("alertdialog")
       .getByRole("button", { name, exact: true })
       .click();
-  return { place, actions, button, confirm, detail, photo };
+  return { place, items, actions, button, confirm, detail, photo };
 }
 
 test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인한다", async ({
@@ -176,9 +186,10 @@ test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인�
 
   await description.fill("직접 수정한 설명");
   await save.click();
-  await expect.poll(() => place.result.description).toBe("직접 수정한 설명");
+  await expect(page.getByText("변경 사항을 반영했습니다.")).toBeVisible();
+  await expect(description).toHaveValue("직접 수정한 설명");
   await expect(refresh).toBeEnabled();
-  expect(place.result.opening_hours?.periods?.[0]?.open.time).toBe("1930");
+  await expect(page.getByRole("button", { name: /금요일 19:30 – 다음 날 02:00/ })).toBeVisible();
   await refresh.click();
   await confirm("다시 조사");
   await expect(
@@ -456,4 +467,161 @@ test("저장하는 동안 Enter, 클릭, 폼 제출을 되풀이해도 한 번�
   await expect(page.getByText("변경 사항을 반영했습니다.")).toBeVisible();
   await expect(save).toBeEnabled();
   expect(actions).toEqual(["PATCH " + detail]);
+});
+
+function otherPlace(place: Place, index: number): Place {
+  return {
+    ...place,
+    feature_id: "84b3c218-a31a-4fb2-bc9c-" + String(index).padStart(12, "0"),
+    name: "정원 " + index,
+    photos: [],
+    result: { description: "정원 안내 " + index },
+  };
+}
+
+test("장소명과 조사 상태를 함께 검색하면 선택과 편집기가 검색 결과로 바뀐다", async ({ page }) => {
+  const { place, items, button } = await mockResearch(page);
+  items.push(otherPlace(place, 1), { ...otherPlace(place, 2), status: "failed", error_code: "TIMEOUT" });
+  await page.goto("/admin/ai-research");
+  await expect(page.getByText("총 3곳")).toBeVisible();
+  await page.getByLabel("장소 검색").fill("정원");
+  await page.getByLabel("조사 상태").selectOption("completed");
+  await button("검색").click();
+  await expect(page.getByText("총 1곳")).toBeVisible();
+  await expect(page.getByRole("button", { name: /정원 1/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("장소 설명")).toHaveValue("정원 안내 1");
+  await expect(page.getByText("저장된 대표 사진이 없습니다.")).toBeVisible();
+});
+
+test("마지막 쪽의 유일한 조사 결과를 삭제하면 앞 쪽으로 복귀한다", async ({ page }) => {
+  const { place, items, button, confirm } = await mockResearch(page);
+  items.unshift(...Array.from({ length: 20 }, (_, i) => otherPlace(place, i)));
+  await page.goto("/admin/ai-research");
+  await button("다음").click();
+  await expect(page.getByRole("heading", { name: place.name })).toBeVisible();
+  await expect(button("다음")).toBeDisabled();
+  await button("조사 결과 삭제").click();
+  await confirm("결과 삭제");
+  await expect(page.getByText("총 20곳")).toBeVisible();
+  await expect(button("이전")).toBeDisabled();
+  await expect(page.getByLabel("장소 설명")).toHaveValue("정원 안내 0");
+});
+
+test("다른 장소 선택을 취소하면 초안을 유지하고 폐기 후 다시 열면 원본을 보인다", async ({ page }) => {
+  const { place, items, confirm, actions } = await mockResearch(page);
+  items.push(otherPlace(place, 1));
+  await page.goto("/admin/ai-research");
+  const description = page.getByLabel("장소 설명");
+  await description.fill("임시 원고");
+  const next = page.getByRole("button", { name: /정원 1/ });
+  await next.click();
+  await confirm("취소");
+  await expect(description).toHaveValue("임시 원고");
+  await next.click();
+  await confirm("수정 내용 버리기");
+  await expect(description).toHaveValue("정원 안내 1");
+  await page.getByRole("button", { name: /솔숲 한옥/ }).click();
+  await expect(description).toHaveValue(place.result.description!);
+  expect(actions).toEqual([]);
+});
+
+test("운영자는 설명을 수정해 저장하되 사진과 조사 결과 삭제는 할 수 없다", async ({ page }) => {
+  const { button } = await mockResearch(page, ["viewer", "operator"]);
+  await page.goto("/admin/ai-research");
+  await page.getByLabel("장소 설명").fill("운영자가 확인한 설명");
+  await button("수정 저장").click();
+  await expect(page.getByText("변경 사항을 반영했습니다.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "원본 출처" })).toHaveAttribute("rel", "noreferrer");
+  await expect(button("사진 삭제")).toHaveCount(0);
+  await expect(button("조사 결과 삭제")).toHaveCount(0);
+});
+
+test("조사 실패 시 이전 결과를 보존하고 재조사를 접수하면 편집을 잠근다", async ({ page }) => {
+  const { place, button, confirm } = await mockResearch(page);
+  place.status = "failed";
+  place.error_code = "TIMEOUT";
+  await page.goto("/admin/ai-research");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("조사를 완료하지 못했습니다");
+  const summary = page.getByLabel("리뷰 요약");
+  await expect(summary).toHaveValue(place.result.review_summary!);
+  await button("다시 조사").click();
+  await confirm("다시 조사");
+  await expect(page.getByRole("button", { name: /솔숲 한옥.*대기/ })).toBeVisible();
+  await expect(summary).toBeDisabled();
+});
+
+test("저장 충돌 시 요청 번호와 초안을 남기고 폐기 후에는 최신 판을 읽는다", async ({ page }) => {
+  const { place, button, confirm, detail } = await mockResearch(page);
+  let attempts = 0;
+  await page.route("**" + detail, async (route) => {
+    expect(route.request().method()).toBe("PATCH");
+    expect(route.request().headers()["if-match"]).toBe('"6"');
+    attempts++;
+    await route.fulfill({
+      status: 412,
+      json: { status: 412, code: "PRECONDITION_FAILED", request_id: "research-stale" },
+    });
+  });
+  await page.goto("/admin/ai-research");
+  const description = page.getByLabel("장소 설명");
+  await description.fill("저장 전 원고");
+  place.revision++;
+  place.result.description = "다른 운영자의 수정";
+  await button("수정 저장").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("research-stale");
+  await expect(description).toHaveValue("저장 전 원고");
+  await expect(button("다시 조사")).toBeDisabled();
+  await button("새로고침").click();
+  await confirm("수정 내용 버리기");
+  await expect(description).toHaveValue("다른 운영자의 수정");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  expect(attempts).toBe(1);
+});
+
+test("목록 조회가 거부되면 빈 목록으로 오인하지 않고 새로고침으로 복구한다", async ({ page }) => {
+  const { button } = await mockResearch(page);
+  const pattern = "**/v1/admin/ai-research?*";
+  await page.route(pattern, (route) =>
+    route.fulfill({ status: 403, json: { status: 403, request_id: "list-denied" } }),
+  );
+  await page.goto("/admin/ai-research");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("list-denied");
+  await expect(page.getByText("조건에 맞는 조사 요청이 없습니다.")).toHaveCount(0);
+  await page.unroute(pattern);
+  await button("새로고침").click();
+  await expect(page.getByText("총 1곳")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+});
+
+test("요금 이름이 비면 제출을 막고 앞 행 삭제 후 남은 요금과 가격을 함께 저장한다", async ({ page }) => {
+  const { button, actions } = await mockResearch(page);
+  await page.goto("/admin/ai-research");
+  await button("이용 요금 추가").click();
+  await button("수정 저장").click();
+  await expect(page.getByLabel("이용 요금 2 이름")).toBeFocused();
+  expect(actions).toEqual([]);
+  await page.getByLabel("이용 요금 2 이름").fill("별채");
+  await page.getByLabel("이용 요금 2 가격").fill("8만 원");
+  await button("이용 요금 1 삭제").click();
+  await button("수정 저장").click();
+  await expect(page.getByText("변경 사항을 반영했습니다.")).toBeVisible();
+  await expect(page.getByLabel("이용 요금 1 이름")).toHaveValue("별채");
+  await expect(page.getByLabel("이용 요금 1 가격")).toHaveValue("8만 원");
+  await expect(page.getByLabel("이용 요금 2 이름")).toHaveCount(0);
+});
+
+test("홈페이지 형식 오류를 고쳐 저장하면 출처는 빈 줄과 공백을 제거해 다시 표시한다", async ({ page }) => {
+  const { button, actions } = await mockResearch(page);
+  await page.goto("/admin/ai-research");
+  const homepage = page.getByLabel("홈페이지");
+  const sources = page.getByLabel(/조사 출처/);
+  await homepage.fill("invalid");
+  await sources.fill("  https://example.org/a  \n\n https://example.org/b ");
+  await button("수정 저장").click();
+  await expect(homepage).toBeFocused();
+  expect(actions).toEqual([]);
+  await homepage.fill("https://example.org");
+  await button("수정 저장").click();
+  await expect(page.getByText("변경 사항을 반영했습니다.")).toBeVisible();
+  await expect(sources).toHaveValue("https://example.org/a\nhttps://example.org/b");
 });

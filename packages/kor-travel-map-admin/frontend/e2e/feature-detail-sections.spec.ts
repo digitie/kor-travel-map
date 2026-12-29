@@ -1,6 +1,8 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
+import { CAPABILITIES, fullMenuAccess } from "./menu-access";
+import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 /**
  * `/features/[featureId]` 상세 — 섹션 깊이 spec (T-AUDIT-0616 추가분).
@@ -335,6 +337,13 @@ async function mockFeatureDetail(
       });
       return;
     }
+    if (request.method() === "GET" && pathname === DETAIL_PATH + "/state/transitions") {
+      await fulfillJson(route, {
+        data: { items: data.state_transitions },
+        meta,
+      } satisfies components["schemas"]["AdminFeatureStateTransitionsResponse"]);
+      return;
+    }
     if (request.method() === "GET" && pathname === DETAIL_PATH) {
       counters.detail += 1;
       counters.detailPaths.push(pathname);
@@ -628,5 +637,160 @@ test.describe("/features/[featureId] 섹션 깊이", () => {
     await expect.poll(() => counters.detail).toBe(2);
     expect(counters.revision).toBe(1);
     expect(new Set(counters.detailPaths)).toEqual(new Set([DETAIL_PATH]));
+  });
+});
+
+test.describe("상세 화면의 상태 명령과 복구", () => {
+  const path = "/features/" + FEATURE_ID;
+  const apply = (page: Page) => page.getByRole("button", { name: "공개·품질 적용" });
+  const retire = (page: Page) => page.getByRole("button", { name: "종료", exact: true });
+
+  test.beforeEach(async ({ page }) => {
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
+    await page.route(CAPABILITIES, fullMenuAccess);
+  });
+
+  test("품질만 격리하면 공개 상태는 보내지 않고 갱신한 상세를 새 기준으로 삼는다", async ({ page }) => {
+    const data = makeDetailData();
+    await mockFeatureDetail(page, { data });
+    await page.route("**" + DETAIL_PATH + "/state", async (route) => {
+      const req = route.request();
+      expect(req.method()).toBe("PATCH");
+      expect(req.headers()["if-match"]).toBe('"3"');
+      expect(req.headers()["idempotency-key"]).toBeTruthy();
+      expect(req.postDataJSON()).toEqual({
+        action: "patch", quality_state: "quarantined", reason_code: "review_pending",
+      });
+      data.feature.quality_state = "quarantined";
+      data.feature.row_revision++;
+      await fulfillJson(route, {
+        data: {
+          feature_id: FEATURE_ID, audit_transition_id: 1, row_revision: 4,
+          lifecycle_state: "active", publication_state: "published", quality_state: "quarantined",
+        },
+        meta,
+      } satisfies components["schemas"]["AdminFeatureStateResponse"]);
+    });
+    await page.goto(path);
+    const quality = page.getByLabel("품질 상태 변경");
+    await expect(quality).toHaveValue("valid");
+    await expect(apply(page)).toBeDisabled();
+    await quality.selectOption("quarantined");
+    await page.getByLabel("상태 변경 사유 코드").fill("  review_pending  ");
+    await apply(page).click();
+    await expect(page.getByText("공개 또는 품질 상태를 바꾸면 적용할 수 있습니다", { exact: true }).first()).toBeVisible();
+    await expect(quality).toHaveValue("quarantined");
+    await expect(page.getByLabel("공개 상태 변경")).toHaveValue("published");
+    await expect(apply(page)).toBeDisabled();
+  });
+
+  test("공개 변경 권한을 거절하면 사유를 남기고 사용자가 기존 상태로 돌아갈 수 있다", async ({ page }) => {
+    await mockFeatureDetail(page);
+    await page.route("**" + DETAIL_PATH + "/state", (route) =>
+      fulfillJson(route, { status: 403, request_id: "state-denied" }, 403),
+    );
+    await page.goto(path);
+    const publication = page.getByLabel("공개 상태 변경");
+    await publication.selectOption("draft");
+    await page.getByLabel("상태 변경 사유 코드").fill("inspect");
+    await apply(page).click();
+    const alert = page.getByRole("alert").filter({ hasText: "상태 명령을 적용하지 못했습니다" });
+    await expect(alert).toContainText("state-denied");
+    await expect(page.getByLabel("상태 변경 사유 코드")).toHaveValue("inspect");
+    await expect(publication).toHaveValue("draft");
+    await publication.selectOption("published");
+    await expect(apply(page)).toBeDisabled();
+  });
+
+  test("종료 확인을 취소하면 공개 상태와 편집 가능한 원본이 유지된다", async ({ page }) => {
+    await mockFeatureDetail(page);
+    await page.route("**" + DETAIL_PATH + "/state", () => {
+      throw new Error("종료를 취소한 뒤 상태 쓰기가 발생했습니다");
+    });
+    await page.goto(path);
+    await retire(page).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("비공개로 잠깁니다");
+    await dialog.getByRole("button", { name: "취소" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(retire(page)).toBeEnabled();
+    await expect(page.getByLabel("공개 상태 변경")).toHaveValue("published");
+    await expect(page.getByRole("button", { name: "현재 source로 재활성화" })).toHaveCount(0);
+  });
+
+  test("종료된 장소는 비공개만 허용하고 유효한 source로 재활성화해야 종료 잠금이 풀린다", async ({ page }) => {
+    const data = makeDetailData({
+      feature: makeFeature({ lifecycle_state: "retired", publication_state: "suppressed" }),
+    });
+    await mockFeatureDetail(page, { data });
+    await page.route("**" + DETAIL_PATH + "/state/reactivate", async (route) => {
+      const req = route.request();
+      expect(req.method()).toBe("POST");
+      expect(req.headers()["if-match"]).toBe('"3"');
+      expect(req.headers()["idempotency-key"]).toMatch(/\S/);
+      expect(req.postDataJSON()).toEqual({
+        provider_dataset_id: 703, source_entity_key: "entity", source_record_key: "record",
+        reason_code: "admin_ui_reactivate",
+      });
+      data.feature.lifecycle_state = "active";
+      data.feature.row_revision++;
+      await fulfillJson(route, {
+        data: {
+          feature_id: FEATURE_ID, audit_transition_id: 2, row_revision: 4,
+          lifecycle_state: "active", publication_state: "suppressed", quality_state: "valid",
+        },
+        meta,
+      } satisfies components["schemas"]["AdminFeatureStateResponse"]);
+    });
+    await page.goto(path);
+    await expect(retire(page)).toBeDisabled();
+    const publication = page.getByLabel("공개 상태 변경");
+    await expect(publication.locator("option")).toHaveCount(1);
+    await expect(publication).toHaveValue("suppressed");
+    const restore = page.getByRole("button", { name: "현재 source로 재활성화" });
+    const dataset = page.getByLabel("재활성 provider dataset ID");
+    await dataset.fill("1.5");
+    await page.getByLabel("재활성 source entity key").fill(" entity ");
+    await page.getByLabel("재활성 source record key").fill(" record ");
+    await expect(restore).toBeDisabled();
+    await dataset.fill("703");
+    await page.getByLabel("상태 변경 사유 코드").fill("");
+    await restore.click();
+    await expect(restore).toHaveCount(0);
+    await expect(retire(page)).toBeEnabled();
+    await expect(publication.locator('option[value="published"]')).toHaveCount(1);
+  });
+
+  test("기준 ETag 누락 시 상세는 읽되 변경 명령을 전송하지 않는다", async ({ page }) => {
+    await mockFeatureDetail(page);
+    await page.route("**" + DETAIL_PATH + "/revision", (route) =>
+      fulfillJson(route, { data: { feature_id: FEATURE_ID, row_revision: 3 }, meta }),
+    );
+    await page.route("**" + DETAIL_PATH + "/state", () => {
+      throw new Error("ETag 없는 쓰기가 발생했습니다");
+    });
+    await page.goto(path);
+    const alert = page.getByRole("alert").filter({ hasText: "상태 명령을 적용하지 못했습니다" });
+    await expect(alert).toContainText("ETag");
+    await page.getByLabel("공개 상태 변경").selectOption("draft");
+    await apply(page).click();
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole("heading", { name: "여의도공원" })).toBeVisible();
+  });
+
+  test("감사 이력만 재시도하면 미적용 품질 선택은 유지되고 빈 이력 안내로 바뀐다", async ({ page }) => {
+    await mockFeatureDetail(page);
+    const pattern = "**" + DETAIL_PATH + "/state/transitions**";
+    await page.route(pattern, (route) => fulfillJson(route, { detail: "이력 조회 중단" }, 503));
+    await page.goto(path);
+    const alert = page.getByRole("alert").filter({ hasText: "상태 감사 이력을 불러오지 못했습니다" });
+    await expect(alert).toBeVisible();
+    await page.getByLabel("품질 상태 변경").selectOption("quarantined");
+    await page.unroute(pattern);
+    await alert.getByRole("button", { name: "다시 시도" }).click();
+    await expect(page.getByText("상태 전이 이력이 없습니다.")).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByLabel("품질 상태 변경")).toHaveValue("quarantined");
+    await expect(apply(page)).toBeEnabled();
   });
 });
