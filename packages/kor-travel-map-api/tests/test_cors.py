@@ -73,17 +73,16 @@ def test_public_keyed_preflight_gets_cors_for_allowed_origin(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("header", ["X-KTM-API-Key", "X-Kor-Travel-Map-Api-Key"])
 def test_public_conditional_get_preflight_allows_exact_headers(
-    client: TestClient,
+    client: TestClient, header: str,
 ) -> None:
     response = client.options(
         "/v1/features/example",
         headers={
             "Origin": ALLOWED_ORIGIN,
             "Access-Control-Request-Method": "GET",
-            "Access-Control-Request-Headers": (
-                "X-Kor-Travel-Map-Api-Key, If-None-Match"
-            ),
+            "Access-Control-Request-Headers": f"{header}, If-None-Match",
         },
     )
 
@@ -91,6 +90,7 @@ def test_public_conditional_get_preflight_allows_exact_headers(
     assert response.headers[_ACAO] == ALLOWED_ORIGIN
     assert response.headers["access-control-allow-methods"] == "GET"
     allowed_headers = response.headers["access-control-allow-headers"].casefold()
+    assert "x-ktm-api-key" in allowed_headers
     assert "x-kor-travel-map-api-key" in allowed_headers
     assert "if-none-match" in allowed_headers
 

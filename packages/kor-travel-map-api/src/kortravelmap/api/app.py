@@ -51,6 +51,7 @@ from starlette.responses import JSONResponse, Response
 from kortravelmap.api import __version__
 from kortravelmap.api.auth import (
     ADMIN_FEATURE_CREATE_TOKEN_HEADER,
+    LEGACY_PUBLIC_API_KEY_HEADER,
     OPS_SCOPE_HEADER,
     PUBLIC_API_KEY_HEADER,
     require_admin_frontend,
@@ -289,6 +290,8 @@ _OPS_FIXTURE_SECURITY: list[dict[str, list[str]]] = [
 ]
 _PUBLIC_READ_SECURITY: list[dict[str, list[str]]] = [
     {"PublicApiKey": []},
+    {"LegacyPublicApiKey": []},
+    {"PublicBrowserKey": []},
     {"ServiceToken": []},
 ]
 
@@ -310,12 +313,7 @@ _PUBLIC_API_KEY_SECURITY_SCHEME: dict[str, str] = {
     "type": "apiKey",
     "in": "header",
     "name": PUBLIC_API_KEY_HEADER,
-    "description": (
-        "외부/비신뢰 public read용 VWorld 호환 API key를 X-Kor-Travel-Map-Api-Key "
-        "헤더로 전달한다. ServiceToken 요청은 같은 runtime dependency에서 별도 "
-        "principal로 허용한다. T-VN-H01 — 접근 로그·Referer 유출을 막기 위해 이전 "
-        "?key= 쿼리 파라미터는 제거됐다."
-    ),
+    "description": "외부 공개 읽기용 헤더. 구형 헤더나 주소의 key와 함께 보낼 수 없습니다.",
 }
 _ADMIN_FEATURE_CREATE_SECURITY_SCHEME: dict[str, str] = {
     "type": "apiKey",
@@ -533,6 +531,27 @@ def _apply_route_security_contract(
         security_schemes.setdefault(
             "PublicApiKey",
             dict(_PUBLIC_API_KEY_SECURITY_SCHEME),
+        )
+        security_schemes.setdefault(
+            "LegacyPublicApiKey",
+            {
+                "type": "apiKey",
+                "in": "header",
+                "name": LEGACY_PUBLIC_API_KEY_HEADER,
+                "description": "전환용 헤더입니다. 새 연동은 X-KTM-API-Key를 사용하세요.",
+            },
+        )
+        security_schemes.setdefault(
+            "PublicBrowserKey",
+            {
+                "type": "apiKey",
+                "in": "query",
+                "name": "key",
+                "description": (
+                    "허용 사이트를 지정한 브라우저 읽기 키만 사용합니다. "
+                    "Origin 또는 Origin이 없으면 Referer를 검사합니다. 서버 키는 헤더로 보내세요."
+                ),
+            },
         )
         security_schemes.setdefault(
             "AdminFeatureCreateBFF",
@@ -1403,6 +1422,12 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         status_code = 500
         try:
             response = await call_next(request)
+            if "key" in request.query_params:
+                # 끝 슬래시 자동 보정은 원래 주소를 Location으로 되돌린다.
+                if 300 <= response.status_code < 400 and "location" in response.headers:
+                    response = Response(status_code=404)
+                response.headers["Cache-Control"] = "private, no-store"
+                response.headers["Referrer-Policy"] = "no-referrer"
             status_code = response.status_code
             return response
         finally:

@@ -41,7 +41,7 @@ from kortravelcommon.service_tokens import (
     match_service_token,
 )
 from kortravelcommon.web.callers import note_caller
-from kortravelcommon.web.external_keys import check_public_api_key, public_api_key_rejection
+from kortravelcommon.web.external_keys import public_api_key_rejection
 from kortravelcommon.web.metrics_auth import MIN_METRICS_TOKEN_LENGTH, matches_metrics_bearer
 from pydantic import BaseModel
 
@@ -53,6 +53,7 @@ from kortravelmap.api.admin_roles import (
     required_route_role,
     resolve_request_roles,
 )
+from kortravelmap.api.public_keys import EXTERNAL_READ
 from kortravelmap.api.response import ProblemDetail
 from kortravelmap.api.settings import (
     CacheTargetServiceScope,
@@ -74,6 +75,7 @@ __all__ = [
     "OPS_SCOPE_HEADER",
     "OPS_TOKEN_HEADER",
     "OPS_AUTH_ERROR_RESPONSES",
+    "LEGACY_PUBLIC_API_KEY_HEADER",
     "PUBLIC_API_KEY_HEADER",
     "SERVICE_TOKEN_HEADER",
     "AdminManualFeatureCreateContext",
@@ -119,7 +121,8 @@ OPS_ACTOR = "service:pinvi"
 OPS_FIXTURE_ACTOR = "service:docker-manager"
 OPS_SCOPE_HEADER = "X-Kor-Travel-Map-Ops-Scope"
 OPS_TOKEN_HEADER = "X-Kor-Travel-Map-Ops-Token"
-PUBLIC_API_KEY_HEADER = "X-Kor-Travel-Map-Api-Key"
+PUBLIC_API_KEY_HEADER = EXTERNAL_READ.header
+LEGACY_PUBLIC_API_KEY_HEADER = "X-Kor-Travel-Map-Api-Key"
 SERVICE_TOKEN_HEADER = "X-Kor-Travel-Map-Service-Token"
 
 OPS_AUTH_ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
@@ -924,8 +927,9 @@ def _known_other_principal(request: Request, settings: ApiSettings) -> bool:
         _match(request, ops_keys, OPS_TOKEN_HEADER)
         return True
     keys = _public_api_keys(request)
-    if keys is not None and keys.recognizes(
-        (request.headers.get(PUBLIC_API_KEY_HEADER) or "").strip()
+    if keys is not None and any(
+        keys.recognizes((request.headers.get(header) or "").strip())
+        for header in (PUBLIC_API_KEY_HEADER, LEGACY_PUBLIC_API_KEY_HEADER)
     ):
         return True
     scheme, _, credential = (request.headers.get("Authorization") or "").partition(" ")
@@ -1132,7 +1136,7 @@ def _public_key_error(rejected: ApiKeyRejected) -> HTTPException:
     if rejected.reason == "missing":
         return HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"유효한 {PUBLIC_API_KEY_HEADER} 헤더가 필요합니다.",
+            detail=f"{PUBLIC_API_KEY_HEADER} 헤더 또는 브라우저용 공개 API 키가 필요합니다.",
         )
     if rejected.reason == "invalid":
         return HTTPException(
@@ -1153,28 +1157,38 @@ def _public_key_error(rejected: ApiKeyRejected) -> HTTPException:
 
 
 async def require_public_api_key(request: Request) -> None:
-    """public REST surface용 Map 전용 API key를 검증한다.
-
-    ADR-066/T-VN-H01 — key는 X-Kor-Travel-Map-Api-Key 헤더로만 받는다. 이전의
-    ?key= 쿼리 파라미터는 access log와 Referer 헤더로 새어 나갈 수 있어 제거됐다
-    (breaking change). trusted admin proxy 또는 service token 요청은 검증을 우회한다.
-    만료, 호출 한도, 사용량은 공용 저장소가 본다. 요청은 DB를 기다리지 않는다.
-    """
+    """명시한 공개 읽기만 인증한다. 내부 인증을 외부 키로 대체하지 않는다."""
 
     settings = _settings(request)
-    if not settings.public_api_key_required:
-        return
-    if settings.admin_proxy_secret is not None:
-        if resolve_admin_proxy_context(request, settings) is not None:
+    external = EXTERNAL_READ.presented(request)
+    if external:
+        internal_headers = (
+            ADMIN_PROXY_SECRET_HEADER,
+            ADMIN_ACTOR_HEADER,
+            ADMIN_ROLES_HEADER,
+            ADMIN_FEATURE_CREATE_TOKEN_HEADER,
+            SERVICE_TOKEN_HEADER,
+            OPS_TOKEN_HEADER,
+            "Authorization",
+        )
+        if any(header in request.headers for header in internal_headers):
+            raise HTTPException(
+                status_code=403, detail="내부 인증과 외부 키를 함께 보낼 수 없습니다."
+            )
+    else:
+        if not settings.public_api_key_required:
             return
-        _reject_failed_admin_proxy(request)
-    if service_token_matches(request):
-        return
+        if settings.admin_proxy_secret is not None:
+            if resolve_admin_proxy_context(request, settings) is not None:
+                return
+            _reject_failed_admin_proxy(request)
+        if service_token_matches(request):
+            return
     keys = _public_api_keys(request)
     try:
         if keys is None:
             raise ApiKeyRejected("unavailable", retry_after=5)
-        check_public_api_key(request, keys, header=PUBLIC_API_KEY_HEADER)
+        EXTERNAL_READ.check(request, keys)
     except ApiKeyRejected as rejected:
         raise _public_key_error(rejected) from None
 

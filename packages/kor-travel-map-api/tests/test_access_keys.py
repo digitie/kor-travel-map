@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
@@ -10,6 +11,7 @@ from typing import Any
 import pytest
 from _public_key_fakes import public_api_keys_of, use_public_api_keys
 from fastapi import FastAPI, HTTPException
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from kortravelcommon.external_keys.store import (
     PublicApiKeyChange,
@@ -164,6 +166,7 @@ def test_external_key_cannot_enter_internal_routes() -> None:
         public=lambda method, path: method != MOUNT and policies.get(path) in opened,
         carriers=[
             auth.PUBLIC_API_KEY_HEADER,
+            auth.LEGACY_PUBLIC_API_KEY_HEADER,
             auth.SERVICE_TOKEN_HEADER,
             auth.OPS_TOKEN_HEADER,
             auth.ADMIN_PROXY_SECRET_HEADER,
@@ -184,7 +187,7 @@ def test_external_key_cannot_enter_internal_routes() -> None:
         ([], False, True),
         ([""], False, True),
         (["  "], False, True),
-        ([], True, True),
+        ([""], True, True),
         (["unknown-key"], False, False),
         (["unknown-key"], True, False),
     ],
@@ -196,11 +199,11 @@ def test_public_key_preserves_map_unauthorized_problem(
     use_public_api_keys(app, ISSUED)
     response = TestClient(app).get(
         "/v1/categories",
-        headers=[(auth.PUBLIC_API_KEY_HEADER, value) for value in values],
-        params={"key": ISSUED} if query else {},
+        headers=[] if query else [(auth.PUBLIC_API_KEY_HEADER, value) for value in values],
+        params={"key": values[0]} if query else {},
     )
     message = (
-        "유효한 X-Kor-Travel-Map-Api-Key 헤더가 필요합니다."
+        "X-KTM-API-Key 헤더 또는 브라우저용 공개 API 키가 필요합니다."
         if missing
         else "Map 공개 API 키가 유효하지 않습니다."
     )
@@ -216,6 +219,128 @@ def test_public_key_preserves_map_unauthorized_problem(
         "request_id": response.headers["x-request-id"],
         "errors": [],
     }
+
+
+def test_explicit_read_templates_only_even_with_an_issued_browser_key() -> None:
+    app = _app(_settings())
+    site = "https://maps.example"
+    use_public_api_keys(app, ISSUED, sites=[site])
+    route = "/v1/features/{feature_id}"
+    for method, template, prefix, allowed in (
+        ("GET", route, "", True),
+        ("HEAD", route, "", True),
+        ("POST", route, "", False),
+        ("GET", route, "/other", False),
+        ("GET", "/v1/features/{feature_id}/private", "", False),
+        ("GET", "/v1/service/other", "", False),
+    ):
+        request = _request(app, ("Origin", site))
+        request.scope.update(
+            method=method,
+            route=APIRoute(template, lambda: None),
+            path="/v1/features/12",
+            root_path=prefix,
+            query_string=f"key={ISSUED}".encode(),
+        )
+        if allowed:
+            asyncio.run(auth.require_public_api_key(request))
+        else:
+            with pytest.raises(HTTPException) as exc:
+                asyncio.run(auth.require_public_api_key(request))
+            assert exc.value.status_code == 403
+
+
+def test_browser_key_requires_its_site_and_never_substitutes_for_internal_auth() -> None:
+    app = _app(_settings())
+    site = "https://maps.example"
+    use_public_api_keys(app, ISSUED, sites=[site], per_minute=3)
+    client = TestClient(app)
+    path = "/v1/categories"
+    query = {"key": ISSUED}
+    origin = {"Origin": site}
+    for headers in (
+        {},
+        {"Origin": "null"},
+        {"Origin": site + ".invalid", "Referer": site + "/"},
+        {"Origin": site + "/view", "Referer": site + "/"},
+        {"Origin": site + "?page=1"},
+        {"Origin": site + "\\extra"},
+        {"Referer": site + "\\extra"},
+        {"Referer": site + "/view#fragment"},
+        {"Referer": site + "@other.example/page"},
+        {"Referer": site + ":8080/map"},
+    ):
+        denied = client.get(path, params=query, headers=headers)
+        assert denied.status_code == 403
+        assert denied.json()["code"] == "API_KEY_SITE_FORBIDDEN"
+        assert ISSUED not in denied.text
+    for internal in (
+        auth.ADMIN_ACTOR_HEADER,
+        auth.ADMIN_PROXY_SECRET_HEADER,
+        auth.OPS_TOKEN_HEADER,
+        auth.SERVICE_TOKEN_HEADER,
+        "Authorization",
+    ):
+        assert (
+            client.get(path, params=query, headers={**origin, internal: "invalid"}).status_code
+            == 403
+        )
+    assert client.get(path, headers={auth.PUBLIC_API_KEY_HEADER: ISSUED}).status_code == 403
+    assert client.get(path, headers={auth.LEGACY_PUBLIC_API_KEY_HEADER: ISSUED}).status_code == 403
+    allowed = client.get(path, params=query, headers=origin)
+    assert allowed.status_code == 200
+    assert allowed.headers["referrer-policy"] == "no-referrer"
+    assert "no-store" in allowed.headers["cache-control"]
+    assert ISSUED not in allowed.text
+    assert (
+        client.get(path, params=query, headers={"Referer": site + "/page?id=3"}).status_code == 200
+    )
+    assert (
+        client.get(path, headers={**origin, auth.PUBLIC_API_KEY_HEADER: ISSUED}).status_code == 200
+    )
+    assert client.get(path, params=query, headers=origin).status_code == 429
+
+
+def test_both_header_names_accept_server_keys_but_addresses_never_do() -> None:
+    app = _app(_settings())
+    client = TestClient(app)
+    path = "/v1/categories"
+    for sites in (None, []):
+        use_public_api_keys(app, ISSUED, sites=sites)
+        refused = client.get(
+            path, params={"key": ISSUED}, headers={"Origin": "https://maps.example"}
+        )
+        assert refused.status_code == 403
+        assert refused.json()["code"] == "API_KEY_QUERY_FORBIDDEN"
+        for name in ("X-KTM-API-Key", "X-Kor-Travel-Map-Api-Key"):
+            assert client.get(path, headers={name: ISSUED}).status_code == 200
+
+
+def test_browser_key_mixed_and_repeated_values_fail_before_charging() -> None:
+    app = _app(_settings())
+    origin = ("Origin", "https://maps.example")
+    use_public_api_keys(app, ISSUED, sites=[origin[1]], per_minute=1)
+    client = TestClient(app)
+    primary = ("X-KTM-API-Key", ISSUED)
+    alias = ("X-Kor-Travel-Map-Api-Key", ISSUED)
+    path = "/v1/categories"
+    for headers, values in (
+        ([primary, alias], []),
+        ([alias, alias], []),
+        ([primary], [""]),
+        ([alias], [ISSUED]),
+        ([(primary[0], "")], [ISSUED]),
+        ([], [ISSUED, ISSUED]),
+        ([], ["", ISSUED]),
+        ([], [ISSUED + "," + ISSUED]),
+    ):
+        response = client.get(path, headers=[origin, *headers], params=[("key", v) for v in values])
+        assert response.status_code == 401
+        assert response.json()["code"] == "API_KEY_INVALID"
+        assert ISSUED not in response.text
+    denied = client.get(path, headers=[origin, origin], params={"key": ISSUED})
+    assert denied.status_code == 403
+    assert client.get(path, headers=[origin], params={"key": ISSUED}).status_code == 200
 
 
 @pytest.mark.parametrize("values", [(ISSUED, ISSUED), (ISSUED, "other"), ("", " ")])

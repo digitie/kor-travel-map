@@ -10,6 +10,7 @@
 - 개정: ADR-066 — production fail-closed route policy와 principal-only actor
 - 개정: T-VN-H01/PR #794 — Map public API key를 header-only로 clean-cut
 - 개정: 2026-08-14 — Map/Geo consumer key와 VWorld provider key fallback 제거
+- 개정: 2026-12-30 — [브라우저 읽기 키](#브라우저-읽기-키)만 사이트를 확인하고 주소로 허용
 
 ## 맥락
 
@@ -67,7 +68,30 @@ Next API proxy, backend trusted-proxy header, VWorld 호환 public API key로 �
 감사 actor는 검증된 proxy principal에서만 파생한다. body actor와 production opt-out은 더 이상
 계약이 아니다.
 
-## 개정 (2026-07-20, T-VN-H01/PR #794)
+## 브라우저 읽기 키
+
+2026-12-30부터 결정 6과 T-VN-H01의 일괄 주소 인증 금지를 다음 범위에서만 변경한다.
+
+- 관리자 설정의 외부 키에서 ‘서버나 앱’ 또는 ‘브라우저 지도’를 선택한다. 서버는
+  `X-KTM-API-Key` 헤더를 쓴다. 기존 `X-Kor-Travel-Map-Api-Key`는 전환용이다.
+  `sites`가 비었거나 기록되지 않은 예전 키는 항상 헤더 전용이다. 서버 키를
+  브라우저 키로 전환할 수 없다. 사이트를 지정해 따로 발급하고 필요 없어진 키는 폐기한다.
+- 브라우저 키는 허용 사이트(예를 들어 `https://maps.example`)를 하나 이상 지정한다.
+  공용 정책은 헤더와 `?key=` 양쪽에서 `Origin`을 확인한다. 그 헤더가 없을 때만
+  `Referer`에서 사이트를 읽는다. `Origin`에 경로나 쿼리가 섞이면 거절하고 `Referer`는 경로를 허용한다.
+  프로토콜·호스트·포트가 일치해야 하며 와일드카드는 쓰지 않는다.
+  CORS 허용 목록도 따로 충족해야 한다. 비브라우저 호출자는 출처를 꾸밀 수 있으므로
+  공개 자료만 허용하고 발급 시 한도와 만료를 정한다.
+- `PUBLIC_READ_PATHS`에서 명시한 공개 읽기의 GET과 등록된 HEAD에만 적용한다.
+  키 전달 수단은 하나만 쓴다. 값이 같거나 빈 값이 섞여도 중복을 거절한다.
+  내부 인증 자료와 함께 보내면 거절한다. 관리자·서비스·일괄 요청에는 외부 키 권한이 없다.
+  관리자 프록시도 외부 키를 내부로 전달하지 않는다. Map에서 Geo로 가는 서버 연동은 그대로 둔다.
+- 주소 키가 포함된 응답은 저장과 리퍼러 전송을 금지하고 자동 경로 보정으로 주소를 돌려주지 않는다.
+  앱은 Uvicorn 접근·오류 로그를 공용 필터로 가리고 운영 기록에는 경로 틀만 남긴다.
+  주소를 방문 기록이나 분석 도구에 남기지 않도록 페이지 링크로 쓰지 않는다.
+  [앞단 로그 확인](../runbooks/docker-app.md#브라우저-읽기-키의-앞단-로그)을 마친 뒤 공개한다.
+
+## 이전 결정 (2026-07-20, T-VN-H01/PR #794)
 
 결정 6의 Map public REST `key` query parameter는 폐기한다.
 `RoutePolicy.PUBLIC_KEYED` operation은 `X-Kor-Travel-Map-Api-Key` header 또는

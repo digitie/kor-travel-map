@@ -100,6 +100,14 @@ const proxy = createBffHandler({
  * segment(URIError)의 400 정규화를 위해 먼저 확인한다. credential 조립·fetch 전에 닫힌다.
  */
 function checkTarget(path: string[], request: NextRequest): string | Response {
+  // 공개 주소의 키를 관리자 자격으로 내부에 전달하거나 리디렉션에 싣지 않는다.
+  if (
+    request.nextUrl.searchParams.has("key") ||
+    request.headers.has("X-KTM-API-Key") ||
+    request.headers.has("X-Kor-Travel-Map-Api-Key")
+  ) {
+    return problemJson(400, "BAD_REQUEST", "외부 키는 공개 읽기 API에만 보낼 수 있습니다.");
+  }
   try {
     return buildMapProxyTarget(path, request.nextUrl.search, mapProxyInternalBase()).pathname;
   } catch (error) {

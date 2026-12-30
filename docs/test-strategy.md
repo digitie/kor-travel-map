@@ -381,7 +381,7 @@ OpenAPI admin/user와 생성 TypeScript type은 네 cursor error code와 `includ
 #### 5.1.2 public route policy·OpenAPI·user surface 양방향 정합
 
 T-VN-57은 조립된 FastAPI route의 path/method와 `ROUTE_POLICIES`를 단일 입력으로 사용한다.
-full OpenAPI의 모든 `PUBLIC_KEYED` operation은 정확히 `PublicApiKey OR ServiceToken`,
+full OpenAPI의 모든 `PUBLIC_KEYED` operation은 정확히 `PublicApiKey OR LegacyPublicApiKey OR PublicBrowserKey OR ServiceToken`,
 `PUBLIC_UNAUTHENTICATED`는 무인증, `SERVICE`는 service scheme이어야 한다. 정책에 없는 operation의
 과포함과 정책 operation의 누락을 모두 실패시켜 한 방향 subset 검사로는 통과할 수 없게 한다.
 
@@ -394,7 +394,7 @@ query/header/DTO shape drift를 별도로 고정한다.
 앱 조립 회귀는 `assert_route_policy_wiring()`을 직접 호출하는 unit gate에만 의존하지 않는다.
 PUBLIC_KEYED route를 OPERATOR로, OPERATOR route를 PUBLIC_KEYED로 바꾼 대표 miswire에서
 `create_app()` 자체가 실패해야 한다. CORS 회귀는 public route의 실제 GET과
-`X-Kor-Travel-Map-Api-Key`·`If-None-Match` preflight 성공, matching route의 exact
+`X-KTM-API-Key`·`X-Kor-Travel-Map-Api-Key`·`If-None-Match` preflight 성공, matching route의 exact
 `Access-Control-Allow-Methods`, 304 응답의 `ETag` browser 노출을 확인한다. 같은 route의 DELETE
 또는 비공개 trust header는 400과 ACAO 부재로 실패해야 한다. operator/service route는 계속 ACAO
 부재다.

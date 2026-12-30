@@ -66,11 +66,22 @@ async def test_access_log_hides_a_key_sent_in_the_address(
                 async with httpx.AsyncClient() as client:
                     address = f"http://127.0.0.1:{port}/health?key=hidden-key-0001&page=2"
                     assert (await client.get(address)).status_code == 200
+                    root = f"http://127.0.0.1:{port}/v1/categories"
+                    for suffix in (
+                        "?key=hidden-key-0002",
+                        "?%6bey=hidden-key-0003&key=hidden-key-0004",
+                    ):
+                        rejected = await client.get(root + suffix)
+                        assert rejected.status_code == 503
+                        assert "hidden-key-" not in rejected.text
+                    slash = await client.get(root + "/?key=hidden-key-0005")
+                    assert slash.status_code == 404
+                    assert "location" not in slash.headers
         finally:
             server.should_exit = True
             await serving
     lines = [r.getMessage() for r in caplog.records if r.name == "uvicorn.access"]
-    assert len(lines) == 1
+    assert len(lines) == 4
     assert "/health?" in lines[0]
     assert "page=2" in lines[0]
-    assert "hidden-key-0001" not in caplog.text
+    assert "hidden-key-" not in caplog.text

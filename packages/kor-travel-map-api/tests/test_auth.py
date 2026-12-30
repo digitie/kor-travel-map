@@ -1192,18 +1192,15 @@ def test_openapi_declares_exact_canonical_ops_security_contract() -> None:
             for item in operation.get("parameters", [])
         )
 
-    public_key = schemes["PublicApiKey"]
-    assert public_key == {
-        "type": "apiKey",
-        "in": "header",
-        "name": "X-Kor-Travel-Map-Api-Key",
-        "description": (
-            "외부/비신뢰 public read용 VWorld 호환 API key를 X-Kor-Travel-Map-Api-Key "
-            "헤더로 전달한다. ServiceToken 요청은 같은 runtime dependency에서 별도 "
-            "principal로 허용한다. T-VN-H01 — 접근 로그·Referer 유출을 막기 위해 이전 "
-            "?key= 쿼리 파라미터는 제거됐다."
-        ),
-    }
+    for scheme, location, name in (
+        ("PublicApiKey", "header", "X-KTM-API-Key"),
+        ("LegacyPublicApiKey", "header", "X-Kor-Travel-Map-Api-Key"),
+        ("PublicBrowserKey", "query", "key"),
+    ):
+        assert schemes[scheme]["type"] == "apiKey"
+        assert schemes[scheme]["in"] == location
+        assert schemes[scheme]["name"] == name
+    assert "서버 키는 헤더" in schemes["PublicBrowserKey"]["description"]
     # T-VN-40C — 공개 curated overlay 표면은 물리 삭제됐다. 남은 공개 read로 같은
     # security 계약을 확인한다.
     for path in {
@@ -1212,6 +1209,8 @@ def test_openapi_declares_exact_canonical_ops_security_contract() -> None:
     }:
         assert spec["paths"][path]["get"]["security"] == [
             {"PublicApiKey": []},
+            {"LegacyPublicApiKey": []},
+            {"PublicBrowserKey": []},
             {"ServiceToken": []},
         ]
 
@@ -1304,6 +1303,8 @@ def test_openapi_declares_service_and_public_key_security_schemes() -> None:
     feat = spec["paths"]["/v1/features"]["get"]
     assert feat["security"] == [
         {"PublicApiKey": []},
+        {"LegacyPublicApiKey": []},
+        {"PublicBrowserKey": []},
         {"ServiceToken": []},
     ]
 
@@ -1369,7 +1370,7 @@ def test_public_api_key_required_rejects_vworld_fallback_without_active_key() ->
         == 401
     )
     assert client.get("/v1/categories").status_code == 401
-    # T-VN-H01: query 파라미터로는 더 이상 인증되지 않는다(header-only).
+    # 공급자 키는 주소로도 인증되지 않는다.
     assert client.get("/v1/categories?key=vw-test-key").status_code == 401
 
 

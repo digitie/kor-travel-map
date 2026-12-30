@@ -21,8 +21,8 @@ API proxy, backend의 trusted-proxy 확인, public API key. Map도 같은 UX와 
   지나고, proxy가 세션을 검증한 뒤 운영자 신원과 공유 secret을 backend에 넘기며, backend의 admin 경로가 그것을 확인한다.
   production에서 이 경계는 secret 없이 통과할 수 없고, 감사 actor는 검증된 proxy principal에서만 나온다(ADR-066).
 - **공개 REST 표면은 Map이 발급한 public API key로 인증한다.** DB에는 key의 hash와 힌트만 두고 원문은 발급 응답에서 한
-  번만 보여 준다. key는 header로만 받고 URL query로는 받지 않는다. 신뢰하는 admin proxy와 service token 요청은 key 검증을
-  거치지 않는다.
+  번만 보여 준다. 서버 키와 사이트 정보가 없는 예전 키는 헤더로만 받는다. 허용 사이트를 지정한 브라우저
+  키에 한해 명시된 공개 읽기에서 주소로도 받는다. 신뢰하는 관리자 프록시와 서비스 인증은 별도로 유지한다.
 - **credential은 경계를 넘어 대신 쓰이지 않는다.** Map의 public key, kor-travel-geo가 Map에 발급한 consumer key, VWorld
   provider key는 서로 대체하지 않고, 필요한 key가 없으면 fail-close한다. 브라우저는 geo를 직접 부르지 않고 same-origin
   BFF를 거치며, Map backend는 geo에 header로만 key를 보낸다.
@@ -32,7 +32,8 @@ API proxy, backend의 trusted-proxy 확인, public API key. Map도 같은 UX와 
 대안 비교 기록 없음. 기록된 것은 셋이다.
 
 - 브라우저가 backend를 직접 호출하는 종전 구조는 세션·감사 기록·API key 관리 요구를 채우기 어렵다고 보았다.
-- URL query로 key를 받는 호환 경로는 남기지 않았다 — access log·browser history·Referer에 credential이 남는 길을 없앤다.
+- 헤더를 넣기 어려운 지도 요청은 주소에 키가 남을 수 있다. 허용 사이트와 읽기 범위를 한정하고
+  접근 로그·캐시·리퍼러에 값이 남지 않도록 한다. 앞단의 로그 설정도 확인해야 한다.
 - 로그인·로그아웃 감사 기록은 best-effort다 — 기록에 실패해도 로그인 응답을 깨지 않는다.
 
 ## 결과

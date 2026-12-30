@@ -26,9 +26,6 @@ import { Button } from "@/components/ui/button";
 
 import { ProviderCredentialSection } from "./provider-credential-section";
 
-/** Map은 키를 헤더로만 받는다. */
-const SERVER_ONLY = ["server"] as const;
-
 function useSettingsAccess() {
   const { identity, roles } = useMapAdminRoles();
   const actor = identity.isSuccess ? identity.data?.data?.actor : null;
@@ -169,9 +166,9 @@ function PublicApiKeySection({ apiKeys, canEdit, isCurrentAdmin, requireCurrentA
     <ExternalKeysScreen
       canEdit={canEdit}
       error={failed ? failureMessage("발급한 키의 목록을 불러오지 못했습니다.", apiKeys.error) : null}
+      // 사이트를 기록하기 전에 발급한 Map 키도 헤더로만 받는다.
       keys={apiKeys.data?.data.items}
       loading={!failed && !apiKeys.data}
-      places={SERVER_ONLY}
       loadUsage={readPublicApiKeyUsage}
       onChange={(id, changes) => asAdmin(() => changePublicApiKey(id, changes))}
       onIssue={(input) => asAdmin(() => issuePublicApiKey(input))}
