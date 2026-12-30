@@ -8,12 +8,14 @@ n150 Map 구성을 본떠 Weather 퇴역을 반영했다(schedule 43 · sensor 1
 
 from __future__ import annotations
 
+import hashlib
 import http.server
 import importlib.util
 import json
 import sys
 import threading
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
@@ -432,6 +434,199 @@ def test_newly_enabled_schedules_are_frozen_and_restored(tmp_path: Path, name: s
     assert fake.status("schedule", name) == "STOPPED"
     assert _unfreeze(fake, snapshot) == 0
     assert fake.status("schedule", name) == "RUNNING"
+
+
+def test_single_file_uses_the_pinned_quiesce_transitions() -> None:
+    """호스트에 한 파일만 복사해도 고정한 공용 전환 규칙과 한 바이트도 다르지 않다."""
+    start = b"# BEGIN common dagster_quiesce observer transitions"
+    end = b"# END common dagster_quiesce observer transitions"
+
+    def block(path: Path) -> bytes:
+        data = path.read_bytes()
+        assert data.count(start) == data.count(end) == 1
+        return data[data.index(start) : data.index(end) + len(end)]
+
+    # CI는 고정한 Common 저장소의 원문도 비교한다. 로컬은 다른 위치의 조회 코드 없이 실행한다.
+    expected = "712f34cb23838e2577b76d9556b39aab189283fa8e2a4332472eb30092bf1b57"
+    assert hashlib.sha256(block(_SCRIPT)).hexdigest() == expected
+
+
+def test_unknown_sensor_class_refuses_before_snapshot(tmp_path: Path) -> None:
+    fake = _FakeDagster()
+    fake.state[_MAP, "sensor", "feature_operation_success_sensor"]["sensor_type"] = None
+    snapshot = tmp_path / "freeze.json"
+    with pytest.raises(freeze.FreezeError, match="sensorType"):
+        _freeze(fake, snapshot)
+    assert not snapshot.exists()
+    assert not _stops(fake)
+
+
+@pytest.mark.parametrize("fault", ["run", "launcher", "read", "missing", "empty", "unknown", "id"])
+def test_second_stop_confirmation_is_inside_observer_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    fake = _FakeDagster()
+    read = freeze.list_instigators
+    seen = 0
+    launcher = "feature_update_request_queue_sensor"
+
+    def changed(gql: Any, target: Any) -> Any:
+        nonlocal seen
+        rows = read(gql, target)
+        if set(_stops(fake)) >= _RUN_STATUS_SENSORS:
+            seen += 1
+        if seen != 2:
+            return rows
+        key = "sensor:" + launcher
+        if fault == "run":
+            fake.runs = [_run("feature_operation_completion_job")]
+        elif fault == "launcher":
+            fake.state[_MAP, "sensor", launcher]["status"] = "RUNNING"
+            return read(gql, target)
+        elif fault == "read":
+            raise freeze.FreezeError("lost catalog")
+        elif fault == "missing":
+            del rows[key]
+        elif fault == "empty":
+            return {}
+        elif fault == "unknown":
+            rows[key] = replace(rows[key], status="UNKNOWN")
+        else:
+            rows[key] = replace(rows[key], selector_id="changed")
+        return rows
+
+    monkeypatch.setattr(freeze, "list_instigators", changed)
+    snapshot = tmp_path / "freeze.json"
+    if fault == "read":
+        with pytest.raises(freeze.FreezeError, match="lost catalog"):
+            _freeze(fake, snapshot)
+    else:
+        assert _freeze(fake, snapshot) == 1
+    assert seen >= 2
+    assert snapshot.exists()
+    assert all(fake.status("sensor", name) == "RUNNING" for name in _RUN_STATUS_SENSORS)
+    assert fake.status("sensor", launcher) == ("RUNNING" if fault == "launcher" else "STOPPED")
+
+
+@pytest.mark.parametrize("sensor_type", ["STANDARD", None])
+def test_changed_observer_is_not_accepted_as_missing(
+    tmp_path: Path, sensor_type: str | None
+) -> None:
+    fake = _FakeDagster()
+    snapshot = tmp_path / "freeze.json"
+    assert _freeze(fake, snapshot) == 0
+    fake.state[_MAP, "sensor", "feature_operation_success_sensor"]["sensor_type"] = sensor_type
+    fake.calls.clear()
+    with pytest.raises(freeze.FreezeError):
+        _unfreeze(fake, snapshot, accept_missing=True)
+    assert snapshot.exists()
+    assert not any(call.startswith(("start:", "reset:")) for call in fake.calls)
+
+
+def test_no_tick_or_success_after_the_shared_deadline(tmp_path: Path) -> None:
+    fake = _FakeDagster()
+    clock = _Clock()
+    assert _freeze(fake, tmp_path / "freeze.json", clock, wait_timeout=100.0) == 1
+    assert clock.sleeps == [90.0, 10.0]
+    assert not set(_stops(fake)) & _RUN_STATUS_SENSORS
+
+
+def test_partial_observer_failure_rearms_the_stopped_observers(tmp_path: Path) -> None:
+    fake = _FakeDagster()
+    fake.fail_stop = {"feature_operation_success_sensor"}
+    snapshot = tmp_path / "freeze.json"
+    assert _freeze(fake, snapshot) == 1
+    assert snapshot.exists()
+    assert all(fake.status("sensor", name) == "RUNNING" for name in _RUN_STATUS_SENSORS)
+    assert fake.status("sensor", "feature_update_request_queue_sensor") == "STOPPED"
+    fake.fail_stop.clear()
+    assert _freeze(fake, snapshot, resume=True) == 0
+    _assert_frozen(fake)
+
+
+def test_lost_final_run_read_restores_observers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _FakeDagster()
+    read = freeze.active_runs
+
+    def lost(gql: Any, target: Any) -> Any:
+        if set(_stops(fake)) >= _RUN_STATUS_SENSORS:
+            raise freeze.FreezeError("lost final read")
+        return read(gql, target)
+
+    monkeypatch.setattr(freeze, "active_runs", lost)
+    snapshot = tmp_path / "freeze.json"
+    with pytest.raises(freeze.FreezeError, match="lost final read"):
+        _freeze(fake, snapshot)
+    assert snapshot.exists()
+    assert all(fake.status("sensor", name) == "RUNNING" for name in _RUN_STATUS_SENSORS)
+
+
+@pytest.mark.parametrize("kind", ["old", "missing_reason", "missing_time", "duplicate"])
+def test_incomplete_tick_proof_keeps_observers_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    fake = _FakeDagster()
+    read = freeze.latest_sensor_ticks
+
+    def invalid(gql: Any, target: Any, after: float) -> Any:
+        ticks = read(gql, target, after)
+        tick = ticks["feature_operation_success_sensor"]
+        if kind == "old":
+            tick["timestamp"] = after - len(fake.calls)
+        elif kind == "missing_reason":
+            del tick["skipReason"]
+        elif kind == "missing_time":
+            del tick["timestamp"]
+        else:
+            tick["timestamp"] = after + 1
+        return ticks
+
+    monkeypatch.setattr(freeze, "latest_sensor_ticks", invalid)
+    assert _freeze(fake, tmp_path / "freeze.json", wait_timeout=160.0) == 1
+    assert not set(_stops(fake)) & _RUN_STATUS_SENSORS
+
+
+def test_launcher_reenabled_while_waiting_does_not_silence_observers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _FakeDagster()
+    read = freeze.latest_sensor_ticks
+
+    def resume(gql: Any, target: Any, after: float) -> Any:
+        fake.state[_MAP, "sensor", "feature_update_request_queue_sensor"]["status"] = "RUNNING"
+        return read(gql, target, after)
+
+    monkeypatch.setattr(freeze, "latest_sensor_ticks", resume)
+    with pytest.raises(freeze.FreezeError, match="launcher"):
+        _freeze(fake, tmp_path / "freeze.json")
+    assert not set(_stops(fake)) & _RUN_STATUS_SENSORS
+
+
+@pytest.mark.parametrize("lost", [True, False])
+def test_observer_restart_failure_blocks_launchers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lost: bool
+) -> None:
+    fake = _FakeDagster()
+    snapshot = tmp_path / "freeze.json"
+    assert _freeze(fake, snapshot) == 0
+    restore = freeze.restore
+
+    def broken(gql: Any, target: Any, item: Any, **kwargs: Any) -> Any:
+        if item.name == "feature_operation_success_sensor":
+            if lost:
+                return "reset"
+            raise freeze.FreezeError("observer failed")
+        return restore(gql, target, item, **kwargs)
+
+    monkeypatch.setattr(freeze, "restore", broken)
+    assert _unfreeze(fake, snapshot) == 1
+    assert snapshot.exists()
+    assert fake.status("sensor", "feature_update_request_queue_sensor") == "STOPPED"
+    assert fake.status("schedule", "consistency_dedup_refresh_daily_schedule") == "STOPPED"
+    monkeypatch.setattr(freeze, "restore", restore)
+    assert _unfreeze(fake, snapshot) == 0
 
 
 def test_run_status_sensors_stop_last_after_runs_drain_and_ticks_settle(tmp_path: Path) -> None:
@@ -1168,6 +1363,37 @@ def test_only_the_exact_empty_tick_message_counts_as_no_event(
 
     assert _freeze(fake, tmp_path / "freeze.json", clock) == 0
     assert fake.calls.count("ticks") == (2 if caught_up else 4)
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_resume_verifies_every_original_observer_even_when_idle(tmp_path: Path, late: bool) -> None:
+    fake = _FakeDagster()
+    path = tmp_path / "freeze.json"
+    observer = "feature_operation_success_sensor"
+    assert _freeze(fake, path) == 0
+    fake.calls.clear()
+    fake.run_script = [[], [], [_run()] if late else []]
+    assert _freeze(fake, path, resume=True) == int(late)
+    assert fake.calls.index(f"reset:{observer}") < fake.calls.index("ticks")
+    assert fake.calls.count("ticks") >= 2
+    for name in _RUN_STATUS_SENSORS:
+        assert fake.status("sensor", name) == ("RUNNING" if late else "STOPPED")
+    assert fake.status("sensor", "kor_travel_geo_release_sensor") == "STOPPED"
+
+
+def test_resume_rejects_missing_or_unconfirmed_observer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _FakeDagster()
+    path = tmp_path / "freeze.json"
+    assert _freeze(fake, path) == 0
+    monkeypatch.setattr(freeze, "restore", lambda *args: "started")
+    fake.calls.clear()
+    assert _freeze(fake, path, resume=True) == 1
+    assert "ticks" not in fake.calls
+    del fake.state[_MAP, "sensor", "feature_operation_success_sensor"]
+    assert _freeze(fake, path, resume=True) == 3
+    assert path.exists()
 
 
 def test_resume_restores_run_status_sensors_left_off_while_runs_exist(tmp_path: Path) -> None:

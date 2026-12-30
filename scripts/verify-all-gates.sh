@@ -246,6 +246,7 @@ echo "===== ci.yml policy"
 # Git Bash 쪽에서 돌려야 한다.
 COMMON_ROOT="${KTM_COMMON_ROOT:-$ROOT/../kor-travel-common}"
 run_gate "공통 정책" host_py 'python -X utf8 "$COMMON_ROOT/tools/policy.py" --root . --base origin/main'
+run_gate "Map 수집 중지 순서" host_py 'python scripts/check_observer_transitions.py "$COMMON_ROOT"'
 
 echo "===== lint.yml"
 # provider 핀이 provider 기본 브랜치에 머지된 커밋인지 — GitHub 공개 저장소의 커밋 그래프를 받는다.
