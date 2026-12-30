@@ -124,16 +124,16 @@ def test_every_managed_logger_name_resolves_to_a_real_module(
     )
 
 
-def test_the_place_locator_warning_reaches_the_event_stream() -> None:
-    """가격 run이 버린 지역 코드 행(`feature_repo._LOG`)도 Dagster run 로그에 보여야 한다."""
+def test_feature_repo_warnings_reach_the_event_stream() -> None:
+    """재투영 실패 등 `feature_repo._LOG`의 경고도 Dagster 실행 로그에 보여야 한다."""
 
     from kortravelmap.infra import feature_repo
 
     logger = getattr(feature_repo, "_LOG", None)
     assert isinstance(logger, logging.Logger)
     assert any(_covers(name, logger) for name in _managed_loggers()), (
-        f"`{logger.name}`의 경고를 받는 항목이 `managed_python_loggers`에 없다 — place locator가 "
-        "버린 행이 컨테이너 stdout에만 남는다."
+        f"`{logger.name}`의 경고를 받는 항목이 `managed_python_loggers`에 없다 — 재투영 경고가 "
+        "컨테이너 stdout에만 남는다."
     )
 
 

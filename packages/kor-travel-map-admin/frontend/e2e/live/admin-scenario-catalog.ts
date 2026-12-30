@@ -1,3 +1,4 @@
+import { FEATURE_MAP_KINDS } from "../../src/lib/travel-map";
 import * as F from "./_fixtures";
 
 export type AdminLiveScenarioRisk =
@@ -133,7 +134,6 @@ export const ADMIN_SURFACES: readonly AdminSurface[] = [
     readApis: [
       "/v1/admin/features/in-bounds",
       "/v1/admin/features/{feature_id}",
-      "/v1/admin/features/{feature_id}/price",
       "/v1/ops/datasets",
     ],
     writeApis: [],
@@ -459,7 +459,7 @@ export function buildAdminLiveScenarioCatalog(): AdminLiveScenario[] {
   }
 
   for (const [placeName, lon, lat, zoom] of F.MAP_VIEWS) {
-    for (const kind of kinds) {
+    for (const kind of FEATURE_MAP_KINDS) {
       for (const size of pageSizes) {
         for (const viewport of VIEWPORTS) {
           addScenario(scenarios, {

@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { FEATURE_KINDS } from "@/api/features";
+import { FEATURE_MAP_KINDS } from "@/lib/travel-map";
 import { DEFAULT_FEATURE_MAP_KINDS } from "@/state/map";
 
 /**
@@ -11,7 +12,7 @@ import { DEFAULT_FEATURE_MAP_KINDS } from "@/state/map";
  * kor-travel-weather, Map은 `weather` kind **정의**만 남긴다).
  *
  * Common enum 전체와 일치함을 Python 계약 시험에서 검증하는 스냅샷을 읽는다.
- * 화면의 선택지는 이 목록에서 weather만 뺀 집합이어야 한다.
+ * 관리 목록은 weather를 빼고 지도는 현재 표시하는 종류로 더 좁힌다.
  *
  * main에서 빨개지는 자리(2026-10-01 이 브랜치 이전):
  * - `src/state/map.ts` `DEFAULT_FEATURE_MAP_KINDS = ["weather", "notice"]`
@@ -70,7 +71,7 @@ describe("Map UI는 weather 기능을 제공하지 않는다", () => {
     expect(weatherKind()).toBe("weather");
   });
 
-  it("kind 토글/필터 선택지 = core kind − weather", () => {
+  it("관리 목록 선택지 = core kind − weather", () => {
     const forbidden = weatherKind();
     const expected = [...coreFeatureKinds().values()].filter(
       (kind) => kind !== forbidden,
@@ -80,17 +81,15 @@ describe("Map UI는 weather 기능을 제공하지 않는다", () => {
     expect(DEFAULT_FEATURE_MAP_KINDS.length).toBeGreaterThan(0);
   });
 
-  it("검사한 FEATURE_KINDS가 실제로 화면 선택지를 그린다", () => {
-    // 위 단언이 화면과 무관한 상수만 보고 초록이 되지 않도록, 지도 kind 토글과 admin
-    // kind select가 이 목록을 그대로 렌더하는지 센다.
-    for (const rel of [
-      "app/features/features-client.tsx",
-      "app/admin/features/admin-features-client.tsx",
-    ]) {
-      const source = readFileSync(path.join(SRC_ROOT, rel), "utf8");
-      expect(source, rel).toMatch(/import\s*\{[^}]*\bFEATURE_KINDS\b[^}]*\}\s*from\s*"@\/api\/features"/);
-      expect(source, rel).toContain("FEATURE_KINDS.map(");
-    }
+  it("지도와 전체 관리 목록이 각각 검증한 선택지를 그린다", () => {
+    expect(FEATURE_MAP_KINDS).toEqual(["place", "event", "notice", "route"]);
+    for (const kind of DEFAULT_FEATURE_MAP_KINDS) expect(FEATURE_MAP_KINDS).toContain(kind);
+    const map = readFileSync(path.join(SRC_ROOT, "app/features/features-client.tsx"), "utf8");
+    const admin = readFileSync(path.join(SRC_ROOT, "app/admin/features/admin-features-client.tsx"), "utf8");
+    expect(map).toMatch(/import\s*\{[^}]*\bFEATURE_MAP_KINDS\b[^}]*\}\s*from\s*"@\/lib\/travel-map"/);
+    expect(map).toContain("FEATURE_MAP_KINDS.map(");
+    expect(admin).toMatch(/import\s*\{[^}]*\bFEATURE_KINDS\b[^}]*\}\s*from\s*"@\/api\/features"/);
+    expect(admin).toContain("FEATURE_KINDS.map(");
   });
 
   it("dedup review kind 필터도 weather를 내지 않는다", () => {

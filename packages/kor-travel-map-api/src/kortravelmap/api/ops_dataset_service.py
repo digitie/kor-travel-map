@@ -446,9 +446,10 @@ def _freshness(
     minutes = policy.stale_after_minutes if enabled and policy is not None else None
     sla = minutes * 60 if minutes is not None else None
     since = success
-    if schedule is not None and schedule.slower > 1:
+    if schedule is not None:
         # 화면에서 주기를 늘린 만큼 기준도 늘린다. 바꾼 직후의 빈 시간은 바꾼 때부터 센다.
-        sla = int(sla * schedule.slower) if sla is not None else None
+        if sla is not None and schedule.slower > 1:
+            sla = int(sla * schedule.slower)
         if since is not None and schedule.slower_since is not None:
             since = max(since, schedule.slower_since)
     due = since + timedelta(seconds=sla) if since is not None and sla is not None else None

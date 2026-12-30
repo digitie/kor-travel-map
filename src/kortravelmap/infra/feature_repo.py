@@ -64,7 +64,6 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from kortravelcommon.pg_errors import original_sqlstate
-from pydantic import ValidationError
 from sqlalchemy import bindparam, event, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.engine import RowMapping
@@ -202,7 +201,6 @@ __all__ = [
     "get_service_feature_batch_items",
     "public_active_notice_filter_sql",
     "public_active_notice_feature_identities",
-    "list_primary_place_locator",
     "find_place_features_without_phone",
     "set_feature_phones",
     "features_in_bbox",
@@ -8856,103 +8854,6 @@ async def public_active_notice_feature_identities(
         {"feature_ids": normalized},
     )
     return {str(row.feature_id): str(row.feature_uuid) for row in result}
-
-
-_LIST_PRIMARY_PLACE_LOCATOR_SQL: Final[str] = """
-SELECT
-    se.source_entity_id,
-    f.feature_id,
-    x_extension.ST_X(f.coord) AS lon,
-    x_extension.ST_Y(f.coord) AS lat,
-    f.legal_dong_code,
-    f.admin_dong_code,
-    f.sido_code,
-    f.sigungu_code,
-    f.address ->> 'admin' AS admin_address
-FROM feature.features f
-JOIN provider_sync.source_links sl
-  ON sl.feature_id = f.feature_id AND sl.source_role = 'primary'
-JOIN provider_sync.source_entities se
-  ON se.source_entity_key = sl.source_entity_key
-JOIN provider_sync.provider_datasets dataset
-  ON dataset.provider_dataset_id = se.provider_dataset_id
-WHERE f.lifecycle_state = 'active'
-  AND f.quality_state = 'valid'
-  AND f.kind = 'place'
-  AND f.coord IS NOT NULL
-  AND dataset.provider = :provider
-  AND dataset.dataset_key = :dataset_key
-  AND se.source_entity_type = :source_entity_type
-ORDER BY f.feature_id
-"""
-
-
-async def list_primary_place_locator(
-    session: AsyncSession,
-    *,
-    provider: str,
-    dataset_key: str,
-    source_entity_type: str,
-) -> list[tuple[str, str, float, float, Address]]:
-    """primary place feature의 ``(source_entity_id, feature_id, lon, lat, region)`` 전량 (#547).
-
-    ``region``은 place의 지역 식별(법정동·행정동·시도·시군구 코드 + 행정동 주소)만 담은
-    :class:`~kortravelmap.dto.Address`다. 가격 feature는 역지오코딩하지 않으므로(ADR-106 M5) 이미
-    역지오코딩 보강을 거친 place의 코드를 이어받는다 — transport export에는 지역 코드가 없다.
-
-    primary source가 ``(provider, dataset_key, source_entity_type)``이고 좌표가 있는
-    place feature를 ``source_entity_id``(provider 파생 자연키)와 함께 반환한다. 좌표가
-    없는 row나 미존재 매핑은 제외된다.
-
-    호출자(Dagster 휴게소 유가 asset)는 이 목록으로 휴게소명·노선·방향 자연키 →
-    (place feature_id, 좌표) locator를 구성해, lon/lat가 없는 유가 record가 place
-    좌표·``parent_feature_id``를 상속하게 한다 — geocoding 계층을 거치지 않고
-    이미 적재된 place feature를 좌표 출처로 쓴다(레이어 규칙 준수).
-    """
-    rows = (
-        await session.execute(
-            text(_LIST_PRIMARY_PLACE_LOCATOR_SQL),
-            {
-                "provider": provider,
-                "dataset_key": dataset_key,
-                "source_entity_type": source_entity_type,
-            },
-        )
-    ).all()
-
-    return [
-        (
-            str(row.source_entity_id),
-            str(row.feature_id),
-            float(row.lon),
-            float(row.lat),
-            _locator_region(row),
-        )
-        for row in rows
-    ]
-
-
-def _locator_region(row: Any) -> Address:
-    """place 행의 지역 코드 → ``Address``. 검증에 걸리는 행은 빈 주소로 두고 로그만 남긴다.
-
-    코드 칼럼은 검증 없는 text다 — 관리자 ``manual_override``가 일부 코드만 넣거나 오타를 내면
-    ``Address``가 ``ValidationError``를 낸다. 그 한 행 때문에 locator 전체가 실패하면 모든 가격
-    run이 실패하고, override가 provider 보정을 가리므로 저절로 낫지도 않는다.
-    """
-    try:
-        return Address(
-            admin=row.admin_address,
-            bjd_code=row.legal_dong_code,
-            admin_dong_code=row.admin_dong_code,
-            sido_code=row.sido_code,
-            sigungu_code=row.sigungu_code,
-        )
-    except ValidationError:
-        _LOG.warning(
-            "place locator: feature_id=%s의 지역 코드가 Address 검증에 걸려 빈 주소로 둔다",
-            row.feature_id,
-        )
-        return Address()
 
 
 # T-VN-35(ADR-086): 전화번호 정본은 ``feature_places.phones``(text[])다.

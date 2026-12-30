@@ -28,7 +28,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: npm cache (컨테이너 안 npm ci가 쓴다)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: npm_archive
         with:
           path: ~/.npm
           key: mocked-e2e-npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -50,3 +51,8 @@ jobs:
           path: ${{ runner.temp }}/mocked-e2e-artifacts
           if-no-files-found: warn
           retention-days: 14
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.npm_archive.outputs.cache-hit != 'true' && steps.npm_archive.outputs.cache-primary-key != ''
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm_archive.outputs.cache-primary-key }}

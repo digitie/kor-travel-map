@@ -35,6 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from kortravelmap.core.dagster_collections import CATALOG, DEFAULT_SCHEDULE_CRONS
+from kortravelmap.core.feature_operation import EXECUTION_SCOPES_TAG
 
 pytestmark = pytest.mark.integration
 
@@ -89,7 +90,7 @@ class _Dagster:
         default = DEFAULT_SCHEDULE_CRONS[name]
         return {
             "name": name, "cronSchedule": cron or default, "executionTimezone": "Asia/Seoul",
-            "pipelineName": _job(name),
+            "pipelineName": _job(name), "tags": [],
             "scheduleState": {"status": "STOPPED" if name in self.stopped else "RUNNING"},
             "metadataEntries": [
                 {"label": "kortravel/default_cron", "text": default},
@@ -302,3 +303,181 @@ async def test_slower_schedule_moves_the_freshness_limit(screen: _Screen) -> Non
     })}
     same = DatasetScheduleIndex("ok", (), {"museums": state}).with_settings(faster)
     assert same.for_operation_keys(("museums",)).slower == 1.0
+
+
+async def test_restore_after_slow_schedule_starts_a_new_freshness_window(screen: _Screen) -> None:
+    from unittest.mock import Mock
+
+    from kortravelmap.api.ops_dataset_service import _freshness
+
+    from kortravelmap.infra.provider_refresh_policy_repo import ProviderRefreshPolicy
+    from kortravelmap.infra.sync_state_repo import SyncState
+
+    slow = "5 2 11 */2 *"
+    assert (await screen.save(slow, 0)).status_code == 200
+    assert (await screen.save(None, 1, shown=slow)).status_code == 200
+    settings = await read_schedule_settings(screen.engine)
+    restored = settings[_PLACE]
+    assert restored.applied_cron == _DEFAULT
+    assert restored.applied_at is not None
+    state = DatasetScheduleState("dagster_operation_key_tag", "RUNNING", (_PLACE,), (_PLACE,), None)
+    index = DatasetScheduleIndex("ok", (), {"museums": state}).with_settings(settings)
+    schedule = index.for_operation_keys(("museums",))
+    now = restored.applied_at
+    sync = Mock(spec=SyncState, last_success_at=now - timedelta(days=40))
+    policy = Mock(spec=ProviderRefreshPolicy, enabled=True, stale_after_minutes=31 * 1440)
+    fresh = _freshness(sync, policy, schedule, now=now)
+    assert not fresh.is_overdue
+    assert fresh.due_at == now + timedelta(days=31)
+    assert _freshness(sync, policy, schedule, now=now + timedelta(days=32)).is_overdue
+    sync.last_success_at = now + timedelta(days=2)
+    assert not _freshness(sync, policy, schedule, now=now + timedelta(days=32)).is_overdue
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "missing", "database", "busy"])
+async def test_unknown_policy_never_permits_save(
+    screen: _Screen, monkeypatch: pytest.MonkeyPatch, failure: str,
+) -> None:
+    from sqlalchemy.exc import SQLAlchemyError
+
+    original = MapDagsterGraphQL.schedule_targets
+    calls = 0
+
+    async def targets(client: MapDagsterGraphQL) -> list[dict[str, Any]]:
+        nonlocal calls
+        from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
+
+        calls += 1
+        if failure == "unavailable" and calls == 1:
+            raise DagsterUnavailable("REPOSITORY_UNAVAILABLE")
+        rows = await original(client)
+        return [row for row in rows if failure != "missing" or row["name"] != _PLACE]
+
+    async def states(_session: object) -> dict[str, dict[str, bool]]:
+        if failure == "database":
+            raise SQLAlchemyError
+        return {_job(_PLACE): {"standard_museums": failure == "busy"}}
+
+    monkeypatch.setattr(MapDagsterGraphQL, "schedule_targets", targets)
+    monkeypatch.setattr("kortravelmap.api.ops_collections.list_operation_refresh_states", states)
+    async with screen.engine.begin() as conn:
+        if failure == "busy":
+            await conn.execute(
+                text("LOCK TABLE ops.provider_refresh_policies IN ROW EXCLUSIVE MODE")
+            )
+        refused = await screen.save(_CHANGED, 0)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "COLLECTION_POLICY_UNAVAILABLE"
+    assert not await read_schedule_settings(screen.engine)
+    assert not screen.dagster.reloads
+
+
+async def test_restore_needs_independent_policy_during_location_outage(
+    screen: _Screen, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
+
+    assert (await screen.save(_CHANGED, 0)).status_code == 200
+    enabled = False
+
+    async def unavailable(_client: MapDagsterGraphQL) -> list[dict[str, Any]]:
+        raise DagsterUnavailable("REPOSITORY_UNAVAILABLE")
+
+    async def states(_session: object) -> dict[str, dict[str, bool]]:
+        return {_job(_PLACE): {"standard_museums": enabled}}
+
+    monkeypatch.setattr(MapDagsterGraphQL, "schedule_targets", unavailable)
+    monkeypatch.setattr("kortravelmap.api.ops_collections.list_operation_refresh_states", states)
+    blocked = await screen.save(None, 1, shown=_CHANGED)
+    assert blocked.status_code == 409
+    assert (await read_schedule_settings(screen.engine))[_PLACE].revision == 1
+    enabled = True
+    assert (await screen.save(None, 1, shown=_CHANGED)).status_code == 200
+    assert (await read_schedule_settings(screen.engine))[_PLACE].cron is None
+
+
+async def test_policy_is_read_after_the_schedule_write_lock(
+    screen: _Screen, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    enabled = True
+
+    async def states(_session: object) -> dict[str, dict[str, bool]]:
+        return {_job(_PLACE): {"standard_museums": enabled}}
+
+    monkeypatch.setattr("kortravelmap.api.ops_collections.list_operation_refresh_states", states)
+    async with screen.engine.begin() as conn:
+        await conn.execute(text("LOCK TABLE ops.dagster_schedule_settings IN SHARE MODE"))
+        request = asyncio.create_task(screen.save(_CHANGED, 0))
+        async with asyncio.timeout(10):
+            while not await conn.scalar(text(  # noqa: ASYNC110 - 다른 DB 연결의 대기 상태를 본다.
+                "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted "
+                "AND relation = 'ops.dagster_schedule_settings'::regclass "
+                "AND mode = 'ShareRowExclusiveLock')"
+            )):
+                await asyncio.sleep(0.01)
+        enabled = False
+    refused = await request
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "COLLECTION_POLICY_OFF"
+    assert not await read_schedule_settings(screen.engine)
+
+
+@pytest.mark.parametrize("case", [
+    "stale_target", "duplicate", "missing_job", "scope_changed", "invalid_scope",
+    "duplicate_scope", "valid_off", "matching_scope",
+])
+async def test_policy_matches_the_loaded_definition(
+    screen: _Screen, monkeypatch: pytest.MonkeyPatch, case: str,
+) -> None:
+    original = _Dagster._data
+    other = "feature_place_standard_city_parks_job"
+    scope = {"key": EXECUTION_SCOPES_TAG, "value": json.dumps([{"dataset_key": "parks"}])}
+
+    async def targets(client: _Dagster, query: str) -> dict[str, Any]:
+        response = await original(client, query)
+        if "KtOpsScheduleTargets" in query:
+            rows = response["repositoryOrError"]["schedules"]
+            row = next(r for r in rows if r["name"] == _PLACE)
+            if case == "stale_target":
+                row["pipelineName"] = other
+            elif case == "duplicate":
+                rows.append(row.copy())
+            elif case == "missing_job":
+                del row["pipelineName"]
+            elif "scope" in case:
+                row["tags"] = [scope]
+        elif "schedules { tags" in query:
+            rows = response["repositoriesOrError"]["nodes"][0]["schedules"]
+            row = next(r for r in rows if r["name"] == _PLACE)
+            if case == "scope_changed":
+                row["tags"] = [dict(scope, value=json.dumps([{"dataset_key": "museums"}]))]
+            elif case == "invalid_scope":
+                row["tags"] = [dict(scope, value="{}")]
+            elif case == "duplicate_scope":
+                row["tags"] = [scope, scope]
+            elif case == "matching_scope":
+                row["tags"] = [scope]
+        return response
+
+    async def states(_session: object) -> dict[str, dict[str, bool]]:
+        members = {"museums": False}
+        if "scope" in case:
+            members["parks"] = True
+        return {_job(_PLACE): members, other: {"parks": True}}
+
+    monkeypatch.setattr(_Dagster, "_data", targets)
+    monkeypatch.setattr("kortravelmap.api.ops_collections.list_operation_refresh_states", states)
+    response = await screen.save(_CHANGED, 0)
+    saved = await read_schedule_settings(screen.engine)
+    if case == "matching_scope":
+        assert response.status_code == 200
+        assert saved[_PLACE].cron == _CHANGED
+        assert screen.dagster.reloads == 1
+        return
+    assert response.status_code == 409
+    expected = "COLLECTION_POLICY_OFF" if case == "valid_off" else "COLLECTION_POLICY_UNAVAILABLE"
+    assert response.json()["code"] == expected
+    assert not saved
+    assert not screen.dagster.reloads

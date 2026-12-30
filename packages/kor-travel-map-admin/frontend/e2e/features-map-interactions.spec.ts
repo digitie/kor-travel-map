@@ -17,7 +17,6 @@ type AdminFeatureMapItem = components["schemas"]["AdminFeatureMapItem"];
 type AdminFeaturesInBoundsResponse =
   components["schemas"]["AdminFeaturesInBoundsResponse"];
 type Meta = components["schemas"]["Meta"];
-type FeaturePriceResponse = components["schemas"]["FeaturePriceResponse"];
 type AdminFeatureDetailFeatureRecord =
   components["schemas"]["AdminFeatureDetailFeatureRecord"];
 type AdminFeatureDetailResponse =
@@ -266,34 +265,6 @@ function makeAdminFeatureDetailResponse(
   };
 }
 
-function makeFeaturePriceResponse(): FeaturePriceResponse {
-  const point = {
-    dataset_display_name: "OpiNet 유가",
-    dataset_key: "opinet_gas_station",
-    known_at: "2026-06-26T06:23:00.000Z",
-    observed_at: "2026-06-26T06:18:00.000Z",
-    price_domain: "opinet_gas_station",
-    product_key: "gasoline",
-    product_name: "휘발유",
-    provider: "kor-travel-transport",
-    provider_dataset_id: 201,
-    source_product_key: "B027",
-    source_product_name: "휘발유",
-    unit: "KRW/L",
-    value_number: 1820,
-  };
-  return {
-    data: {
-      current: [point],
-      feature_id: FEATURE_ID,
-      history: [point],
-      is_stale: false,
-      latest_at: "2026-06-26T06:18:00.000Z",
-    },
-    meta: makeMeta({ request_id: "e2e-feature-price" }),
-  };
-}
-
 async function fulfillJson(route: Route, body: unknown, status = 200) {
   await route.fulfill({
     body: JSON.stringify(body),
@@ -305,8 +276,6 @@ async function fulfillJson(route: Route, body: unknown, status = 200) {
 interface FeaturesRouteOptions {
   /** 200 list 응답으로 돌려줄 feature 목록. */
   items?: AdminFeatureMapItem[];
-  /** price card 응답 override. */
-  price?: FeaturePriceResponse;
   /** list 쿼리에 강제할 HTTP status (500 등 에러 표면 검증용). */
   listStatus?: number;
   /** 5xx 본문은 envelope이 아니라 plain text(ApiClientError가 response.text() 사용). */
@@ -318,7 +287,7 @@ interface FeaturesRouteOptions {
 }
 
 /**
- * Admin 지도·상세·price가 쓰는 `**​/v1/admin/features/**` 요청을 단일
+ * Admin 지도·상세가 쓰는 `**​/v1/admin/features/**` 요청을 단일
  * 핸들러에서 pathname으로 분기한다. RSC/document 요청은 route.continue()
  * (admin-ops idiom).
  * 반환된 카운터로 요청 shape를 expect.poll 단언한다.
@@ -333,12 +302,12 @@ async function mockFeatureRoutes(
     list: 0,
     cluster: 0,
     adminDetail: 0,
-    price: 0,
+    retiredRequests: [] as string[],
     /** list 쿼리마다 url.searchParams.getAll("kind") 기록 — 마지막 요청 shape 검증용. */
     listKinds: [] as string[][],
     /** cluster 쿼리마다 url.searchParams.getAll("kind") 기록 — 저zoom shape 검증용. */
     clusterKinds: [] as string[][],
-    /** route/area geometry 요청 여부 기록. */
+    /** 경로 도형 요청 여부 기록. */
     listIncludeGeometry: [] as string[],
     /** 직교 상태 축 필터 요청 shape. */
     listLifecycleStates: [] as string[][],
@@ -349,6 +318,11 @@ async function mockFeatureRoutes(
     clusterQualityStates: [] as string[][],
   };
 
+  // 지도에서 열지 않는 보조 요청은 공개 경로와 관리자 프록시 양쪽을 기록한다.
+  await page.route(/\/v1\/(?:admin\/)?features\/[^/]+\/(?:price|weather|contained-features)(?:\?|$)/, async route => {
+    requests.retiredRequests.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ status: 404 });
+  });
   await page.route("**/v1/admin/features/**", async (route) => {
     const request = route.request();
     if (request.resourceType() === "document") {
@@ -361,10 +335,8 @@ async function mockFeatureRoutes(
       return;
     }
 
-    // price: `/v1/admin/features/{id}/price`
-    if (url.pathname.endsWith("/price")) {
-      requests.price += 1;
-      await fulfillJson(route, options.price ?? makeFeaturePriceResponse());
+    if (/\/(price|weather|contained-features)$/.test(url.pathname)) {
+      await route.fallback();
       return;
     }
 
@@ -524,12 +496,13 @@ test.describe("/features map interactions", () => {
 
     await expect.poll(() => requests.listIncludeGeometry.at(-1)).toBe("false");
 
-    // 빈 kind set은 API에서 "전체 kind"이므로 route/area geometry도 다시 포함한다.
+    // 칩을 전부 해제해도 지도 종류를 명시하고 경로 도형을 가져온다.
     const kindFilter = page.getByTestId("kind-filter");
     await kindFilter
       .getByRole("button", { name: "공지", exact: true })
       .click();
     await expect.poll(() => requests.listIncludeGeometry.at(-1)).toBe("true");
+    expect(requests.listKinds.at(-1)).toEqual(["place", "event", "notice", "route"]);
   });
 
   test("VWorld raster sourcedata를 무시하고 source tile 중복도 marker 전에 제거한다", async ({
@@ -709,7 +682,7 @@ test.describe("/features map interactions", () => {
     expect(calls.duplicateBadgeCount).toBe(0);
   });
 
-  test("route/area geometry — 선·면과 이름 라벨을 지도에 표시", async ({
+  test("경로 선과 이름은 유지하고 이전 구역 데이터로 면 레이어를 만들지 않는다", async ({
     page,
   }) => {
     const requests = await mockFeatureRoutes(page, {
@@ -755,15 +728,14 @@ test.describe("/features map interactions", () => {
     await kindFilter
       .getByRole("button", { name: "경로", exact: true })
       .click();
-    await kindFilter.getByRole("button", { name: "구역", exact: true }).click();
 
     await setMapZoom(page, 14);
     await expect.poll(() => requests.listIncludeGeometry).toContain("true");
     await expect(page.getByText("Seoul Trail")).toBeVisible();
-    await expect(page.getByText("Mock Park Area - 1.2 km2")).toBeVisible();
+    await expect(page.getByText(/Mock Park Area/)).toHaveCount(0);
 
     // 라벨 텍스트만이 아니라 실제 GL 렌더 상태를 단언한다(#502 M5): geometry source가
-    // route+area 2개 feature를 보유하고, route-line/area-fill 레이어가 존재하는지
+    // 경로 한 건과 route-line만 남고 area-fill 레이어는 없는지
     // map 인스턴스(컨테이너 DOM에 매달린 e2e 훅)로 확인한다.
     const GEOMETRY_SOURCE_ID = "kor-feature-geometries";
     const ROUTE_LINE_LAYER_ID = `${GEOMETRY_SOURCE_ID}-route-line`;
@@ -806,48 +778,24 @@ test.describe("/features map interactions", () => {
       )
       .toEqual({
         hasRouteLayer: true,
-        hasAreaLayer: true,
+        hasAreaLayer: false,
         sourceLoaded: true,
-        featureCount: 2,
+        featureCount: 1,
       });
   });
 
-  test("area geometry — 낮은 줌에서는 centroid marker를 cluster로 표시", async ({
-    page,
-  }) => {
+  test("저배율의 이전 구역 단건은 마커와 집계에서 빠지고 전체 선택도 지도 종류만 요청한다", async ({ page }) => {
     const requests = await mockFeatureRoutes(page, {
-      items: Array.from({ length: 4 }, (_, index) =>
-        makeAdminFeatureMapItem({
-          area_square_meters: 1_234_567 + index,
-          feature_id: `mock-area-${index + 1}`,
-          kind: "area",
-          lat: 37.5665 + index * 0.001,
-          lon: 126.978 + index * 0.001,
-          name: `Mock Park Area ${index + 1}`,
-          geometry: {
-            type: "Polygon",
-            coordinates: [
-              [
-                [126.96 + index * 0.001, 37.55],
-                [127.0 + index * 0.001, 37.55],
-                [127.0 + index * 0.001, 37.59],
-                [126.96 + index * 0.001, 37.59],
-                [126.96 + index * 0.001, 37.55],
-              ],
-            ],
-          },
-          marker_color: "P-12",
-        }),
-      ),
+      items: [makeAdminFeatureMapItem({ kind: "area", name: "이전 공원 경계" })],
     });
-
     await page.goto("/features");
-
-    await expect.poll(() => requests.cluster).toBeGreaterThanOrEqual(1);
-    await expect(
-      page.getByRole("button", { name: /feature 클러스터 4건/ }),
-    ).toBeVisible();
-    await expect(page.getByText("Mock Park Area 1 - 1.2 km2")).toBeHidden();
+    const filter = page.getByTestId("kind-filter");
+    await filter.getByRole("button", { name: "공지", exact: true }).click();
+    await expect.poll(() => requests.clusterKinds.at(-1)).toEqual(["place", "event", "notice", "route"]);
+    await expect(page.getByText("0개 지역 · 0건 집계", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /이전 공원 경계/ })).toHaveCount(0);
+    expect(requests.adminDetail).toBe(0);
+    expect(requests.list).toBe(0);
   });
 
   test("키보드 — Tab으로 클러스터에 포커스하고 Enter로 확대한다", async ({
@@ -1072,125 +1020,69 @@ test.describe("/features map interactions", () => {
     await expect(panel.getByText("연결된 큐레이션이 없습니다.")).toHaveCount(0);
   });
 
-  test("price feature — 마커 현재 가격과 우측 price 패널 표시", async ({
-    page,
-  }) => {
-    await page.clock.setFixedTime(new Date("2026-06-26T15:01:00.000Z"));
-    const observedToday = "2026-06-26T15:00:00.000Z"; // 6/27 00:00 KST
-    const priceSummary = [
-      {
-        dataset_display_name: "OpiNet 유가",
-        dataset_key: "opinet_gas_station",
-        known_at: "2026-06-26T06:23:00.000Z",
-        observed_at: "2026-06-26T06:18:00.000Z",
-        price_domain: "opinet_gas_station",
-        product_key: "gasoline",
-        product_name: "휘발유",
-        provider: "kor-travel-transport",
-        provider_dataset_id: 201,
-        source_product_key: "B027",
-        source_product_name: "휘발유",
-        unit: "KRW/L",
-        value_number: 1820,
-      },
-      {
-        dataset_display_name: "OpiNet 유가",
-        dataset_key: "opinet_gas_station",
-        known_at: "2026-06-26T15:05:00.000Z",
-        observed_at: observedToday,
-        price_domain: "opinet_gas_station",
-        product_key: "diesel",
-        product_name: "경유",
-        provider: "kor-travel-transport",
-        provider_dataset_id: 201,
-        source_product_key: "D047",
-        source_product_name: "경유",
-        unit: "KRW/L",
-        value_number: 1650,
-      },
-      {
-        dataset_display_name: "OpiNet 유가",
-        dataset_key: "opinet_gas_station",
-        known_at: "2026-06-26T06:23:00.000Z",
-        observed_at: "2026-06-26T06:18:00.000Z",
-        price_domain: "opinet_gas_station",
-        product_key: "premium_gasoline",
-        product_name: "고급휘발유",
-        provider: "kor-travel-transport",
-        provider_dataset_id: 201,
-        source_product_key: "B034",
-        source_product_name: "고급휘발유",
-        unit: "KRW/L",
-        value_number: 2050,
-      },
-    ];
+  test("이전 응답이 섞여도 기존 장소만 지도와 표에 남고 유가나 구역을 조회하지 않는다", async ({ page }) => {
+    const legacyPrice = {
+      dataset_display_name: "OpiNet 유가",
+      dataset_key: "opinet_gas_station",
+      known_at: "2026-06-26T06:23:00.000Z",
+      observed_at: "2026-06-26T06:18:00.000Z",
+      price_domain: "opinet_gas_station",
+      product_key: "gasoline",
+      product_name: "휘발유",
+      provider: "kor-travel-transport",
+      provider_dataset_id: 201,
+      source_product_key: "B027",
+      source_product_name: "휘발유",
+      unit: "KRW/L",
+      value_number: 1820,
+    };
+
     const requests = await mockFeatureRoutes(page, {
-      adminDetail: makeAdminFeatureDetailResponse({
-        kind: "price",
-        name: "서울주유소 유가",
-      }),
       items: [
         makeAdminFeatureMapItem({
-          kind: "price",
-          marker_icon: "fuel",
-          name: "서울주유소 유가",
-          price_summary: priceSummary,
+          name: "기존 주유소", category: "06030300", marker_icon: "fuel",
+          price_summary: [legacyPrice], facility_type: "service_area", mountain_name: "이전 산",
         }),
-      ],
-      price: {
-        data: {
-          current: priceSummary,
-          feature_id: FEATURE_ID,
-          history: priceSummary,
-          is_stale: false,
-          latest_at: observedToday,
-        },
-        meta: makeMeta({ request_id: "e2e-feature-price-multi-product" }),
-      },
-    });
-
-    await page.goto("/features");
-    await expect(page.getByTestId("map-canvas-container")).toBeVisible();
-    await page
-      .getByTestId("kind-filter")
-      .getByRole("button", { name: "가격", exact: true })
-      .click();
-    await setMapZoom(page, 14, [126.978, 37.5665]);
-    await expect.poll(() => requests.list).toBeGreaterThanOrEqual(1);
-
-    await expect(page.getByText("휘 1,820")).toBeVisible();
-    await expect(page.getByText("경 1,650")).toBeVisible();
-    await expect(page.getByText("고 2,050")).toBeVisible();
-    const priceMarker = page.getByRole("button", { name: /서울주유소 유가/ });
-    await expect(priceMarker).toHaveCSS("width", "36px");
-    await expect(priceMarker).toContainText("휘 1,820 · 과거 6/26");
-    await expect(priceMarker).toContainText("경 1,650");
-    await expect(priceMarker).not.toContainText("경 1,650 · 과거");
-    await expect(priceMarker).toContainText("고 2,050 · 과거 6/26");
-
-    await page
-      .getByRole("button", { name: /서울주유소 유가.*휘 1,820/ })
-      .click();
-    const panel = page.getByTestId("feature-detail-panel");
-    await expect(panel).toBeVisible();
-    await expect.poll(() => requests.price).toBeGreaterThanOrEqual(1);
-    await expect(panel.getByTestId("feature-price-panel")).toBeVisible();
-    await expect(
-      panel
-        .getByTestId("feature-price-panel")
-        // ADR-088 triple identity 이후 current 줄은 dataset 신원까지 싣는다
-        // (`productLabel · datasetLabel · provider/price_domain 값`,
-        //  feature-price-panel.tsx). 이 spec만 dataset 조각이 빠진 옛 문구에 남아 있었다.
-        .getByText(
-          "휘발유 · OpiNet 유가 · opinet_gas_station · #201 · kor-travel-transport/opinet_gas_station 1,820",
-          { exact: true },
+        ...["price", "area", "weather"].map(kind =>
+          makeAdminFeatureMapItem({ kind, feature_id: "legacy-" + kind, name: "과거 자료 " + kind }),
         ),
-    ).toBeVisible();
-    await expect(panel.getByText("이력", { exact: true })).toBeVisible();
-    const graph = panel.getByRole("img", { name: "가격 이력 그래프" });
-    await expect(graph).toBeVisible();
-    await expect(graph.locator("circle")).toHaveCount(3);
-    await expect(graph.locator("polyline")).toHaveCount(0);
+      ],
+      adminDetail: makeAdminFeatureDetailResponse({
+        name: "기존 주유소", detail: { facility_info: { facility_type: "service_area", direction: "서울" } },
+      }),
+    });
+    await page.goto("/features");
+    await page.getByTestId("kind-filter").getByRole("button", { name: "장소", exact: true }).click();
+    await setMapZoom(page, 16, [126.978, 37.5665]);
+    const marker = page.getByRole("button", { name: "기존 주유소 (place)", exact: true });
+    await expect(marker).toBeVisible();
+    await expect(marker).not.toContainText(/1,?820|이전 산|휴게소/);
+    await expect(page.getByRole("button", { name: /과거 자료/ })).toHaveCount(0);
+    await marker.press("Enter");
+    const panel = page.getByTestId("feature-detail-panel");
+    await expect(panel.getByRole("heading", { name: "기존 주유소" })).toBeVisible();
+    await expect(panel.getByTestId("feature-price-panel")).toHaveCount(0);
+    await expect(panel.getByRole("heading", { name: "휴게소" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("tab", { name: "테이블", exact: true }).click();
+    const table = page.getByRole("table", { name: "이름순 feature" });
+    await expect(table.getByRole("cell", { name: "기존 주유소" })).toBeVisible();
+    await expect(table).not.toContainText(/과거 자료|이전 산|휴게소/);
+    expect(requests.retiredRequests).toEqual([]);
+  });
+
+  test("선택 뒤 상세 종류가 가격으로 바뀌어도 가격 요청 없이 별도 상세 링크만 제공한다", async ({ page }) => {
+    const requests = await mockFeatureRoutes(page, {
+      adminDetail: makeAdminFeatureDetailResponse({ kind: "price" }),
+    });
+    await page.goto("/features");
+    await setMapZoom(page, 16, [126.978, 37.5665]);
+    await page.getByRole("button", { name: MOCK_NAME + " (place)" }).press("Enter");
+    const panel = page.getByTestId("feature-detail-panel");
+    await expect(panel.getByText(/지도에서 다루지 않는 종류/)).toBeVisible();
+    await expect(panel.getByRole("link", { name: "상세 열기" })).toBeVisible();
+    await expect(panel.getByTestId("feature-price-panel")).toHaveCount(0);
+    expect(requests.retiredRequests).toEqual([]);
   });
 
   test("bbox list 5xx → destructive Alert(role=alert) error surface", async ({
@@ -1285,13 +1177,10 @@ test.describe("/features map interactions", () => {
   for (const width of [375, 1440]) {
     test(`${width}px 상세 키보드 진입·Escape·닫기는 원래 포커스로 복귀`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1000 });
-      await mockFeatureRoutes(page, {
-        adminDetail: makeAdminFeatureDetailResponse({ kind: "price", name: "서울주유소 유가" }),
-        items: [makeAdminFeatureMapItem({ kind: "price", marker_icon: "fuel", name: "서울주유소 유가", price_summary: makeFeaturePriceResponse().data.current })],
-      });
+      await mockFeatureRoutes(page);
       await page.goto("/features");
       await setMapZoom(page, 16, [126.978, 37.5665]);
-      const marker = page.getByRole("button", { name: /서울주유소 유가/ });
+      const marker = page.getByRole("button", { name: MOCK_NAME + " (place)" });
       const panel = page.getByTestId("feature-detail-panel");
       await marker.focus();
       await marker.press("Enter");
@@ -1307,7 +1196,7 @@ test.describe("/features map interactions", () => {
       await expect(marker).toBeFocused();
 
       await page.getByRole("tab", { name: "테이블", exact: true }).click();
-      const row = page.getByRole("row").filter({ hasText: "서울주유소 유가" });
+      const row = page.getByRole("row").filter({ hasText: MOCK_NAME });
       await row.focus();
       await row.press("Enter");
       const mapTab = page.getByRole("tab", { name: "지도", exact: true });

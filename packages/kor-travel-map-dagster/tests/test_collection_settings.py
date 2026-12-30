@@ -60,6 +60,32 @@ def test_catalogue_describes_exactly_the_defined_schedules() -> None:
         assert schedule.metadata["kortravel/default_cron"].value == DEFAULT_SCHEDULE_CRONS[name]
 
 
+def test_december_schedule_changes_match_the_approved_korean_times() -> None:
+    # 2026-12-23 승인표. API와 Dagster가 같은 상수를 잘못 바꿔도 발견한다.
+    # 국가유산 행사는 기존 저장 상태를 잇기 위해 이름만 monthly로 유지한다.
+    approved = {
+        "mois_localdata_source_sync_weekly_schedule": "10 22 * * 0",
+        "feature_place_mois_licenses_monthly_schedule": "20 10 18 * *",
+        "feature_place_krheritage_items_monthly_schedule": "25 2 7 * *",
+        "feature_event_krheritage_events_monthly_schedule": "5 4 * * 3",
+        "feature_place_mcst_culture_monthly_schedule": "25 2 8 * *",
+        "feature_place_standard_museums_monthly_schedule": "10 3 4 * *",
+        "feature_place_standard_tourist_attractions_monthly_schedule": "25 3 4 * *",
+        "feature_place_standard_traditional_markets_monthly_schedule": "10 3 5 * *",
+        "feature_place_standard_parking_lots_monthly_schedule": "10 3 6 * *",
+        "feature_place_standard_special_streets_monthly_schedule": "10 3 9 * *",
+        "feature_place_datagokr_seoul_bookstores_monthly_schedule": "20 3 9 * *",
+        "feature_place_khoa_beaches_monthly_schedule": "30 3 9 * *",
+    }
+    defined = {schedule.name: schedule for schedule in defs.schedules}
+    for name, cron in approved.items():
+        assert DEFAULT_SCHEDULE_CRONS[name] == cron, name
+        assert defined[name].cron_schedule == cron, name
+        assert defined[name].execution_timezone == "Asia/Seoul", name
+    # 산사태 예보는 Forest가 수집한다. Map에 같은 수집을 다시 등록하지 않는다.
+    assert not any("landslide" in name for name in defined)
+
+
 def test_cleanup_and_ordered_schedules_cannot_be_changed() -> None:
     locked = {spec.schedule for spec in CATALOG.specs if locked_reason(spec) is not None}
     assert locked == {spec.schedule for spec in CATALOG.specs if spec.kind == INTERNAL} | {

@@ -94,6 +94,7 @@ def action_principal(
     settings = _settings(request)
     return ActionPrincipal(
         actor=context.actor,
+        actor_name=context.actor_name,
         can_operate=context.actor != OPS_ACTOR,
         can_destructive=settings.admin_destructive_enabled,
         scopes=context.scopes,

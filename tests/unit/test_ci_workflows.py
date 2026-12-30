@@ -30,24 +30,49 @@ def _steps_by_name(job: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
+def _assert_only_cache_saves_conditional(job: dict[str, Any], names: set[str]) -> None:
+    """모든 검사와 설치는 무조건 실행하고, main 푸시의 캐시 저장만 조건을 허용한다."""
+    restore = "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+    steps = job["steps"]
+    reads = {s["id"]: s["with"] for s in steps if s.get("uses") == restore}
+    assert set(reads) == names
+    writes = [s for s in steps if "if" in s]
+    assert len(writes) == len(names)
+    for name in names:
+        expected = {
+            "uses": restore.replace("/restore@", "/save@"),
+            "if": (
+                "github.event_name == 'push' && github.ref == 'refs/heads/main' "
+                f"&& steps.{name}.outputs.cache-hit != 'true' "
+                f"&& steps.{name}.outputs.cache-primary-key != ''"
+            ),
+            "with": {
+                "path": reads[name]["path"],
+                "key": "${{ steps." + name + ".outputs.cache-primary-key }}",
+            },
+        }
+        assert expected in writes
+
+
 @pytest.mark.unit
 def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     workflow = yaml.safe_load(_read(".github/workflows/ci.yml"))
     jobs = workflow["jobs"]
 
     unit = jobs["unit"]
-    # 버전 반복은 없다 — 모든 단계가 조건 없이 돈다. required check 이름은 `unit-gate`가 낸다.
+    # 버전 반복은 없다. 모든 검사가 조건 없이 돈다. required check 이름은 `unit-gate`가 낸다.
     assert unit["name"] == "pytest unit run (main · dagster)"
     assert "strategy" not in unit
-    assert all("if" not in step for step in unit["steps"])
+    _assert_only_cache_saves_conditional(unit, {"npm_archive", "pip_archive"})
     unit_steps = _steps_by_name(unit)
     node_setup = unit_steps["Set up Node 26.15.1"]
     assert node_setup["uses"] == "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
     assert node_setup["with"] == {
         "node-version": "26.15.1",
-        "cache": "npm",
-        "cache-dependency-path": "package-lock.json",
+        "package-manager-cache": False,
     }
+    npm = next(step for step in unit["steps"] if step.get("id") == "npm_archive")
+    assert "hashFiles('package-lock.json')" in npm["with"]["key"]
     assert unit_steps["Install Next env parser for unit tests"]["run"] == (
         "npx --yes npm@12.2.3 ci --workspaces=false --omit=dev "
         "--ignore-scripts --no-audit --no-fund"
@@ -210,14 +235,18 @@ def test_api_tests_are_split_without_losing_tests_or_the_coverage_gate() -> None
     assert api["strategy"]["fail-fast"] is False
     # 조각 job은 무엇도 기다리지 않고, 조건도 없다.
     assert not {"needs", "if"} & set(api)
-    assert all("if" not in step for step in api["steps"])
+    _assert_only_cache_saves_conditional(api, {"pip_archive"})
 
     # 설치가 unit과 갈리면 importorskip 시험이 조용히 빠진다. node는 unit 전용이다.
     def installs(job: dict[str, Any], before: str) -> list[dict[str, Any]]:
         steps = job["steps"]
         stop = [step.get("name") for step in steps].index(before)
         node_only = {"Set up Node 26.15.1", "Install Next env parser for unit tests"}
-        return [step for step in steps[:stop] if step.get("name") not in node_only]
+        return [
+            step
+            for step in steps[:stop]
+            if step.get("name") not in node_only and step.get("id") != "npm_archive"
+        ]
 
     assert installs(api, "common 시험 조각 도구") == installs(unit, "Run unit + lint tests")
 
@@ -232,7 +261,7 @@ def test_api_tests_are_split_without_losing_tests_or_the_coverage_gate() -> None
     assert gate["name"] == "pytest"
     assert gate["needs"] == ["unit", "api"]
     assert gate["if"] == "${{ !cancelled() }}"
-    assert all("if" not in step for step in gate["steps"])
+    _assert_only_cache_saves_conditional(gate, {"pip_archive"})
     gate_steps = _steps_by_name(gate)
     verdict = gate_steps["unit · api 결과 판정"]
     assert verdict["uses"].startswith(f"{_COMMON_REPOSITORY}/.github/actions/gate@")

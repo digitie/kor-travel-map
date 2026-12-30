@@ -185,16 +185,17 @@ it("서버 집계 상한 위에서는 지역을 분리하고 클릭 확대는 17
   expect(map.easeTo).toHaveBeenCalledWith(expect.objectContaining({ zoom: 17 }), expect.objectContaining({ featureExpansion: expect.any(Object) }));
 });
 
-it("장소·교통·가격의 실제 크기와 가격 정보를 유지하며 같은 ID와 도형에 점을 겹치지 않는다", async () => {
+it("기존 교통시설도 일반 장소로 표시하고 같은 ID와 도형에 점을 겹치지 않는다", async () => {
   const { store, map } = fixture(16);
   const point = { feature_id: "a", kind: "place", name: "장소", lon: 127, lat: 37 };
+  const stationWithHistory = {
+    ...point, feature_id: "c", name: "주유소", lon: 127.4, category: "06030300",
+    price_summary: [{ product_key: "gasoline", value_number: 1820, unit: "KRW/L" }],
+  };
   const features: ClusterFeatureInput[] = [
     point, point,
     { ...point, feature_id: "b", name: "역", lon: 127.2, category: "06030300" },
-    { ...point, feature_id: "c", name: "주유소", lon: 127.4, kind: "price", price_summary: [{
-      provider: "kor-travel-transport", product_key: "gasoline", price_domain: "opinet_gas_station",
-      unit: "KRW/L", value_number: 1820, observed_at: "2026-07-27T00:00:00Z",
-    }] },
+    stationWithHistory,
     { ...point, feature_id: "d", name: "공원", kind: "area", geometry: {
       type: "Polygon", coordinates: [[[127, 37], [127, 38], [128, 37], [127, 37]]],
     } },
@@ -205,9 +206,11 @@ it("장소·교통·가격의 실제 크기와 가격 정보를 유지하며 같
   const place = await screen.findByRole("button", { name: "장소 (place)" });
   expect([place.style.width, place.style.fontSize]).toEqual(["33px", "19.5px"]);
   const station = screen.getByRole("button", { name: "역 (place)" });
-  expect([station.style.width, station.style.fontSize]).toEqual(["36px", "21px"]);
-  const price = screen.getByRole("button", { name: /주유소.*휘 1,820/ });
-  expect(price.style.width).toBe("36px");
+  expect([station.style.width, station.style.fontSize]).toEqual(["33px", "19.5px"]);
+  const fuel = screen.getByRole("button", { name: "주유소 (place)" });
+  expect(fuel.style.width).toBe(place.style.width);
+  expect(fuel.textContent).toContain("주유소");
+  expect(fuel.textContent).not.toMatch(/1,?820/);
   expect(screen.getAllByRole("button").map(node => node.dataset.featureId).sort())
     .toEqual(["a", "b", "c", "d"]);
   const source = map.getSource("kor-feature-clusters");
@@ -262,7 +265,7 @@ it("서버 단일 건은 지역 키 대신 실제 Feature를 선택하고 이동
   const button = await screen.findByRole("button", { name: "청주공항 (place)" });
   expect(screen.getAllByRole("button")).toHaveLength(1);
   expect(button.dataset.featureId).toBe("poi-1");
-  expect([button.style.width, button.style.fontSize, button.tabIndex]).toEqual(["36px", "21px", 0]);
+  expect([button.style.width, button.style.fontSize, button.tabIndex]).toEqual(["33px", "19.5px", 0]);
   button.focus();
   fireEvent.click(button);
   expect(select.mock.calls).toEqual([["poi-1"]]);
