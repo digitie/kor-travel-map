@@ -70,6 +70,7 @@ from dagster import (
 
 from .file_registry_hooks import record_mois_source_download
 from .maintenance import MAINTENANCE_RETRY_POLICY
+from .ops_telemetry import mark_run_without_map_client
 from .provider_fetchers import (
     ProviderCredentialMissing,
     provider_call_retry_budget,
@@ -830,6 +831,7 @@ def mois_source_sync_retry_delay(attempt: int) -> float:
 )
 def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, object]:
     """LOCALDATA 인허가 파일을 받아 MOIS 소스 DB를 갱신한다(Phase A)."""
+    mark_run_without_map_client(context)
     settings = KorTravelMapSettings()
     config = cast(Mapping[str, object], context.op_config)
 

@@ -41,6 +41,7 @@ from dagster import (
     op,
 )
 
+from .ops_telemetry import mark_run_without_map_client
 from .run_priority import run_priority_tags
 from .schedule_factory import map_schedule
 
@@ -108,6 +109,7 @@ async def detect_manual_provider_dedup_candidates_op(
 ) -> dict[str, object]:
     """탐지 op — 훑은 범위를 case 유무와 무관하게 metadata로 노출한다."""
 
+    mark_run_without_map_client(context)
     settings = KorTravelMapSettings()
     outcome = await run_manual_provider_dedup_detection(
         settings, run_id=context.run_id
