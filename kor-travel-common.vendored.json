@@ -1,6 +1,6 @@
 {
   "schema": "kor-travel-common.vendored.v1",
-  "common_commit": "06c584f6d889920cc1ac115fda8741d6b702e321",
+  "common_commit": "f7859f38624430f0a101bb69ff90ea9930060ec4",
   "copies": [
     {"path": "scripts/_common/ci_changed_paths.py", "source": "tools/ci_changed_paths.py", "sha256": "913f026bb2e151c3309f9afa0eb651754b53d004f2137662beffd6a4bfa598da", "referenced_by": []}
   ]
