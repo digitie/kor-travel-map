@@ -262,6 +262,11 @@ def test_browser_key_requires_its_site_and_never_substitutes_for_internal_auth()
         {},
         {"Origin": "null"},
         {"Origin": site + ".invalid", "Referer": site + "/"},
+        {"Origin": site + "/view", "Referer": site + "/"},
+        {"Origin": site + "?page=1"},
+        {"Origin": site + "\\extra"},
+        {"Referer": site + "\\extra"},
+        {"Referer": site + "/view#fragment"},
         {"Referer": site + "@other.example/page"},
         {"Referer": site + ":8080/map"},
     ):

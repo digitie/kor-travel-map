@@ -1188,6 +1188,14 @@ async def require_public_api_key(request: Request) -> None:
     try:
         if keys is None:
             raise ApiKeyRejected("unavailable", retry_after=5)
+        # Origin은 경로가 없는 단일 출처다. Referer만 경로를 포함할 수 있다.
+        # 경로나 역슬래시를 잘라 낸 뒤 허용 사이트로 오인하지 않도록 원형을 확인한다.
+        origin = request.headers.get("origin")
+        if origin is not None:
+            if origin != "null" and not re.fullmatch(r"https?://[^/?#\\,@\s]+", origin, re.I):
+                raise keys.reject("site")
+        elif re.search(r"[\\\s#]", request.headers.get("referer", "")):
+            raise keys.reject("site")
         EXTERNAL_READ.check(request, keys)
     except ApiKeyRejected as rejected:
         raise _public_key_error(rejected) from None
