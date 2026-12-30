@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -28,6 +29,8 @@ from kortravelmap.infra.provider_refresh_policy_repo import list_operation_refre
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from kortravelmap.api.dagster_graphql import repository_connection
 
 if TYPE_CHECKING:
     import httpx
@@ -140,20 +143,23 @@ class _ReadyTarget:
     target: _Target | None = None
 
 
-def _ready_target(
-    graphql: MapDagsterGraphQL, response: dict[str, Any], name: str,
-) -> _Target | None:
-    if response.get("errors"):
-        return None
-    try:
-        nodes = response["data"]["repositoriesOrError"]["nodes"]
-        repository, = (
-            node for node in nodes if node["location"]["name"] == graphql.location
-            and node["name"] == graphql.repository
-        )
-        return _index(repository["schedules"]).get(name)
-    except (KeyError, TypeError, ValueError):
-        return None
+async def _collection_query(
+    graphql: MapDagsterGraphQL, document: str, variables: dict[str, object],
+    ready: _ReadyTarget | None = None,
+) -> dict[str, Any]:
+    """공용 일정·감지기 조회에는 Map 저장소 한 건만 연결한다."""
+    if "RepositoryConnection" not in document:
+        return await graphql.common_graphql(document, variables)
+    # 공용 파서의 응답 필드명만 원래 문서에서 얻는다. 그 문서는 전송하지 않는다.
+    match = re.match(r"\s*query\s+(OpsServerSchedules|OpsSensors)\s*\{\s*(\w+)\s*\{", document)
+    if not match:
+        raise DagsterUnavailable("UNKNOWN_COLLECTION_QUERY")
+    operation, field = match.groups()
+    repository = await graphql.collection_repository("Kt" + operation)
+    if ready is not None and operation == "OpsServerSchedules":
+        # ready가 메타데이터를 확인하는 바로 그 응답에서 실행 범위도 읽는다.
+        ready.target = _index(repository["schedules"]).get(ready.name)
+    return {"data": {field: repository_connection(repository)}}
 
 
 def _policy_problem(
@@ -245,16 +251,15 @@ def build_map_collections(
         pending.set(ready)
         return guard
 
+    async def read_graphql(document: str, variables: dict[str, object]) -> dict[str, Any]:
+        return await _collection_query(graphql, document, variables)
+
     async def apply_graphql(document: str, variables: dict[str, object]) -> dict[str, Any]:
         ready = pending.get()
-        if ready is None or "query OpsServerSchedules" not in document:
-            return await graphql.common_graphql(document, variables)
-        pending.set(None)
-        # ready가 메타데이터를 확인하는 바로 그 응답에서 실행 범위도 읽는다.
-        document = document.replace("schedules {", "schedules { tags { key value }", 1)
-        response = await graphql.common_graphql(document, variables)
-        ready.target = _ready_target(graphql, response, ready.name)
-        return response
+        if ready is not None and "query OpsServerSchedules" in document:
+            pending.set(None)
+            return await _collection_query(graphql, document, variables, ready)
+        return await read_graphql(document, variables)
 
     async def alert(_location: str) -> None:
         if on_failure is not None:
@@ -278,7 +283,7 @@ def build_map_collections(
     console = CollectionConsole(
         CATALOG,
         location=graphql.location,
-        graphql=graphql.common_graphql,
+        graphql=read_graphql,
         engine=lambda: engine,
         settings_table=dagster_schedule_settings,
         load_tables=collection_load_table_pair,

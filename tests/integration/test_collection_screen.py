@@ -60,7 +60,21 @@ class _Dagster:
     documents: list[str] = field(default_factory=list)
 
     async def respond(self, request: httpx.Request) -> httpx.Response:
-        query = json.loads(request.content)["query"]
+        body = json.loads(request.content)
+        query = body["query"]
+        assert "repositoriesOrError" not in query
+        if "repositoryOrError" in query:
+            assert "repositoryOrError(repositorySelector: $repositorySelector)" in query
+            assert body["variables"]["repositorySelector"] == {
+                "repositoryLocationName": _LOCATION, "repositoryName": _REPOSITORY,
+            }
+        if "runsOrError" in query:
+            filters = [v for v in body["variables"].values() if isinstance(v, dict)]
+            assert len(filters) == query.count("runsOrError")
+            for run_filter in filters:
+                assert {"key": ".dagster/repository", "value": f"{_REPOSITORY}@{_LOCATION}"} in (
+                    run_filter["tags"]
+                )
         self.documents.append(query)
         return httpx.Response(200, json={"data": await self._data(query)})
 
@@ -71,16 +85,22 @@ class _Dagster:
             settings = await read_schedule_settings(self.engine)
             self.loaded = {name: (row.cron, row.revision) for name, row in settings.items()}
             return {"change": {"locationOrLoadError": {"__typename": "RepositoryLocation"}}}
+        repository = {
+            "__typename": "Repository", "name": _REPOSITORY, "location": {"name": _LOCATION},
+        }
         if "KtOpsScheduleTargets" in query:
-            return {"repositoryOrError": {"__typename": "Repository", "schedules": [
+            return {"repositoryOrError": {**repository, "schedules": [
                 {"name": name, "pipelineName": _job(name), "tags": []}
                 for name in DEFAULT_SCHEDULE_CRONS
             ]}}
-        if "OpsServerSchedules" in query:
-            return {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [{
-                "name": _REPOSITORY, "location": {"name": _LOCATION},
+        if "KtOpsServerSchedules" in query:
+            assert "pipelineName tags { key value }" in query
+            return {"repositoryOrError": {
+                **repository, "jobs": [],
                 "schedules": [self._schedule(name) for name in DEFAULT_SCHEDULE_CRONS],
-            }]}}
+            }}
+        if "KtOpsSensors" in query:
+            return {"repositoryOrError": {**repository, "sensors": []}}
         if "OpsActiveRuns" in query:
             return {"runs": {"__typename": "Runs", "results": []}}
         return {}
@@ -448,8 +468,8 @@ async def test_policy_matches_the_loaded_definition(
                 del row["pipelineName"]
             elif "scope" in case:
                 row["tags"] = [scope]
-        elif "schedules { tags" in query:
-            rows = response["repositoriesOrError"]["nodes"][0]["schedules"]
+        elif "KtOpsServerSchedules" in query:
+            rows = response["repositoryOrError"]["schedules"]
             row = next(r for r in rows if r["name"] == _PLACE)
             if case == "scope_changed":
                 row["tags"] = [dict(scope, value=json.dumps([{"dataset_key": "museums"}]))]
@@ -481,3 +501,76 @@ async def test_policy_matches_the_loaded_definition(
     assert response.json()["code"] == expected
     assert not saved
     assert not screen.dagster.reloads
+
+
+@pytest.mark.parametrize("operation", ["KtOpsScheduleTargets", "KtOpsServerSchedules"])
+@pytest.mark.parametrize("fault", ["repository", "location", "type", "partial"])
+async def test_wrong_repository_never_permits_save(
+    screen: _Screen, monkeypatch: pytest.MonkeyPatch, operation: str, fault: str,
+) -> None:
+    original = MapDagsterGraphQL.common_graphql
+
+    async def reply(
+        client: MapDagsterGraphQL, document: str, variables: dict[str, object],
+    ) -> dict[str, Any]:
+        payload = await original(client, document, variables)
+        if operation not in document:
+            return payload
+        repo = payload["data"]["repositoryOrError"]
+        if fault == "repository":
+            repo["name"] = "other"
+        elif fault == "location":
+            repo["location"]["name"] = "other"
+        elif fault == "type":
+            repo["__typename"] = "RepositoryNotFoundError"
+        else:
+            payload["errors"] = [{"message": "partial"}]
+        return payload
+
+    monkeypatch.setattr(MapDagsterGraphQL, "common_graphql", reply)
+    refused = await screen.save(_CHANGED, 0)
+    assert refused.status_code == 409
+    expected = (
+        "COLLECTION_POLICY_UNAVAILABLE" if operation == "KtOpsScheduleTargets"
+        else "LOCATION_LOAD_FAILED"
+    )
+    assert refused.json()["code"] == expected
+    assert not await read_schedule_settings(screen.engine)
+    assert screen.dagster.reloads == 0
+
+
+async def test_concurrent_saves_compare_their_own_ready_targets(
+    screen: _Screen, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    from contextvars import ContextVar
+
+    stale = ContextVar("stale", default=False)
+    both = asyncio.Barrier(2)
+    original = _Dagster._data
+
+    async def reply(client: _Dagster, query: str) -> dict[str, Any]:
+        data = await original(client, query)
+        if "KtOpsScheduleTargets" in query:
+            if stale.get():
+                rows = data["repositoryOrError"]["schedules"]
+                next(r for r in rows if r["name"] == _PLACE)["pipelineName"] = "other"
+            await both.wait()
+        return data
+
+    async def states(_session: object) -> dict[str, dict[str, bool]]:
+        return {_job(_PLACE): {"museums": False}, "other": {"parks": True}}
+
+    async def save(changed: bool) -> str:
+        stale.set(changed)
+        response = await screen.save(_CHANGED, 0)
+        assert response.status_code == 409
+        return str(response.json()["code"])
+
+    monkeypatch.setattr(_Dagster, "_data", reply)
+    monkeypatch.setattr("kortravelmap.api.ops_collections.list_operation_refresh_states", states)
+    async with asyncio.timeout(12):
+        failures = await asyncio.gather(save(True), save(False))
+    assert failures == ["COLLECTION_POLICY_UNAVAILABLE", "COLLECTION_POLICY_OFF"]
+    assert not await read_schedule_settings(screen.engine)
+    assert screen.dagster.reloads == 0
