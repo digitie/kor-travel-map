@@ -29,6 +29,7 @@ Dagster GraphQL 경로는 이 모듈 하나다.
 from __future__ import annotations
 
 import logging
+import re
 from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -57,7 +58,7 @@ logger = logging.getLogger("kortravelmap.api.ops_dagster")
 
 #: ``runsOrError(filter:)``를 보내는 operation — ``_inject_run_scope``가 좁힌다.
 RUN_FILTER_OPERATIONS: Final[frozenset[str]] = frozenset(
-    {"KtOpsRunsUpdatedSince", "KtOpsRunsByTag"}
+    {"KtOpsRunsUpdatedSince", "KtOpsRunsByTag", "KtOpsActiveRuns"}
 )
 
 #: ``launchIdempotentRun`` 미지원 webserver에서 같은 요청 식별자를 찾는 run tag.
@@ -97,7 +98,45 @@ MAP_OPERATIONS: Final[Mapping[str, str]] = {
 query KtOpsScheduleTargets($repositorySelector: RepositorySelector!) {
   repositoryOrError(repositorySelector: $repositorySelector) {
     __typename
-    ... on Repository { schedules { name pipelineName tags { key value } } }
+    ... on Repository {
+      name location { name }
+      schedules { name pipelineName tags { key value } }
+    }
+  }
+}
+""",
+    "KtOpsServerSchedules": """
+query KtOpsServerSchedules($repositorySelector: RepositorySelector!) {
+  repositoryOrError(repositorySelector: $repositorySelector) {
+    __typename
+    ... on Repository {
+      name location { name }
+      jobs { name tags { key value } runTags { key value } }
+      schedules {
+        name cronSchedule executionTimezone pipelineName tags { key value }
+        scheduleState { status }
+        metadataEntries { label ... on TextMetadataEntry { text } }
+      }
+    }
+  }
+}
+""",
+    "KtOpsActiveRuns": """
+query KtOpsActiveRuns($filter: RunsFilter!) {
+  runs: runsOrError(filter: $filter, limit: 100) {
+    __typename
+    ... on Runs { results { runId pipelineName startTime tags { key value } } }
+  }
+}
+""",
+    "KtOpsSensors": """
+query KtOpsSensors($repositorySelector: RepositorySelector!) {
+  repositoryOrError(repositorySelector: $repositorySelector) {
+    __typename
+    ... on Repository {
+      name location { name }
+      sensors { name sensorState { status } }
+    }
   }
 }
 """,
@@ -478,13 +517,16 @@ class MapDagsterGraphQL:
         """
         if operation not in RUN_FILTER_OPERATIONS:
             return variables
-        filt = dict(variables.get("filter") or {})
+        return {**variables, "filter": self._repository_filter(variables.get("filter") or {})}
+
+    def _repository_filter(self, value: Mapping[str, Any]) -> dict[str, Any]:
+        filt = dict(value)
         tag = {"key": REPOSITORY_RUN_TAG_KEY, "value": f"{self.repository}@{self.location}"}
         tags = [t for t in filt.get("tags") or [] if isinstance(t, dict)]
         if tag not in tags:
             tags.append(tag)
         filt["tags"] = tags
-        return {**variables, "filter": filt}
+        return filt
 
     # common ``execute_run_action``용 (문서, 변수) → payload -------------------
     def run_action_graphql(self) -> GraphQL:
@@ -528,10 +570,21 @@ class MapDagsterGraphQL:
         return call
 
     async def common_graphql(self, document: str, variables: dict[str, object]) -> dict[str, Any]:
-        """공용 수집 화면이 주는 문서를 보내고 응답 본문을 그대로 돌려준다.
-
-        문서는 공용 코드만 만들고, 일부만 성공한 응답도 공용 코드가 가려낸다.
-        """
+        """공용 수집 화면의 실행 조회도 Map 저장소로 좁힌다."""
+        if document.startswith("query OpsActiveRuns "):
+            document = MAP_OPERATIONS["KtOpsActiveRuns"]
+            variables = {"filter": {"statuses": ["STARTING", "STARTED", "CANCELING"]}}
+        if "runsOrError" in document:
+            # 한 요청에 묶인 각 job과 시간대의 필터를 보존하면서 저장소 태그를 더한다.
+            names = re.findall(r"runsOrError\(filter:\s*\$(\w+)", document)
+            if len(names) != document.count("runsOrError"):
+                raise DagsterUnavailable("UNKNOWN_RUN_FILTER")
+            variables = dict(variables)
+            for name in names:
+                value = variables.get(name)
+                if not isinstance(value, dict):
+                    raise DagsterUnavailable("MISSING_RUN_FILTER")
+                variables[name] = self._repository_filter(value)
         payload = await self._post(
             document, variables, None, wait_seconds=_COLLECTION_TIMEOUT_SECONDS
         )
@@ -539,17 +592,26 @@ class MapDagsterGraphQL:
             raise DagsterUnavailable("BAD_JSON")
         return payload
 
+    async def collection_repository(self, operation: str) -> dict[str, Any]:
+        """요청과 응답 양쪽에서 Map 코드 위치와 저장소를 확인한다."""
+        selector = {"repositoryName": self.repository, "repositoryLocationName": self.location}
+        payload = await self.common_graphql(
+            MAP_OPERATIONS[operation], {"repositorySelector": selector},
+        )
+        data = payload.get("data")
+        repo = data.get("repositoryOrError") if isinstance(data, dict) else None
+        if (
+            payload.get("errors") or not isinstance(repo, dict)
+            or repo.get("__typename") != "Repository" or repo.get("name") != self.repository
+            or not isinstance(location := repo.get("location"), dict)
+            or location.get("name") != self.location
+        ):
+            raise DagsterUnavailable("REPOSITORY_UNAVAILABLE")
+        return repo
+
     async def schedule_targets(self) -> list[dict[str, Any]]:
         """Map 일정마다 ``name``, ``pipelineName``, ``tags``."""
-        data = await self.execute(
-            "KtOpsScheduleTargets",
-            {"repositorySelector": {
-                "repositoryName": self.repository, "repositoryLocationName": self.location,
-            }},
-        )
-        repository = data.get("repositoryOrError") or {}
-        if repository.get("__typename") != "Repository":
-            raise DagsterUnavailable("REPOSITORY_UNAVAILABLE")
+        repository = await self.collection_repository("KtOpsScheduleTargets")
         return list(repository["schedules"])
 
     # 멱등 실행 ----------------------------------------------------------------

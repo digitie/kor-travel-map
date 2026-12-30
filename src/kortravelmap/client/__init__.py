@@ -249,9 +249,6 @@ from kortravelmap.infra.feature_repo import (
     get_notice_snapshot_watermark as repo_get_notice_snapshot_watermark,
 )
 from kortravelmap.infra.feature_repo import (
-    list_primary_place_locator as repo_list_primary_place_locator,
-)
-from kortravelmap.infra.feature_repo import (
     load_authoritative_notice_snapshot as repo_load_authoritative_notice_snapshot,
 )
 from kortravelmap.infra.feature_repo import (
@@ -454,7 +451,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
     from kortravelmap.core.dedup import DedupCandidate, DedupInput, DedupMatch
-    from kortravelmap.dto import Address, FeatureBundle, SourceLink, SourceRecord
+    from kortravelmap.dto import FeatureBundle, SourceLink, SourceRecord
     from kortravelmap.dto.geo_dataset import DatasetRef, GeoLoadContext
     from kortravelmap.dto.price import PriceValue
     from kortravelmap.geocoding import AddressResolver, ReverseGeocoder
@@ -3953,31 +3950,6 @@ class AsyncKorTravelMapClient:
                 session,
                 membership=membership,
                 next_run_after=next_run_after,
-            )
-
-    async def list_primary_place_locator(
-        self,
-        *,
-        provider: str,
-        dataset_key: str,
-        source_entity_type: str,
-    ) -> list[tuple[str, str, float, float, Address]]:
-        """primary place feature의 ``(source_entity_id, feature_id, lon, lat, region)`` 전량.
-
-        read 전용(#547). ``region``은 place의 지역 코드만 담은 ``Address``다.
-
-        ``(provider, dataset_key, source_entity_type)`` primary source이고 좌표가 있는
-        place feature를 provider 파생 자연키(``source_entity_id``)와 함께 반환한다.
-        호출자(Dagster 휴게소 유가 asset)가 이 목록으로 휴게소명·노선·방향 자연키 →
-        (feature_id, 좌표) locator를 구성해 lon/lat 없는 유가 record가 place 좌표·
-        ``parent_feature_id``를 상속하게 한다(geocoding 미경유 — 좌표 출처는 place).
-        """
-        async with self._session_factory() as session:
-            return await repo_list_primary_place_locator(
-                session,
-                provider=provider,
-                dataset_key=dataset_key,
-                source_entity_type=source_entity_type,
             )
 
     # ─── price values (T-price) ───────────────────────────────────────────────

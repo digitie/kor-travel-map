@@ -179,15 +179,73 @@ def test_external_key_cannot_enter_internal_routes() -> None:
 
 
 @pytest.mark.parametrize(
+    ("values", "query", "missing"),
+    [
+        ([], False, True),
+        ([""], False, True),
+        (["  "], False, True),
+        ([], True, True),
+        (["unknown-key"], False, False),
+        (["unknown-key"], True, False),
+    ],
+)
+def test_public_key_preserves_map_unauthorized_problem(
+    values: list[str], query: bool, missing: bool
+) -> None:
+    app = _app(_settings())
+    use_public_api_keys(app, ISSUED)
+    response = TestClient(app).get(
+        "/v1/categories",
+        headers=[(auth.PUBLIC_API_KEY_HEADER, value) for value in values],
+        params={"key": ISSUED} if query else {},
+    )
+    message = (
+        "유효한 X-Kor-Travel-Map-Api-Key 헤더가 필요합니다."
+        if missing
+        else "Map 공개 API 키가 유효하지 않습니다."
+    )
+    assert response.status_code == 401
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert "retry-after" not in response.headers
+    assert response.json() == {
+        "type": "https://kor-travel-map/errors/unauthorized",
+        "title": message,
+        "status": 401,
+        "detail": message,
+        "code": "UNAUTHORIZED",
+        "request_id": response.headers["x-request-id"],
+        "errors": [],
+    }
+
+
+@pytest.mark.parametrize("values", [(ISSUED, ISSUED), (ISSUED, "other"), ("", " ")])
+def test_duplicate_public_key_headers_stay_rejected(values: tuple[str, str]) -> None:
+    app = _app(_settings())
+    use_public_api_keys(app, ISSUED, per_minute=1)
+    client = TestClient(app)
+    rejected = client.get(
+        "/v1/categories",
+        headers=[(auth.PUBLIC_API_KEY_HEADER, value) for value in values],
+        params={"key": ISSUED},
+    )
+    assert rejected.status_code == 401
+    assert rejected.json()["code"] == "API_KEY_INVALID"
+    assert ISSUED not in rejected.text
+    # 거절한 요청은 승인 한도를 차감하지 않는다.
+    allowed = client.get("/v1/categories", headers={auth.PUBLIC_API_KEY_HEADER: ISSUED})
+    assert allowed.status_code == 200
+
+
+@pytest.mark.parametrize(
     ("conditions", "status", "code", "retry"),
     [
-        ({"expires_at": datetime(2020, 1, 1, tzinfo=UTC)}, 401, None, False),
-        ({"per_minute": 1}, 429, None, True),
-        ({"sites": ["https://example.com"]}, 403, None, False),
+        ({"expires_at": datetime(2020, 1, 1, tzinfo=UTC)}, 401, "API_KEY_EXPIRED", False),
+        ({"per_minute": 1}, 429, "RATE_LIMITED", True),
+        ({"sites": ["https://example.com"]}, 403, "API_KEY_SITE_FORBIDDEN", False),
     ],
 )
 def test_key_conditions_answer_in_the_map_error_shape(
-    conditions: dict[str, Any], status: int, code: str | None, retry: bool
+    conditions: dict[str, Any], status: int, code: str, retry: bool
 ) -> None:
     app = _app(_settings())
     use_public_api_keys(app, ISSUED, **conditions)
@@ -199,7 +257,7 @@ def test_key_conditions_answer_in_the_map_error_shape(
     last = answers[-1]
     assert last.status_code == status, last.text
     assert last.headers["content-type"].startswith("application/problem+json")
-    assert last.json()["code"]
+    assert last.json()["code"] == code
     assert ISSUED not in last.text
     assert ("retry-after" in last.headers) is retry
 
@@ -208,6 +266,7 @@ def test_unread_key_list_is_503_but_server_key_still_reads() -> None:
     client = TestClient(_app(_settings()))
     refused = client.get("/v1/categories", headers={auth.PUBLIC_API_KEY_HEADER: ISSUED})
     assert refused.status_code == 503
+    assert refused.json()["code"] == "API_KEY_UNAVAILABLE"
     assert int(refused.headers["retry-after"]) > 0
     served = client.get(
         "/v1/categories", headers={auth.SERVICE_TOKEN_HEADER: _token("service_token")}

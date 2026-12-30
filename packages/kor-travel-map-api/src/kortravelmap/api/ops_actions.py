@@ -66,7 +66,7 @@ from uuid import UUID
 
 from kortravelcommon import dagster_ops
 from kortravelcommon.ops import dagster_actions
-from kortravelcommon.ops.action_handler import ActionAccess, ActionDecision
+from kortravelcommon.ops.action_handler import ActionAccess, ActionDecision, shown_effect
 from kortravelcommon.ops.action_store import (
     REPLAY_HEADERS,
     ActionRecord,
@@ -233,6 +233,7 @@ class ActionPrincipal:
     scopes: frozenset[str] = frozenset({"ops:read"})
     #: 세션의 기준 역할(위계를 펼친 집합).
     roles: frozenset[str] = ALL_ROLES
+    actor_name: str | None = None
 
     def role_allows(self, spec: ActionSpec) -> bool:
         if not self.can_operate or self.actor == OPS_ACTOR or OPERATOR not in self.roles:
@@ -247,7 +248,7 @@ class ActionPrincipal:
         )
         return ActionAccess(
             self.actor, self.scopes, names, tiers=MAP_ACTION_TIERS,
-            all_actors=ADMIN in self.roles,
+            actor_name=self.actor_name, all_actors=ADMIN in self.roles,
         )
 
 
@@ -1068,6 +1069,14 @@ class ActionHttpResult:
     problem: bool = False
 
 
+def _outcome_effect(record: ActionRecord) -> dict[str, Any] | None:
+    """이력용 계정 이름을 빼고 최초 실행 때와 같은 동작 결과를 돌려준다."""
+    effect = shown_effect(record)
+    if effect is None or "actor_name" not in effect:
+        return effect
+    return {key: value for key, value in effect.items() if key != "actor_name"}
+
+
 def _meta(request_id: str, started: float) -> dict[str, Any]:
     return {
         "request_id": request_id,
@@ -1344,6 +1353,7 @@ class OpsActionService:
                             title=_TITLES["rejected"])
         begin = await self.store.begin(
             actor=principal.actor,
+            actor_name=principal.actor_name,
             action_id=action_id,
             body=req.model_dump(mode="json"),
             # 미리보기(dry-run)는 효과가 없어 tier 0으로 남긴다(common router와 같은 규칙).
@@ -1392,7 +1402,7 @@ class OpsActionService:
         result = HandlerResult(
             record.result or "unknown",  # type: ignore[arg-type]
             record.http_status or result_http_status(record.result or "unknown"),
-            record.effect,
+            _outcome_effect(record),
             record.reason_code,
         )
         req = OpsActionRequest(
@@ -1480,7 +1490,7 @@ class OpsActionService:
             result=record.result,
             http_status=record.http_status,
             reason_code=record.reason_code,
-            effect=record.effect,
+            effect=_outcome_effect(record),
             attempt=record.attempt,
             request_id=record.request_id,
             created_at=record.created_at,
@@ -1632,7 +1642,7 @@ class OpsActionService:
                     result=HandlerResult(
                         resolved.result,  # type: ignore[arg-type]
                         resolved.http_status or result_http_status(resolved.result),
-                        resolved.effect,
+                        _outcome_effect(resolved),
                         resolved.reason_code,
                     ),
                     request_id=request_id,
@@ -1774,7 +1784,7 @@ class OpsActionService:
             action=record.action,
             target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
             result=record.result or "unknown",
-            effect=record.effect,
+            effect=_outcome_effect(record),
             reason_code=record.reason_code,
         )
         return ActionHttpResult(

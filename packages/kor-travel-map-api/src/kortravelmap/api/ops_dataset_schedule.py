@@ -76,13 +76,13 @@ class DatasetScheduleIndex:
     by_operation_key: dict[str, DatasetScheduleState]
 
     def with_settings(self, settings: Mapping[str, ScheduleSetting]) -> DatasetScheduleIndex:
-        """화면에서 늘린 주기를 더한다. 신선도 기준이 늘린 주기보다 먼저 지나지 않게 한다."""
+        """늘린 주기의 배율과 실제 적용 시각을 더한다. 기본 주기 복구도 새로 적용한 때부터 센다."""
         slowed = {name: _slower(name, setting) for name, setting in settings.items()}
         by_operation_key = {}
         for key, state in self.by_operation_key.items():
             ratio, since = max(
                 (slowed.get(name, _NOT_SLOWER) for name in state.schedule_names),
-                key=lambda item: item[0],
+                key=lambda item: (item[0], item[1] is not None, item[1]),
                 default=_NOT_SLOWER,
             )
             by_operation_key[key] = replace(state, slower=ratio, slower_since=since)
@@ -98,7 +98,10 @@ class DatasetScheduleIndex:
             if key in self.by_operation_key
         )
         if mapped:
-            slowest = max(mapped, key=lambda item: item.slower)
+            slowest = max(
+                mapped,
+                key=lambda item: (item.slower, item.slower_since is not None, item.slower_since),
+            )
             names = tuple(sorted({name for item in mapped for name in item.schedule_names}))
             active_names = tuple(
                 sorted({name for item in mapped for name in item.active_schedule_names})
@@ -149,7 +152,7 @@ def _slower(name: str, setting: ScheduleSetting) -> tuple[float, datetime | None
     if default is None or applied is None:
         return _NOT_SLOWER
     ratio = applied.max_gap_seconds / default.max_gap_seconds
-    return (ratio, setting.applied_at) if ratio > 1 else _NOT_SLOWER
+    return max(1.0, ratio), setting.applied_at
 
 
 def _dict(value: object) -> dict[str, Any]:

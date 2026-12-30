@@ -24,6 +24,12 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.15.1"
+          package-manager-cache: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: npm_archive
+        with:
+          path: ~/.npm
+          key: ci-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
       - name: npx --yes npm@12.2.3 ci (workspace 루트 — map-marker-react + frontend)
         # 루트 package.json의 npm workspaces 로 두 패키지 한 번에 설치.
@@ -111,3 +117,8 @@ jobs:
 
       - name: 정적 화면이 요청 때 그리는 화면으로 바뀌지 않았는지 확인
         run: node scripts/check-static-pages.mjs packages/kor-travel-map-admin/frontend/.next
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.npm_archive.outputs.cache-hit != 'true' && steps.npm_archive.outputs.cache-primary-key != ''
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm_archive.outputs.cache-primary-key }}

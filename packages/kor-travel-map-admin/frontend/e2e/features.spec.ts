@@ -153,7 +153,7 @@ test.describe("/features", () => {
     ).toBeVisible();
   });
 
-  test("kind 필터 — 칩 6종(weather 없음) + 토글 + 초기화", async ({ page }) => {
+  test("kind 필터 — 칩 4종과 이관 항목 제외 + 토글 + 초기화", async ({ page }) => {
     await page.goto("/features");
     const filter = page.getByTestId("kind-filter");
     await expect(filter).toBeVisible();
@@ -167,18 +167,15 @@ test.describe("/features", () => {
       "장소",
       "행사",
       "공지",
-      "가격",
       "경로",
-      "구역",
     ]) {
       await expect(
         filter.getByRole("button", { name: k, exact: true }),
       ).toBeVisible();
     }
-    // Map은 weather 레이어를 제공하지 않는다(owner 결정 2026-10-01).
-    await expect(
-      filter.getByRole("button", { name: "weather", exact: true }),
-    ).toHaveCount(0);
+    await expect(filter.getByRole("button", { name: /^(가격|구역|날씨|weather|price|area)$/ })).toHaveCount(0);
+    const travel = page.getByLabel("여행 자료 필터");
+    await expect(travel.locator("option")).toHaveText(["여행 필터 없음", "두루누비", "으뜸촌"]);
     const noticeBtn = filter.getByRole("button", {
       name: "공지",
       exact: true,

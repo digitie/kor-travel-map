@@ -17,6 +17,15 @@ from kortravelcommon.ops.action_store import ActionBegin, ActionRecord
 from kortravelcommon.ops.actions import request_fingerprint
 
 
+def _effect(
+    actor_name: str | None, effect: Mapping[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """공용 저장소처럼 완료·재조회·운영자 확정 뒤에도 요청자의 이름을 보존한다."""
+    if actor_name:
+        return {"actor_name": actor_name, **(effect or {})}
+    return None if effect is None else dict(effect)
+
+
 class FakeActionStore:
     def __init__(self) -> None:
         self.rows: dict[tuple[str, str], ActionRecord] = {}
@@ -32,6 +41,7 @@ class FakeActionStore:
         body: Mapping[str, Any],
         tier: int,
         request_id: str | None = None,
+        actor_name: str | None = None,
     ) -> ActionBegin:
         key = (actor, action_id)
         fingerprint = request_fingerprint(body)
@@ -53,7 +63,7 @@ class FakeActionStore:
                 state="in_progress",
                 result=None,
                 http_status=None,
-                effect=None,
+                effect=_effect(actor_name),
                 reason_code=None,
                 lease_until=now,
                 created_at=now,
@@ -108,7 +118,7 @@ class FakeActionStore:
             state="done",
             result=result,
             http_status=http_status,
-            effect=None if effect is None else dict(effect),
+            effect=_effect(self.rows[key].actor_name, effect),
             reason_code=reason_code,
             lease_until=None,
         )
@@ -151,7 +161,7 @@ class FakeActionStore:
             return None
         resolved = replace(
             record, result=result, http_status=http_status,
-            effect=None if effect is None else dict(effect), reason_code=reason_code,
+            effect=_effect(record.actor_name, effect), reason_code=reason_code,
             resolved_by="requery", resolved_request_id=request_id,
         )
         self.rows[key] = resolved
@@ -170,6 +180,7 @@ class FakeActionStore:
         self.expired.discard(key)
         self.rows[key] = replace(
             record, state="in_progress", result=None, http_status=None,
+            effect=_effect(record.actor_name),
             attempt=record.attempt + 1, recovered_request_id=request_id,
         )
         return token
@@ -225,7 +236,7 @@ class FakeActionStore:
             record,
             result="accepted" if applied else "blocked",
             http_status=200 if applied else 409,
-            effect=None,
+            effect=_effect(record.actor_name),
             reason_code=None if applied else "OPERATOR_CONFIRMED_NOT_APPLIED",
             resolved_by="operator",
             resolved_request_id=request_id,

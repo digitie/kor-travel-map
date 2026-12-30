@@ -225,6 +225,7 @@ class OpsOperatorContext:
     actor: str
     scopes: frozenset[str] = frozenset()
     roles: frozenset[str] = ALL_ROLES
+    actor_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -654,7 +655,10 @@ def require_ops_operator(
         )
         if frontend is not None:
             return OpsOperatorContext(
-                actor=frontend.actor, scopes=OPS_ADMIN_SCOPES, roles=frontend.roles
+                actor=frontend.actor, scopes=OPS_ADMIN_SCOPES, roles=frontend.roles,
+                # 인증된 Map BFF는 세션에서 다시 읽은 account.username을 actor로 보낸다.
+                # 비밀 설정이 없는 개발 경로의 local-dev는 계정 이름이 아니다.
+                actor_name=frontend.actor if settings.admin_proxy_secret is not None else None,
             )
         _reject_failed_admin_proxy(request)
 
@@ -1123,6 +1127,18 @@ def _public_api_keys(request: Request) -> PublicApiKeys | None:
 
 def _public_key_error(rejected: ApiKeyRejected) -> HTTPException:
     """공용 응답(상태, 코드, ``Retry-After``)을 Map의 오류 본문 모양으로."""
+
+    # 기존 두 401은 문자열 detail로 전달해야 Map 오류 처리기가 UNAUTHORIZED로 응답한다.
+    if rejected.reason == "missing":
+        return HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"유효한 {PUBLIC_API_KEY_HEADER} 헤더가 필요합니다.",
+        )
+    if rejected.reason == "invalid":
+        return HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Map 공개 API 키가 유효하지 않습니다.",
+        )
 
     problem = public_api_key_rejection(rejected)
     return HTTPException(

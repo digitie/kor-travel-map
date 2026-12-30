@@ -21,6 +21,7 @@ import {
   useDeferredValue,
   useMemo,
   useReducer,
+  useState,
   type ReactNode,
 } from "react";
 
@@ -37,6 +38,7 @@ import {
   useDedupReviews,
 } from "@/api/dedup";
 import { useIsAdmin } from "@/components/admin-only";
+import { useSingleRun } from "@kor-travel/ui/pending";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { DetailList, type DetailItem } from "@/components/detail-list";
@@ -1127,6 +1129,8 @@ function useDedupReviewColumns({
   );
 }
 
+type BulkDecision = "accepted" | "rejected";
+
 function DedupReviewTable({
   columns,
   data,
@@ -1135,7 +1139,8 @@ function DedupReviewTable({
   isLoading,
   isLoadingError,
   rowSelection,
-  onDecide,
+  onBulk,
+  bulk,
   onOpenDetail,
   onRowSelectionChange,
 }: {
@@ -1147,7 +1152,8 @@ function DedupReviewTable({
   /** 전에 읽은 목록 없이 실패했다. */
   isLoadingError: boolean;
   rowSelection: RowSelectionState;
-  onDecide: (reviewId: string, decision: DedupDecision) => void;
+  onBulk: (ids: string[], decision: BulkDecision) => void;
+  bulk: BulkDecision | null;
   onOpenDetail: (reviewId: string) => void;
   onRowSelectionChange: (update: RowSelectionUpdate) => void;
 }) {
@@ -1171,13 +1177,11 @@ function DedupReviewTable({
       rowSelection={rowSelection}
       onRowSelectionChange={onRowSelectionChange}
       renderBulkActions={(rows: Row<DedupReviewRecord>[]) => {
-        const decideBulk = (value: DedupDecision) => {
-          for (const row of rows) {
-            if (row.original.status === "pending") {
-              onDecide(row.original.review_id, value);
-            }
-          }
-          onRowSelectionChange({});
+        const decideBulk = (value: BulkDecision) => {
+          const ids = rows
+            .filter((row) => row.original.status === "pending")
+            .map((row) => row.original.review_id);
+          if (ids.length > 0 && !decisionPending) onBulk(ids, value);
         };
         return (
           <div className="flex flex-wrap gap-1">
@@ -1187,6 +1191,7 @@ function DedupReviewTable({
               size="sm"
               type="button"
               variant="outline"
+              loading={bulk === "accepted"}
               onClick={() => decideBulk("accepted")}
             >
               <CheckIcon data-icon="inline-start" />
@@ -1198,6 +1203,7 @@ function DedupReviewTable({
               size="sm"
               type="button"
               variant="outline"
+              loading={bulk === "rejected"}
               onClick={() => decideBulk("rejected")}
             >
               <XIcon data-icon="inline-start" />
@@ -1253,6 +1259,37 @@ export function DedupReviewClient() {
   const reviews = useDedupReviews(reviewParams);
   const detail = useDedupReviewDetail(state.detailReviewId);
   const decision = useDedupDecisionMutation();
+  const [bulkFailures, setBulkFailures] = useState(0);
+  const [bulk, setBulk] = useState<BulkDecision | null>(null);
+  // 한 mutation의 isPending은 마지막 요청만 따라간다. 먼저 보낸 요청까지
+  // 끝나야 선택을 지우고 다른 행의 판정을 허용한다.
+  const [runBulk] = useSingleRun(async (ids: string[], value: BulkDecision) => {
+    setBulkFailures(0);
+    setBulk(value);
+    try {
+      const results = await Promise.allSettled(
+        ids.map((reviewKey) =>
+          decision.mutateAsync({
+            reviewKey,
+            body: { decision: value, decision_reason: `admin-ui ${value}` },
+          }),
+        ),
+      );
+      setBulkFailures(results.filter((result) => result.status === "rejected").length);
+      dispatch({
+        type: "select-rows",
+        update: (previous) => {
+          const next = { ...previous };
+          for (const id of ids) delete next[id];
+          return next;
+        },
+      });
+    } finally {
+      setBulk(null);
+    }
+  });
+  const pending = decision.isPending ? decision.variables : undefined;
+  const decisionPending = decision.isPending || bulk !== null;
   const items = useMemo(
     () => reviews.data?.data.items ?? [],
     [reviews.data?.data.items],
@@ -1300,6 +1337,7 @@ export function DedupReviewClient() {
 
   const decide = useCallback(
     (reviewId: string, value: DedupDecision) => {
+      setBulkFailures(0);
       decision.mutate({
         reviewKey: reviewId,
         body: {
@@ -1313,6 +1351,7 @@ export function DedupReviewClient() {
 
   const merge = useCallback(
     (reviewId: string, masterFeatureId?: string) => {
+      setBulkFailures(0);
       decision.mutate(
         {
           reviewKey: reviewId,
@@ -1340,24 +1379,19 @@ export function DedupReviewClient() {
   }, []);
   const isAdmin = useIsAdmin();
   const columns = useDedupReviewColumns({
-    decisionPending: decision.isPending,
+    decisionPending,
     isAdmin,
     mergeKey: state.mergeKey,
-    pendingReviewId: decision.isPending
-      ? (decision.variables?.reviewKey ?? null)
-      : null,
-    pendingDecision: decision.isPending
-      ? (decision.variables?.body.decision ?? null)
-      : null,
-    pendingMasterFeatureId: decision.isPending
-      ? (decision.variables?.body.master_feature_id ?? null)
-      : null,
+    pendingReviewId: bulk === null ? (pending?.reviewKey ?? null) : null,
+    pendingDecision: pending?.body.decision ?? null,
+    pendingMasterFeatureId: pending?.body.master_feature_id ?? null,
     onDecide: decide,
     onMerge: merge,
     onSelectMerge: selectMerge,
   });
   const errorLines = [
     reviews.error ? `목록: ${reviews.error.message}` : null,
+    bulkFailures > 0 ? `일괄 판정 ${bulkFailures}건이 실패했습니다.` : null,
     decision.error ? `결정: ${decision.error.message}` : null,
   ].filter((line): line is string => line !== null);
 
@@ -1384,6 +1418,7 @@ export function DedupReviewClient() {
             lines={errorLines}
             pending={reviews.isFetching}
             onRetry={() => {
+              setBulkFailures(0);
               decision.reset();
               void reviews.refetch();
             }}
@@ -1429,15 +1464,16 @@ export function DedupReviewClient() {
           columns={columns}
           data={items}
           detailReviewId={state.detailReviewId}
-          decisionPending={decision.isPending}
+          decisionPending={decisionPending}
+          bulk={bulk}
           isLoading={reviews.isLoading}
           isLoadingError={reviews.isLoadingError}
           rowSelection={state.rowSelection}
-          onDecide={decide}
+          onBulk={runBulk}
           onOpenDetail={openDetail}
-          onRowSelectionChange={(update) =>
-            dispatch({ type: "select-rows", update })
-          }
+          onRowSelectionChange={(update) => {
+            if (bulk === null) dispatch({ type: "select-rows", update });
+          }}
         />
 
         <DedupReviewPager

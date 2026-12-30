@@ -20,9 +20,17 @@ from _ops_fakes import FakeActionStore
 from fastapi.testclient import TestClient
 from kortravelcommon.ops.dagster_bridge import DeferBridgeRun
 from kortravelcommon.ops.models import OpsActionRequest, OpsActionTarget
+from pydantic import SecretStr
 
+from kortravelmap.api.admin_roles import ADMIN_ROLES_HEADER
 from kortravelmap.api.app import create_app
-from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext, require_ops_operator
+from kortravelmap.api.auth import (
+    ADMIN_ACTOR_HEADER,
+    ADMIN_PROXY_SECRET_HEADER,
+    OPS_ACTOR,
+    OpsOperatorContext,
+    require_ops_operator,
+)
 from kortravelmap.api.db import get_session
 from kortravelmap.api.ops_actions import (
     ACTION_SPECS,
@@ -310,6 +318,84 @@ def _post(client: TestClient, body: dict[str, Any], key: str | None) -> httpx.Re
     return client.post("/v1/ops/actions", json=body, headers=headers)
 
 
+@pytest.fixture
+def bff(harness: tuple[TestClient, _Dagster, FakeActionStore]) -> TestClient:
+    client, _, _ = harness
+    app = cast("Any", client.app)
+    app.state.settings = ApiSettings(
+        admin_proxy_secret=SecretStr("test-proxy-only"),
+        admin_trusted_proxy_cidrs=["127.0.0.0/8"],
+        admin_destructive_enabled=True,
+    )
+    return TestClient(app, client=("127.0.0.1", 50000), headers={
+        ADMIN_PROXY_SECRET_HEADER: "test-proxy-only",
+        ADMIN_ACTOR_HEADER: "reviewer",
+        ADMIN_ROLES_HEADER: "admin",
+    })
+
+
+def test_interrupted_action_keeps_only_the_authenticated_name_in_history(
+    harness: tuple[TestClient, _Dagster, FakeActionStore],
+    bff: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    untrusted, dagster, store = harness
+    key = str(uuid.uuid4())
+    cancel = {"action": "run.cancel", "target": {"kind": "run", "id": RUN_ID},
+              "reason": "상위 장애 확인 뒤 중단"}
+    # 신뢰하지 않는 주소와 잘못된 비밀로는 요청자의 이름도 저장하지 않는다.
+    untrusted.headers.update(bff.headers)
+    assert _post(untrusted, cancel, key).status_code == 403
+    bad = bff.post("/v1/ops/actions", json=cancel, headers={
+        "Idempotency-Key": key, ADMIN_PROXY_SECRET_HEADER: "wrong",
+    })
+    assert bad.status_code == 403
+    assert not store.rows
+
+    # 완료 기록이 유실돼도 begin 시점의 이름이 남는다.
+    monkeypatch.setattr(store, "complete", AsyncMock(return_value=None))
+    dagster.down = True
+    assert _post(bff, cancel, key).status_code == 202
+    owner = ("reviewer", key)
+    record = store.rows[owner]
+    assert record.state == "in_progress"
+    assert record.effect == {"actor_name": "reviewer"}
+    path = f"/v1/ops/actions/{key}"
+    assert bff.get(path).json()["data"]["effect"] is None
+    store.rows[owner] = replace(record, lease_expired=True)
+    store.expired.add(owner)
+    params = {"target_kind": "run", "target_id": RUN_ID}
+    [row] = bff.get("/v1/ops/actions", params=params).json()["data"]["items"]
+    assert (row["actor_name"], row["result"], row["effect"]) == ("reviewer", "unknown", None)
+    replay = _post(bff, cancel, key)
+    assert replay.headers["Idempotency-Replayed"] == "true"
+    assert replay.json()["data"]["effect"] is None
+    resolved = bff.post(f"{path}/resolve", json={
+        "resolution": "applied", "reason": "실제 취소 결과 확인함",
+    })
+    assert resolved.status_code == 200
+    assert resolved.json()["data"]["effect"] is None
+    assert store.rows[owner].actor_name == "reviewer"
+
+
+def test_actor_metadata_does_not_change_replayed_effect(
+    harness: tuple[TestClient, _Dagster, FakeActionStore], bff: TestClient,
+) -> None:
+    _, dagster, store = harness
+    key = str(uuid.uuid4())
+    cancel = {"action": "run.cancel", "target": {"kind": "run", "id": RUN_ID},
+              "reason": "상위 장애 확인 뒤 중단"}
+    original = _post(bff, cancel, key)
+    assert original.status_code == 202
+    effect = original.json()["data"]["effect"]
+    assert effect["status"] == "CANCELING"
+    assert "actor_name" not in effect
+    assert store.rows[("reviewer", key)].actor_name == "reviewer"
+    assert _post(bff, cancel, key).json()["data"]["effect"] == effect
+    assert bff.get(f"/v1/ops/actions/{key}").json()["data"]["effect"] == effect
+    assert dagster.calls.count("KtOpsTerminateRun") == 1
+
+
 def test_actions_http_results(harness: tuple[TestClient, _Dagster, FakeActionStore]) -> None:
     client, dagster, store = harness
     cancel = {"action": "run.cancel", "target": {"kind": "run", "id": RUN_ID},
@@ -337,6 +423,7 @@ def test_actions_http_results(harness: tuple[TestClient, _Dagster, FakeActionSto
     assert accepted.status_code == 202
     assert accepted.json()["data"]["result"] == "accepted"
     assert accepted.json()["data"]["effect"]["status"] == "CANCELING"
+    assert store.rows[("local-dev", key)].actor_name is None
     assert "Idempotency-Replayed" not in accepted.headers
     # 재생 — 같은 상태·같은 본문·헤더.
     replay = _post(client, cancel, key)

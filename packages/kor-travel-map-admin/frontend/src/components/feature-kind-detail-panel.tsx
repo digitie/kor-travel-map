@@ -15,7 +15,6 @@ import { JsonViewer } from "@/components/json-viewer";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@kor-travel/ui/skeleton";
-import { travelPlaceLabel } from "@/lib/travel-map";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { featureKindLabel } from "@/lib/feature-kind-label";
 import { placeKindLabel } from "@/lib/place-kind-label";
@@ -261,7 +260,7 @@ function AreaDetailPanel({
   );
 }
 
-function RouteDetailPanel({ feature }: { feature: FeatureKindDetail }) {
+function RouteDetailPanel({ feature, mapPreview }: { feature: FeatureKindDetail; mapPreview: boolean }) {
   const detail = feature.detail;
   const payload = objectValue(detail, "payload") ?? {};
   return (
@@ -270,7 +269,7 @@ function RouteDetailPanel({ feature }: { feature: FeatureKindDetail }) {
         rows={[
           ["상위 길", textValue(payload, "route_name")],
           ["길 ID", textValue(payload, "route_idx")],
-          ["산 이름", textValue(payload, "mountain_name")],
+          ["산 이름", mapPreview ? null : textValue(payload, "mountain_name")],
           ["경로 출처", textValue(detail, "geometry_source")],
           ["데이터셋", textValue(payload, "dataset_id")],
           ["종류", textValue(detail, "route_type")],
@@ -410,11 +409,28 @@ function GenericDetailPanel({ feature }: { feature: FeatureKindDetail }) {
   );
 }
 
+// 별도 상세와 관리 목록에서는 저장된 시설 정보를 계속 열 수 있다.
+function travelPlaceLabel(type: unknown, awarded: unknown) {
+  if (type === "service_area") return "휴게소";
+  if (type === "rest_area") return "졸음쉼터";
+  return awarded === true ? "으뜸촌" : null;
+}
+
+function facilityRouteName(info: DetailRecord) {
+  return (
+    textValue(info, "route_name") ??
+    textValue(info, "highway_name") ??
+    textValue(info, "route_no")
+  );
+}
+
 export function FeatureKindDetailPanel({
   featureId,
   feature,
   compact = false,
+  mapPreview = false,
 }: {
+  mapPreview?: boolean;
   featureId: string | null;
   feature: FeatureKindDetail | null | undefined;
   compact?: boolean;
@@ -435,15 +451,15 @@ export function FeatureKindDetailPanel({
     );
   }
   if (feature.kind === "route") {
-    return <RouteDetailPanel feature={feature} />;
+    return <RouteDetailPanel feature={feature} mapPreview={mapPreview} />;
   }
   const info = objectValue(feature.detail, "facility_info") ?? {};
-  const label = travelPlaceLabel(info.facility_type, info.is_eutteum);
+  const label = travelPlaceLabel(mapPreview ? null : info.facility_type, info.is_eutteum);
   if (feature.kind === "place" && label) {
     return (
       <PanelShell title={label} description={feature.name ?? feature.category ?? ""}>
         <InfoRows rows={[
-          ["노선", textValue(info, "route_name") ?? textValue(info, "highway_name") ?? textValue(info, "route_no")],
+          ["노선", facilityRouteName(info)],
           ["방향", textValue(info, "direction")],
           ["주차 면수", textValue(info, "parking_spaces")],
           ["선정 연도", textValue(info, "eutteum_year")],

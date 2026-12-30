@@ -8,8 +8,6 @@ import {
   GitCompareArrowsIcon,
   BellIcon,
   CalendarDaysIcon,
-  FuelIcon,
-  MountainIcon,
   RouteIcon,
   MapPinnedIcon,
   XIcon,
@@ -28,7 +26,6 @@ import {
 import { opsDatasetCatalogOptions, useOpsDatasetCatalog } from "@/api/datasets";
 import {
   FEATURE_CLUSTER_MAX_ZOOM,
-  FEATURE_KINDS,
   FEATURE_LIFECYCLE_STATES,
   FEATURE_PUBLICATION_STATES,
   FEATURE_QUALITY_STATES,
@@ -38,7 +35,6 @@ import {
   useAdminFeatureDetail,
   useAdminFeaturesInBbox,
   type AdminFeatureMapItem,
-  type FeatureKind,
   type FeatureLifecycleState,
   type FeaturePublicationState,
   type FeatureQualityState,
@@ -77,7 +73,14 @@ import {
   VWorldMapView,
   VWorldServerClusters,
 } from "@/components/vworld-map-view";
-import { travelGroup, travelOptions } from "@/lib/travel-map";
+import {
+  FEATURE_MAP_KINDS,
+  featureMapKinds,
+  isFeatureMapKind,
+  isFeatureMapProvider,
+  travelGroup,
+  travelOptions,
+} from "@/lib/travel-map";
 import { NULL_GLYPH } from "@/lib/format";
 import { cn } from "@kor-travel/ui/utils";
 import { isVWorldApiKeyConfigured } from "@/lib/vworld-style";
@@ -89,7 +92,6 @@ import {
 import { featureKindLabel } from "@/lib/feature-kind-label";
 
 const VWORLD_KEY = process.env.NEXT_PUBLIC_VWORLD_API_KEY;
-const AREA_GEOMETRY_MIN_ZOOM = 14;
 type AxisFilter<T extends string> = "" | T;
 
 /** 지도/테이블 작업면 높이 — 헤더·툴바를 뺀 뷰포트 비율(고정 rem 오프셋 금지, m6). */
@@ -109,6 +111,15 @@ function boundsToBbox(bounds: LngLatBounds): Bbox {
     max_lon: bounds.getEast(),
     max_lat: bounds.getNorth(),
   };
+}
+
+function formatCoordinates(
+  lon: number | null | undefined,
+  lat: number | null | undefined,
+): string | null {
+  return typeof lon === "number" && typeof lat === "number"
+    ? `${lon.toFixed(5)}, ${lat.toFixed(5)}`
+    : null;
 }
 
 function featureDetailHref(featureId: string): string {
@@ -190,17 +201,16 @@ export function FeatureDetailPanel({
 
   const adminDetailQuery = useAdminFeatureDetail(featureId);
   const feature = adminDetailQuery.data?.data.feature;
-  const sourceProviders = useMemo(() => {
-    const sources = adminDetailQuery.data?.data.sources ?? [];
-    return Array.from(new Set(sources.map((source) => source.provider))).sort();
-  }, [adminDetailQuery.data]);
+  const sources = useMemo(
+    () => (adminDetailQuery.data?.data.sources ?? []).filter(source => isFeatureMapProvider(source.provider)),
+    [adminDetailQuery.data],
+  );
+  const sourceProviders = useMemo(
+    () => Array.from(new Set(sources.map(source => source.provider))).sort(),
+    [sources],
+  );
 
-  const coordinate =
-    feature &&
-    typeof feature.lon === "number" &&
-    typeof feature.lat === "number"
-      ? `${feature.lon.toFixed(5)}, ${feature.lat.toFixed(5)}`
-      : null;
+  const coordinate = formatCoordinates(feature?.lon, feature?.lat);
 
   return (
     <MapDetailOverlay
@@ -257,7 +267,10 @@ export function FeatureDetailPanel({
             </AlertDescription>
           </Alert>
         ) : null}
-        {feature ? (
+        {feature && !isFeatureMapKind(feature.kind) ? (
+          <p role="status">지도에서 다루지 않는 종류입니다. 상세 열기에서 확인하세요.</p>
+        ) : null}
+        {feature && isFeatureMapKind(feature.kind) ? (
           <>
             <div className="flex flex-col gap-2">
               <h2 className="text-md leading-snug font-semibold text-text-primary">
@@ -305,6 +318,7 @@ export function FeatureDetailPanel({
             />
             <PayloadDisclosure label="주소(address)" value={feature.address} />
             <FeatureKindDetailPanel
+              mapPreview
               compact
               feature={feature}
               featureId={featureId}
@@ -313,7 +327,7 @@ export function FeatureDetailPanel({
               <FeatureAssociations
                 compact
                 curations={adminDetailQuery.data.data.curations}
-                observations={adminDetailQuery.data.data.sources}
+                observations={sources}
               />
             ) : null}
             <PayloadDisclosure label="상세(detail)" value={feature.detail} />
@@ -350,7 +364,7 @@ function useFeaturesClientController() {
   const [qualityStateFilter, setQualityStateFilter] =
     useState<AxisFilter<FeatureQualityState>>("");
   const kindFilter = useMemo(
-    () => Array.from(activeFeatureKinds) as FeatureKind[],
+    () => featureMapKinds(activeFeatureKinds),
     [activeFeatureKinds],
   );
   const isDefaultKindFilter =
@@ -365,12 +379,12 @@ function useFeaturesClientController() {
     if (selectedFeatureId) {
       const sources = selectedFeatureAdminDetail.data?.data.sources ?? [];
       return Array.from(
-        new Set(sources.map((source) => source.provider)),
+        new Set(sources.map((source) => source.provider).filter(isFeatureMapProvider)),
       ).sort();
     }
-    return opsDatasetCatalogOptions(datasetsQuery.data?.data.items ?? []).map(
-      (entry) => entry.provider,
-    );
+    return opsDatasetCatalogOptions(datasetsQuery.data?.data.items ?? [])
+      .map((entry) => entry.provider)
+      .filter(isFeatureMapProvider);
   }, [selectedFeatureId, selectedFeatureAdminDetail.data, datasetsQuery.data]);
 
   // 선택이 바뀌어 저장된 값이 현재 옵션에 없으면, effect로 setState하지 않고
@@ -380,11 +394,7 @@ function useFeaturesClientController() {
       providerFilter && providerOptions.includes(providerFilter)
         ? providerFilter
         : "";
-    const includeFeatureGeometry =
-      kindFilter.length === 0 ||
-      kindFilter.includes("route") ||
-      (kindFilter.includes("area") && viewport.zoom >= AREA_GEOMETRY_MIN_ZOOM);
-    const showAreaGeometry = viewport.zoom >= AREA_GEOMETRY_MIN_ZOOM;
+    const includeFeatureGeometry = kindFilter.includes("route");
 
     // 저zoom(≤13)에선 개별 feature를 tile로 대량 조회하지 않고 서버측 region 클러스터를
     // 쓴다(#649). 개별 fetch와 클러스터 fetch는 zoom에 따라 상호 배타적으로 enable된다.
@@ -392,20 +402,18 @@ function useFeaturesClientController() {
     return {
       effectiveProvider,
       includeFeatureGeometry,
-      showAreaGeometry,
       clusterMode,
     };
   }
   const {
     effectiveProvider,
     includeFeatureGeometry,
-    showAreaGeometry,
     clusterMode,
   } = deriveFeaturesClientControllerState();
   const featuresQuery = useAdminFeaturesInBbox(
     {
       ...(bbox ?? { min_lon: 0, min_lat: 0, max_lon: 0, max_lat: 0 }),
-      kinds: kindFilter.length > 0 ? kindFilter : undefined,
+      kinds: kindFilter,
       ...travelOptions[travelFilter],
       provider: selectedFilterValues(effectiveProvider),
       lifecycleStates: selectedFilterValues(lifecycleStateFilter),
@@ -419,7 +427,7 @@ function useFeaturesClientController() {
   const clustersQuery = useAdminFeatureClustersInBbox(
     {
       ...(bbox ?? { min_lon: 0, min_lat: 0, max_lon: 0, max_lat: 0 }),
-      kinds: kindFilter.length > 0 ? kindFilter : undefined,
+      kinds: kindFilter,
       ...travelOptions[travelFilter],
       provider: selectedFilterValues(effectiveProvider),
       lifecycleStates: selectedFilterValues(lifecycleStateFilter),
@@ -429,7 +437,12 @@ function useFeaturesClientController() {
     },
     { enabled: bbox !== null && clusterMode },
   );
-  const clusterItems = clustersQuery.data?.data.clusters ?? [];
+  const clusterItems = useMemo(
+    () => (clustersQuery.data?.data.clusters ?? []).filter(
+      ({ singleton }) => !singleton || isFeatureMapKind(singleton.kind),
+    ),
+    [clustersQuery.data],
+  );
 
   const updateViewportFromMap = useCallback(
     (map: MapLibreMap) => {
@@ -444,7 +457,10 @@ function useFeaturesClientController() {
     [setViewport],
   );
 
-  const featureItems = featuresQuery.data?.data.items ?? [];
+  const featureItems = useMemo(
+    () => (featuresQuery.data?.data.items ?? []).filter(item => isFeatureMapKind(item.kind)),
+    [featuresQuery.data],
+  );
   const [tableSorting, setTableSorting] = useState<SortingState>([
     { id: "name", desc: false },
   ]);
@@ -481,7 +497,7 @@ function useFeaturesClientController() {
       {
         id: "travel",
         accessorFn: travelGroup,
-        header: "길·산 / 시설",
+        header: "길 / 으뜸촌",
         sortDescFirst: false,
         sortFn: (a, b) =>
           (travelGroup(a.original) ?? "").localeCompare(travelGroup(b.original) ?? "", "ko") ||
@@ -521,10 +537,7 @@ function useFeaturesClientController() {
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => {
           const { lon, lat } = row.original;
-          const coordinate =
-            typeof lon === "number" && typeof lat === "number"
-              ? `${lon.toFixed(5)}, ${lat.toFixed(5)}`
-              : null;
+          const coordinate = formatCoordinates(lon, lat);
           return (
             <span
               className={cn(
@@ -548,8 +561,8 @@ function useFeaturesClientController() {
     if (clusterMode) {
       if (clustersQuery.isLoading) return "클러스터 로딩 중";
       if (clustersQuery.isError) return "클러스터 호출 실패";
-      const regions = clustersQuery.data?.data.clusters.length ?? 0;
-      const total = (clustersQuery.data?.data.clusters ?? []).reduce(
+      const regions = clusterItems.length;
+      const total = clusterItems.reduce(
         (sum, cluster) => sum + cluster.feature_count,
         0,
       );
@@ -558,11 +571,11 @@ function useFeaturesClientController() {
     }
     if (featuresQuery.isLoading) return "feature 로딩 중";
     if (featuresQuery.isError) return "feature 호출 실패";
-    const count = featuresQuery.data?.data.items.length ?? 0;
+    const count = featureItems.length;
     return featuresQuery.isFetching
       ? `${count}건 표시 · 갱신 중`
       : `${count}건 표시`;
-  }, [bbox, clusterMode, clustersQuery, featuresQuery]);
+  }, [bbox, clusterMode, clustersQuery, featuresQuery, clusterItems, featureItems]);
 
   // tiled fetch가 일부 tile 잘림/실패를 보고하면(부분 결과) 조용히 누락되지 않도록
   // 작은 affordance를 띄운다(#502 M2). 클러스터 모드는 tiling이 없어 해당 없음.
@@ -596,7 +609,6 @@ function useFeaturesClientController() {
     setQualityStateFilter,
     setSelectedFeatureId,
     setTableSorting,
-    showAreaGeometry,
     status,
     tableSorting,
     toggleFeatureKind,
@@ -610,9 +622,7 @@ const FEATURE_KIND_ICONS = {
   place: MapPinnedIcon,
   event: CalendarDaysIcon,
   notice: BellIcon,
-  price: FuelIcon,
   route: RouteIcon,
-  area: MountainIcon,
 };
 
 function FeatureMapToolbar({
@@ -668,7 +678,7 @@ function FeatureMapToolbar({
         <MapKindFilter
           ariaLabel="kind 필터"
           testId="kind-filter"
-          options={FEATURE_KINDS.map((kind) => {
+          options={FEATURE_MAP_KINDS.map((kind) => {
             const Icon = FEATURE_KIND_ICONS[kind];
             return {
               value: kind,
@@ -679,7 +689,7 @@ function FeatureMapToolbar({
           value={Array.from(activeFeatureKinds)}
           onToggle={(kind) => {
             if (travelFilter) selectTravel("");
-            toggleFeatureKind(kind as FeatureKind);
+            toggleFeatureKind(kind);
           }}
           onReset={() => {
             if (travelFilter) selectTravel("");
@@ -879,7 +889,6 @@ function FeatureMapWorkspace({
   setFeatureViewMode,
   setSelectedFeatureId,
   setTableSorting,
-  showAreaGeometry,
   status,
   tableSorting,
   truncated,
@@ -898,7 +907,6 @@ function FeatureMapWorkspace({
   | "setFeatureViewMode"
   | "setSelectedFeatureId"
   | "setTableSorting"
-  | "showAreaGeometry"
   | "status"
   | "tableSorting"
   | "truncated"
@@ -987,7 +995,7 @@ function FeatureMapWorkspace({
                 <VWorldFeatureClusters
                   features={mapItems}
                   selectedFeatureId={selectedFeatureId}
-                  showAreaGeometry={showAreaGeometry}
+                  showAreaGeometry={false}
                   onSelectFeature={setSelectedFeatureId}
                 />
               )}
@@ -1082,7 +1090,6 @@ function FeaturesClientView({
   setQualityStateFilter,
   setSelectedFeatureId,
   setTableSorting,
-  showAreaGeometry,
   status,
   tableSorting,
   toggleFeatureKind,
@@ -1135,7 +1142,6 @@ function FeaturesClientView({
           setFeatureViewMode={setFeatureViewMode}
           setSelectedFeatureId={setSelectedFeatureId}
           setTableSorting={setTableSorting}
-          showAreaGeometry={showAreaGeometry}
           tableSorting={tableSorting}
           truncated={truncated}
           updateViewportFromMap={updateViewportFromMap}

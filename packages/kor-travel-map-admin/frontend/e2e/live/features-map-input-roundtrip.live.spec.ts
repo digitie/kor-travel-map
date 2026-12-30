@@ -1132,9 +1132,9 @@ test.describe("/features live — map input round-trip (read-only)", () => {
       await expect(
         panel.getByRole("heading", { level: 2, name: picked.name }),
       ).toBeVisible(T);
-      // kind 배지는 원문 그대로 렌더(`<Badge>{detail.kind}</Badge>`).
+      // 지도와 상세의 종류 표시는 같은 한글 라벨을 쓴다.
       await expect(
-        panel.getByText(picked.kind, { exact: true }).first(),
+        panel.getByText(featureKindLabel(picked.kind), { exact: true }).first(),
       ).toBeVisible(T);
       // 세 상태 축은 각각 독립 배지로 노출된다.
       await expect(

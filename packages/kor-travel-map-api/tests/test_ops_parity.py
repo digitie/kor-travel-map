@@ -114,7 +114,7 @@ def test_history_shows_an_action_past_its_lease_as_unknown(
     history = client.get("/v1/ops/actions", params={"target_kind": "run", "target_id": target})
     [row] = history.json()["data"]["items"]
     assert (row["state"], row["result"]) == shown
-    # Map의 actor는 해시가 아니라 계정 이름이라 이름을 따로 저장하지 않는다.
+    # 개발 경로의 local-dev는 세션에서 확인한 계정 이름이 아니다.
     assert (row["actor"], row["actor_name"]) == ("local-dev", None)
 
 

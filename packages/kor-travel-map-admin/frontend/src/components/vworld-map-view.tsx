@@ -47,12 +47,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { FEATURE_CLUSTER_MAX_ZOOM } from "@/api/features";
-import {
-  priceMarkerLabel,
-  type ClusterPriceSummaryPoint,
-} from "@/lib/price-marker-label";
 import { markerPaint, type MarkerPaint } from "@/lib/marker-color";
-import { scheduleKstMidnightTicks } from "@/lib/price-freshness";
 import { isVWorldApiKeyConfigured, keylessMapStyle } from "@/lib/vworld-style";
 import {
   ClusterLayer,
@@ -563,7 +558,6 @@ export interface ClusterFeatureInput {
   marker_color?: string | null;
   geometry?: unknown;
   area_square_meters?: number | null;
-  price_summary?: readonly ClusterPriceSummaryPoint[] | null;
 }
 
 type GeometryFeatureKind = "route" | "area";
@@ -624,7 +618,6 @@ const FEATURE_KIND_FALLBACK_COLORS: Record<string, string> = {
   place: "#2563eb",
   event: "#db2777",
   notice: "#dc2626",
-  price: "#16a34a",
   route: "#7c3aed",
   area: "#d97706",
 };
@@ -692,24 +685,20 @@ function appendCountBadge(el: HTMLElement, count: number, paint: MarkerPaint): v
 function createFeatureMarkerElement({
   markerIcon,
   markerColor,
-  transport,
   placeName,
-  priceLabel,
   title,
   badgeCount,
   onClick,
 }: {
   markerIcon?: string | null;
   markerColor?: string | null;
-  transport: boolean;
   placeName?: string;
-  priceLabel?: string | null;
   title: string;
   badgeCount?: number;
   onClick?: (event: MouseEvent) => void;
 }): HTMLDivElement {
-  const size = transport ? MAP_MARKERS.transportSize : MAP_MARKERS.placeSize;
-  const iconSize = transport ? MAP_MARKERS.transportIconSize : MAP_MARKERS.placeIconSize;
+  const size = MAP_MARKERS.placeSize;
+  const iconSize = MAP_MARKERS.placeIconSize;
   const paint = markerPaint(markerColor);
   const icon = createMarkerElement({
     markerIcon,
@@ -719,69 +708,23 @@ function createFeatureMarkerElement({
   });
   icon.style.boxSizing = "border-box";
   icon.style.fontSize = `${iconSize}px`;
-  const markerLabel = priceLabel ?? null;
-  if (!markerLabel) {
-    if (onClick) bindSelection(icon, onClick);
-    if (badgeCount && badgeCount > 1) {
-      appendCountBadge(icon, badgeCount, paint);
-    } else if (placeName) {
-      // 이름은 원 바깥에 두어 좌표 중심을 바꾸지 않는다. 같은 버튼으로 선택한다.
-      const label = document.createElement("span");
-      label.setAttribute("aria-hidden", "true");
-      label.textContent = placeName;
-      Object.assign(label.style, {
-        position: "absolute", left: "calc(100% + 4px)", top: "50%", transform: "translateY(-50%)",
-        width: "max-content", maxWidth: "10.5rem", overflow: "hidden", textOverflow: "ellipsis",
-        whiteSpace: "nowrap", font: "600 12px/1.3 var(--font-sans)", color: "var(--text-primary)",
-        textShadow: "0 0 2px var(--card), 0 0 4px var(--card), 0 0 6px var(--card)",
-      });
-      icon.appendChild(label);
-    }
-    return icon;
-  }
-
-  // 아이콘이 좌표에 정확히 앵커링되도록 wrapper 박스를 아이콘 크기로 유지하고,
-  // 라벨(가격)은 absolute로 아이콘 오른쪽에 띄운다. flex로 [icon][label]을 나열하면
-  // maplibre 기본 center 앵커가 wrapper 중앙(=아이콘과 라벨 사이)을 좌표에 놓아, 아이콘이
-  // 라벨 폭 절반만큼 왼쪽으로 어긋난다(price 마커가 좌표에서 어긋나 보이던 원인).
-  const wrapper = document.createElement("div");
-  wrapper.title = `${title} ${markerLabel.replace(/\n/g, " ")}`;
-  wrapper.style.position = "absolute";
-  wrapper.style.width = `${size}px`;
-  wrapper.style.height = `${size}px`;
-  wrapper.style.display = "flex";
-  wrapper.style.alignItems = "center";
-  wrapper.style.justifyContent = "center";
-  wrapper.style.cursor = onClick ? "pointer" : "default";
-  wrapper.style.userSelect = "none";
-
-  const label = document.createElement("div");
-  label.textContent = markerLabel;
-  // 아이콘 오른쪽에 세로 중앙 정렬로 띄운다(레이아웃 흐름 밖 → wrapper 박스 크기에 영향 X).
-  label.style.position = "absolute";
-  label.style.left = "calc(100% + 4px)";
-  label.style.top = "50%";
-  label.style.transform = "translateY(-50%)";
-  label.style.minWidth = priceLabel ? "58px" : "38px";
-  label.style.padding = "3px 6px";
-  label.style.borderRadius = "6px";
-  label.style.background = "rgba(255,255,255,0.96)";
-  label.style.border = `1px solid ${paint.color}`;
-  label.style.boxShadow = "0 1px 4px rgba(0,0,0,0.24)";
-  label.style.color = "#111827";
-  label.style.fontSize = "11px";
-  label.style.fontWeight = "700";
-  label.style.lineHeight = "1.18";
-  label.style.whiteSpace = "pre";
-  label.style.textAlign = "left";
-  label.style.pointerEvents = "none";
-
-  wrapper.append(icon, label);
-  if (onClick) bindSelection(wrapper, onClick);
+  if (onClick) bindSelection(icon, onClick);
   if (badgeCount && badgeCount > 1) {
-    appendCountBadge(wrapper, badgeCount, paint);
+    appendCountBadge(icon, badgeCount, paint);
+  } else if (placeName) {
+    // 이름은 원 바깥에 두어 좌표 중심을 바꾸지 않는다. 같은 버튼으로 선택한다.
+    const label = document.createElement("span");
+    label.setAttribute("aria-hidden", "true");
+    label.textContent = placeName;
+    Object.assign(label.style, {
+      position: "absolute", left: "calc(100% + 4px)", top: "50%", transform: "translateY(-50%)",
+      width: "max-content", maxWidth: "10.5rem", overflow: "hidden", textOverflow: "ellipsis",
+      whiteSpace: "nowrap", font: "600 12px/1.3 var(--font-sans)", color: "var(--text-primary)",
+      textShadow: "0 0 2px var(--card), 0 0 4px var(--card), 0 0 6px var(--card)",
+    });
+    icon.appendChild(label);
   }
-  return wrapper;
+  return icon;
 }
 
 function areaLabel(areaSquareMeters: number | null | undefined): string | null {
@@ -844,8 +787,10 @@ function geometryFeature(
 function installGeometryLayerLifecycle(
   map: MapLibreMap,
   getGeometryData: () => FeatureGeometryCollection,
+  includeAreas: boolean,
   onSelectFeature: (featureId: string) => void,
 ): () => void {
+  const layerIds = includeAreas ? GEOMETRY_LAYER_IDS : [ROUTE_LINE_LAYER_ID];
   const ensureGeometryLayers = () => {
     if (!map.getSource(GEOMETRY_SOURCE_ID)) {
       map.addSource(GEOMETRY_SOURCE_ID, {
@@ -853,7 +798,7 @@ function installGeometryLayerLifecycle(
         data: getGeometryData(),
       });
     }
-    if (!map.getLayer(AREA_FILL_LAYER_ID)) {
+    if (includeAreas && !map.getLayer(AREA_FILL_LAYER_ID)) {
       map.addLayer({
         id: AREA_FILL_LAYER_ID,
         type: "fill",
@@ -865,7 +810,7 @@ function installGeometryLayerLifecycle(
         },
       });
     }
-    if (!map.getLayer(AREA_OUTLINE_LAYER_ID)) {
+    if (includeAreas && !map.getLayer(AREA_OUTLINE_LAYER_ID)) {
       map.addLayer({
         id: AREA_OUTLINE_LAYER_ID,
         type: "line",
@@ -908,7 +853,7 @@ function installGeometryLayerLifecycle(
   };
 
   ensureGeometryLayers();
-  for (const layerId of GEOMETRY_LAYER_IDS) {
+  for (const layerId of layerIds) {
     map.on("click", layerId, handleGeometryClick);
     map.on("mouseenter", layerId, handleMouseEnter);
     map.on("mouseleave", layerId, handleMouseLeave);
@@ -917,14 +862,14 @@ function installGeometryLayerLifecycle(
 
   return () => {
     map.off("styledata", ensureGeometryLayers);
-    for (const layerId of GEOMETRY_LAYER_IDS) {
+    for (const layerId of layerIds) {
       map.off("click", layerId, handleGeometryClick);
       map.off("mouseenter", layerId, handleMouseEnter);
       map.off("mouseleave", layerId, handleMouseLeave);
     }
     map.getCanvas().style.cursor = "";
     try {
-      for (const layerId of [...GEOMETRY_LAYER_IDS].reverse()) {
+      for (const layerId of [...layerIds].reverse()) {
         if (map.getLayer(layerId)) map.removeLayer(layerId);
       }
       if (map.getSource(GEOMETRY_SOURCE_ID)) {
@@ -998,14 +943,10 @@ function serverPoints(clusters: readonly ServerClusterInput[]) {
   return { points: [...points.values()], singletons };
 }
 
-// Map 분류 06은 교통이다. 서버 단일 마커와 개별 Feature에 같은 크기·이름·가격 규칙을 쓴다.
-function markerPresentation(name: string, kind: string, category: string, priceLabel: string | null) {
-  const title = `${name} (${kind})`;
+function markerPresentation(name: string, kind: string) {
   return {
-    title,
-    ariaLabel: priceLabel ? `${title} ${priceLabel.replace(/\n/g, " ")}` : title,
-    transport: category.startsWith("06") || kind === "price" || Boolean(priceLabel),
-    placeName: kind === "place" && !priceLabel ? name : undefined,
+    title: `${name} (${kind})`,
+    placeName: kind === "place" ? name : undefined,
   };
 }
 
@@ -1018,23 +959,20 @@ function ServerFeatureMarker({ map, point, feature, selected, onSelect }: {
 }) {
   const marker = useRef<MapLibreMarker | null>(null);
   const { feature_id: id, marker_icon: markerIcon, marker_color: markerColor } = feature;
-  const priceLabel = priceMarkerLabel(feature.price_summary);
-  const { title, ariaLabel, transport, placeName } = markerPresentation(
-    feature.name, feature.kind, feature.category ?? "", priceLabel,
-  );
+  const { title, placeName } = markerPresentation(feature.name, feature.kind);
 
   useLayoutEffect(() => {
     const element = createFeatureMarkerElement({
-      title, markerIcon, markerColor, transport, placeName, priceLabel,
+      title, markerIcon, markerColor, placeName,
     });
     element.dataset.featureId = id;
-    element.setAttribute("aria-label", ariaLabel);
+    element.setAttribute("aria-label", title);
     marker.current = new maplibregl.Marker({ element });
     return () => {
       marker.current?.remove();
       marker.current = null;
     };
-  }, [map, id, title, markerIcon, markerColor, transport, placeName, priceLabel, ariaLabel]);
+  }, [map, id, title, markerIcon, markerColor, placeName]);
 
   useLayoutEffect(() => {
     const instance = marker.current;
@@ -1159,9 +1097,6 @@ export function VWorldFeatureClusters({
   const onSelectRef = useRef(onSelectFeature);
   const selectionGenerationRef = useRef(0);
   const selectedFeatureIdRef = useRef<string | null>(selectedFeatureId);
-  const priceSummariesRef = useRef(
-    new Map<string, readonly ClusterPriceSummaryPoint[]>(),
-  );
   // 현재 화면에 떠 있는 point/label 마커 element를 feature_id로 추적해, selection 변경
   // 시 마커 풀을 건드리지 않고 outline만 토글한다(#500 (c)).
   const pointElementsRef = useRef(new Map<string, HTMLElement>());
@@ -1178,37 +1113,13 @@ export function VWorldFeatureClusters({
     }
     return byId.size === features.length ? features : Array.from(byId.values());
   }, [features]);
-  const hasPriceSummary = useMemo(
-    () =>
-      dedupedFeatures.some(
-        (feature) => (feature.price_summary?.length ?? 0) > 0,
-      ),
-    [dedupedFeatures],
-  );
-
   useLayoutEffect(() => {
     onSelectRef.current = onSelectFeature && (featureId => {
       selectionGenerationRef.current += 1;
       onSelectFeature(featureId);
     });
     selectedFeatureIdRef.current = selectedFeatureId;
-    const summaries = new Map<string, readonly ClusterPriceSummaryPoint[]>();
-    for (const feature of dedupedFeatures) {
-      if (feature.price_summary && feature.price_summary.length > 0) {
-        summaries.set(feature.feature_id, feature.price_summary);
-      }
-    }
-    priceSummariesRef.current = summaries;
   });
-
-  // 페이지를 자정 너머 열어 둔 경우에도 price marker의 날짜 표기가 바뀌도록 KST
-  // 자정에만 DOM 마커 갱신을 예약한다. 분 단위 state tick/re-render는 만들지 않는다.
-  useEffect(() => {
-    if (!hasPriceSummary) return;
-    return scheduleKstMidnightTicks(() => {
-      schedulePointMarkerUpdateRef.current?.();
-    });
-  }, [hasPriceSummary]);
 
   // 도형 라벨이 이미 있는 구역에는 중심점을 겹쳐 그리지 않는다.
   // 일반 장소 선택만으로는 점 색인을 다시 만들지 않는다.
@@ -1296,14 +1207,16 @@ export function VWorldFeatureClusters({
     source?.setData(geometryData);
   }, [map, geometryData]);
 
+  const includeAreas = showAreaGeometry || selectedAreaId !== null;
   useEffect(() => {
     if (map === null) return;
     return installGeometryLayerLifecycle(
       map,
       () => geometryDataRef.current,
+      includeAreas,
       (featureId) => onSelectRef.current?.(featureId),
     );
-  }, [map]);
+  }, [map, includeAreas]);
 
   // geometry LABEL 마커를 feature_id로 풀링한다(#500 (d)). geometryData가 바뀌어도
   // 전체 teardown/recreate 대신 setLngLat로 위치만 갱신하고, 사라진 feature만 remove한다.
@@ -1363,7 +1276,7 @@ export function VWorldFeatureClusters({
 
   const picker = useFeaturePointMarkers({
     map, clusterSourceConfigRef, pointElementsRef, labelElementsRef, selectedFeatureIdRef,
-    priceSummariesRef, onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
+    onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
   });
 
   // 필터 교체 시 이전 목록의 버튼이 남지 않도록 지도 데이터를 갱신하기 전에 닫는다.
@@ -1392,7 +1305,7 @@ export function VWorldFeatureClusters({
 // 지도 인스턴스가 바뀔 때만 점 마커 풀을 교체한다. 데이터와 선택은 기존 참조를 통해 갱신한다.
 function useFeaturePointMarkers({
   map, clusterSourceConfigRef, pointElementsRef, labelElementsRef, selectedFeatureIdRef,
-  priceSummariesRef, onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
+  onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
 }: {
   map: MapLibreMap | null;
   clusterSourceConfigRef: React.RefObject<{
@@ -1403,7 +1316,6 @@ function useFeaturePointMarkers({
   pointElementsRef: React.RefObject<Map<string, HTMLElement>>;
   labelElementsRef: React.RefObject<Map<string, HTMLElement>>;
   selectedFeatureIdRef: React.RefObject<string | null>;
-  priceSummariesRef: React.RefObject<Map<string, readonly ClusterPriceSummaryPoint[]>>;
   onSelectRef: React.RefObject<((featureId: string) => void) | undefined>;
   selectionGenerationRef: React.RefObject<number>;
   schedulePointMarkerUpdateRef: React.RefObject<(() => void) | null>;
@@ -1493,7 +1405,7 @@ function useFeaturePointMarkers({
       }
       // 겹침 그룹 선계산: 화면 픽셀 셀(≈마커 크기)로 point feature를 묶는다. zoom마다
       // 픽셀 위치가 바뀌므로 갱신할 때마다 다시 계산하고, 클릭 시 완성된 프레임에서 읽는다.
-      const OVERLAP_PX = MAP_MARKERS.transportSize;
+      const OVERLAP_PX = MAP_MARKERS.placeSize;
       const cellGroups = new Map<string, CoincidentEntry[]>();
       for (const feat of uniqueRendered) {
         if (feat.geometry.type !== "Point") continue;
@@ -1602,20 +1514,15 @@ function useFeaturePointMarkers({
           const markerIcon = (props.marker_icon as string | null) ?? undefined;
           const markerColor =
             (props.marker_color as string | null) ?? undefined;
-          const priceLabel = priceMarkerLabel(
-            priceSummariesRef.current.get(featureId),
-          );
           const coincidentGroup = coincident.get(featureId);
           const coincidentCount = coincidentGroup ? coincidentGroup.length : 1;
-          const { title, ariaLabel, transport, placeName } = markerPresentation(
-            String(props.name), String(props.kind), String(props.category), priceLabel,
+          const { title, placeName } = markerPresentation(
+            String(props.name), String(props.kind),
           );
           const renderKey = JSON.stringify({
-            transport,
             placeName,
             markerIcon,
             markerColor,
-            priceLabel,
             coincidentCount,
           });
           let marker = markers.get(id);
@@ -1626,11 +1533,9 @@ function useFeaturePointMarkers({
           ) {
             marker?.remove();
             const element = createFeatureMarkerElement({
-              transport,
               placeName,
               markerIcon,
               markerColor,
-              priceLabel,
               title,
               badgeCount: coincidentCount,
               onClick: () => {
@@ -1644,7 +1549,7 @@ function useFeaturePointMarkers({
             });
             element.dataset.renderKey = renderKey;
             element.setAttribute("role", "button");
-            element.setAttribute("aria-label", ariaLabel);
+            element.setAttribute("aria-label", title);
             marker = new maplibregl.Marker({ element }).setLngLat(coords);
             markers.set(id, marker);
             if (wasOnScreen) marker.addTo(map);
@@ -1652,9 +1557,9 @@ function useFeaturePointMarkers({
             // 캐시 HIT — 위치 갱신 + name/kind 변경 시 title/aria refresh(#500 (a)).
             marker.setLngLat(coords);
             const element = marker.getElement();
-            if (element.getAttribute("aria-label") !== ariaLabel) {
-              element.title = ariaLabel;
-              element.setAttribute("aria-label", ariaLabel);
+            if (element.getAttribute("aria-label") !== title) {
+              element.title = title;
+              element.setAttribute("aria-label", title);
             }
           }
           // selection outline은 마커 풀을 건드리지 않고 element에만 토글(#500 (c)).
@@ -1732,7 +1637,7 @@ function useFeaturePointMarkers({
     };
   }, [
     map, clusterSourceConfigRef, pointElementsRef, labelElementsRef, selectedFeatureIdRef,
-    priceSummariesRef, onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
+    onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
   ]);
 
   return picker;

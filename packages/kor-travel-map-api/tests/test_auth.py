@@ -580,6 +580,7 @@ def test_ops_operator_keeps_trusted_frontend_actor() -> None:
     )
     context = require_ops_operator(request)
     assert context.actor == "admin-actor"
+    assert context.actor_name == "admin-actor"
 
 
 @pytest.mark.unit
@@ -619,6 +620,7 @@ def test_ops_operator_uses_constant_time_token_and_server_actor(
     )
     context = require_ops_operator(request, scope="ops:read")
     assert context.actor == OPS_ACTOR
+    assert context.actor_name is None
     # 맞는 키를 찾아도 멈추지 않고 모든 키와 비교한다. 키를 볼 때와 권한을 볼 때 한 번씩이다.
     presented, cancel = (
         hashlib.sha256(token.encode()).hexdigest() for token in (OPS_READ_TOKEN, OPS_CANCEL_TOKEN)
@@ -660,6 +662,7 @@ def test_ops_cancel_token_is_bound_to_exact_import_job_cancel_route() -> None:
     )
     context = require_ops_operator(exact_cancel, scope="ops:cancel")
     assert context.actor == OPS_ACTOR
+    assert context.actor_name is None
 
     update_request_cancel = _ops_request(
         settings,
