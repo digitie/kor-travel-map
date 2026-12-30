@@ -86,6 +86,7 @@ import argparse
 import base64
 import http.client
 import json
+import math
 import os
 import sys
 import tempfile
@@ -97,7 +98,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 DESCRIPTION = "Map Dagster code location의 자동 writer를 전부 멈추고 그대로 되돌린다."
 SNAPSHOT_FORMAT = "ktm-dagster-freeze/v1"
@@ -400,6 +401,8 @@ def _parse_instigators(repo: dict[str, Any]) -> dict[str, Instigator]:
         found[item.key] = item
     for entry in repo.get("sensors") or []:
         state = entry["sensorState"]
+        if not entry.get("sensorType"):
+            raise FreezeError("sensorType이 없어 실행 결과 감지기를 구분할 수 없다.")
         item = Instigator(
             kind="sensor",
             name=entry["name"],
@@ -525,19 +528,87 @@ def reset_to_default(gql: Gql, target: Target, item: Instigator) -> None:
         _ok(result, "resetSensor", "Sensor")
 
 
-def _demoted_by_code(entry: dict[str, Any], item: Instigator) -> bool:
-    """스냅샷 때 RUNNING이 코드 기본값 덕(저장 행 없음)이었는데 회전이 기본값을 STOPPED로 내렸다.
+# scripts/_common/dagster_quiesce.py에서 가져온다. 단일 파일 설치를 위해 원문을 대조한다.
+# SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BEGIN common dagster_quiesce observer transitions
+_Item = TypeVar("_Item")
 
-    그 RUNNING은 운영자의 선택이 아니라 옛 코드의 결정이다 — 코드가 정본이므로 되살리지 않고
-    ``reset``으로 새 기본값(STOPPED)에 수렴한다. 저장 행이 있던 RUNNING(운영자가 ``start``한 것)은
-    여전히 ``start``로 되살리고 ``override``로 알린다. 옛 스냅샷(``stored`` 없음)은 앞 판대로 본다.
+
+def pause_with_observers(
+    launchers: list[_Item],
+    *,
+    stop: Callable[[list[_Item]], bool],
+    drain: Callable[[], bool],
+    observers: Callable[[], list[_Item]],
+    catch_up: Callable[[list[_Item]], bool],
+    active: Callable[[], bool],
+    recover: Callable[[list[_Item]], None],
+) -> bool:
+    """실행 결과를 받는 감지기는 맨 뒤에 멈춘다. 호출자가 같은 기한으로 기다리고 최종 목록을 확인한다.
+
+    stop은 모두 멈춘 때만 참이다. drain은 실행이 없어진 뒤, catch_up은 그 뒤의 사건까지
+    반영한 뒤에만 참이다. 감지기가 완료 작업을 내면 새 기준 시각부터 다시 확인한다.
+    마지막 정지 중 실행이 생기거나 확인에 실패하면 감지기만 복구한다. 실행은 끊지 않는다.
     """
+    if not stop(launchers):
+        return False
+    while drain():
+        watching = observers()
+        if watching:
+            if not catch_up(watching):
+                return False
+            if active():
+                continue
+        confirmed = False
+        try:
+            stopped = stop(watching) if watching else True
+            confirmed = not active() and stopped
+            return confirmed
+        finally:
+            if watching and not confirmed:
+                recover(watching)
+    return False
 
-    return (
-        entry.get("stored") is False
-        and entry.get("default_status") == "RUNNING"
-        and item.default_status == "STOPPED"
-    )
+
+def default_lowered(before: str | None, after: str | None) -> bool:
+    """새 정의가 켜짐 기본값을 꺼짐으로 내렸다."""
+    return before == "RUNNING" and after == "STOPPED"
+
+
+def restore_plan(
+    saved: dict[str, dict[str, Any]],
+    current: dict[str, _Item],
+    *,
+    running: Callable[[_Item], bool],
+    default: Callable[[_Item], str | None],
+    observer: Callable[[_Item], bool],
+) -> tuple[list[str], list[str], list[str]]:
+    """저장한 켜짐 중 사라진 이름, 코드가 내린 이름, 되살릴 이름을 순서대로 나눈다.
+
+    키는 종류를 포함한 schedule:이름 또는 sensor:이름이다. 저장 행이 없었다고 확인한
+    경우에만 코드의 강등을 따른다. 직접 켠 예외와 옛 스냅샷은 유지한다. 실제 start와
+    reset의 선택 및 사라진 이름을 허용할지는 앱이 정한다.
+    """
+    missing: list[str] = []
+    lowered: list[str] = []
+    restart: list[str] = []
+    for name, old in sorted(saved.items()):
+        if old["status"] != "RUNNING":
+            continue
+        if name not in current:
+            missing.append(name)
+            continue
+        item = current[name]
+        if old.get("stored") is False and default_lowered(old.get("default_status"), default(item)):
+            lowered.append(name)
+        elif not running(item):
+            restart.append(name)
+    restart.sort(key=lambda k: (not observer(current[k]), not k.startswith("sensor:"), k))
+    return missing, lowered, restart
+
+
+# END common dagster_quiesce observer transitions
 
 
 # --------------------------------------------------------------------------- snapshot
@@ -713,7 +784,7 @@ def _wait_runs_zero(
     runs = active_runs(gql, target)
     while runs and clocks.monotonic() < deadline:
         print(f"  {_runs_line(runs)} — {int(deadline - clocks.monotonic())}s left")
-        clocks.sleep(poll)
+        clocks.sleep(min(poll, max(0.0, deadline - clocks.monotonic())))
         runs = active_runs(gql, target)
     return runs
 
@@ -747,18 +818,39 @@ def _observers_caught_up(
 
     seen: dict[str, set[float]] = {item.name: set() for item in observers}
     while True:
+        if clocks.monotonic() >= deadline:
+            return sorted(seen)
         ticks = latest_sensor_ticks(gql, target, drained_at)
+        if clocks.monotonic() >= deadline:
+            return sorted(seen)
         for item in observers:
             tick = ticks.get(item.name) or {}
-            if tick.get("status") == "SKIPPED" and tick.get("skipReason") in _NO_EVENT_REASONS:
-                seen[item.name].add(float(tick.get("timestamp") or 0.0))
+            stamp = tick.get("timestamp")
+            if (
+                tick.get("status") == "SKIPPED"
+                and "skipReason" in tick
+                and tick["skipReason"] in _NO_EVENT_REASONS
+                and isinstance(stamp, (int, float))
+                and not isinstance(stamp, bool)
+                and math.isfinite(stamp)
+                and stamp > drained_at
+            ):
+                seen[item.name].add(stamp)
             else:
                 seen[item.name].clear()
         lagging = sorted(name for name, stamps in seen.items() if len(stamps) < 2)
-        if not lagging or clocks.monotonic() >= deadline:
+        if not lagging:
             return lagging
         print(f"  waiting for run-status sensor ticks: {', '.join(lagging)}")
-        clocks.sleep(poll)
+        clocks.sleep(min(poll, max(0.0, deadline - clocks.monotonic())))
+
+
+def _check_sensor_types(snapshot: Snapshot, items: dict[str, Instigator]) -> None:
+    for key, entry in snapshot.entries.items():
+        if key not in items or entry["kind"] != "sensor":
+            continue
+        if "sensor_type" in entry and entry["sensor_type"] != items[key].sensor_type:
+            raise FreezeError(f"감지기 종류가 스냅샷과 다르다: {key}")
 
 
 def cmd_freeze(
@@ -804,6 +896,7 @@ def cmd_freeze(
     print(f"before: {_summary(items)}")
 
     if recorded is not None:
+        _check_sensor_types(recorded, items)
         stray = sorted(
             key
             for key, item in items.items()
@@ -826,17 +919,35 @@ def cmd_freeze(
             )
             for item in again:
                 print(f"    {item.key}")
-        orphaned = [
-            item
-            for key, item in sorted(items.items())
-            if item.is_observer and item.status != "RUNNING" and recorded.status(key) == "RUNNING"
-        ]
-        if orphaned and not dry_run and active_runs(gql, target):
-            # 앞선 시도가 run-status sensor를 멈춘 뒤 run이 생겼다 — 관찰부터 되살린다.
+        # 지금 실행이 없어도 이미 끝난 사건이 남았을 수 있다. 이전 시도에서
+        # 멈췄던 결과 감지기도 모두 켜고, 같은 기준 시각 뒤의 빈 tick 두 번을 본다.
+        required = {
+            key
+            for key, old in recorded.entries.items()
+            if old["status"] == "RUNNING"
+            and old["kind"] == "sensor"
+            and (
+                old.get("sensor_type") == "RUN_STATUS"
+                or (key in items and items[key].is_observer)
+                or (key not in items and not old.get("sensor_type"))
+            )
+        }
+        if not required <= items.keys():
+            print(f"REFUSE: 누락된 run-status sensor: {sorted(required - items.keys())}")
+            return EXIT_REFUSED
+        orphaned = [items[key] for key in sorted(required) if items[key].status != "RUNNING"]
+        if orphaned and not dry_run:
             for item in orphaned:
                 restore(gql, target, item)
-                print(f"  restored {item.key} (run이 있는데 run-status sensor가 꺼져 있었다)")
+                print(f"  restored {item.key} (앞선 정지 뒤 남은 사건 확인)")
             items = list_instigators(gql, target)
+            _check_sensor_types(recorded, items)
+            if {item.key for item in _running(items, observers=True)} != required or any(
+                item.status == "RUNNING" and recorded.status(key) != "RUNNING"
+                for key, item in items.items()
+            ):
+                print("FREEZE_INCOMPLETE 복원한 감지기 또는 스냅샷 상태를 확인하지 못했다.")
+                return EXIT_INCOMPLETE
     else:
         if not _running(items, observers=False):
             print("REFUSE: RUNNING launcher가 하나도 없다 — 이미 얼어 있는 것으로 보인다.")
@@ -861,60 +972,126 @@ def cmd_freeze(
             print(f"  would stop {item.key}")
         print("FREEZE_DRY_RUN")
         return EXIT_OK
-    failed = _stop_all(gql, launchers)
-    if failed:
-        print("launcher 정지 실패 — run-status sensor는 켜 둔다.")
-        print("원인을 본 뒤 --resume으로 다시 돌려라.")
-        print(f"FREEZE_INCOMPLETE failed={failed}")
-        return EXIT_INCOMPLETE
-
     deadline = clocks.monotonic() + wait_timeout
-    while True:
+    expected = _running(items, observers=True)
+    checking_stop = not expected
+
+    def same_definition(old: Instigator, new: Instigator) -> bool:
+        return (
+            old.key == new.key
+            and old.origin_id == new.origin_id
+            and old.selector_id == new.selector_id
+            and old.sensor_type == new.sensor_type
+        )
+
+    def same_catalog(current: dict[str, Instigator]) -> bool:
+        return current.keys() == items.keys() and all(
+            same_definition(items[key], value) for key, value in current.items()
+        )
+
+    def drain() -> bool:
         print("phase 2: wait for Map runs to finish")
         runs = _wait_runs_zero(gql, target, deadline, poll, clocks)
         if runs:
             print(f"  timeout: {_runs_line(runs)}")
-            print("run-status sensor는 켜 둔다(끝나는 run을 DB에 반영).")
-            print("--resume으로 이어 기다린다.")
-            print(f"FREEZE_INCOMPLETE active_runs={len(runs)}")
-            return EXIT_INCOMPLETE
-        drained_at = clocks.wall()
+            return False
         print("  active_runs=0")
-        observers = _running(list_instigators(gql, target), observers=True)
-        if not observers:
-            break
+        return True
+
+    def watching() -> list[Instigator]:
+        current = list_instigators(gql, target)
+        observers = _running(current, observers=True)
+        if (
+            not same_catalog(current)
+            or _running(current, observers=False)
+            or observers != expected
+            or any(i.status not in {"RUNNING", "STOPPED"} for i in current.values())
+        ):
+            raise FreezeError(
+                "정지 중 launcher 또는 run-status sensor가 바뀌었다. --resume으로 확인하라."
+            )
+        return observers
+
+    def caught_up(observers: list[Instigator]) -> bool:
         print(f"phase 3: settle {int(settle)}s, then confirm run-status sensor ticks")
-        clocks.sleep(settle)
+        drained_at = clocks.wall()
+        clocks.sleep(min(settle, max(0.0, deadline - clocks.monotonic())))
         lagging = _observers_caught_up(gql, target, observers, drained_at, deadline, poll, clocks)
         if lagging:
-            print(f"FREEZE_INCOMPLETE run-status sensors not caught up: {lagging}")
-            return EXIT_INCOMPLETE
-        runs = active_runs(gql, target)
-        if not runs:
-            break
-        # feature_operation_success_sensor가 completion job run을 냈다 — 다시 기다린다.
-        print(f"  new runs during settle: {_runs_line(runs)}")
+            print(f"  run-status sensors not caught up: {lagging}")
+            return False
+        # tick을 기다리는 동안 다시 켜진 launcher나 바뀐 감지기를 놓치지 않는다.
+        watching()
+        return True
 
-    print(f"phase 4: stop {len(observers)} run-status sensor(s)")
-    failed = _stop_all(gql, observers)
-    runs = active_runs(gql, target)
-    if runs:
-        # 멈추기 직전에 낸 run — 관찰할 sensor를 되살린다.
-        print(f"  run appeared while stopping run-status sensors: {_runs_line(runs)}")
-        for item in observers:
-            if item.key not in failed:
-                restore(gql, target, item)
-                print(f"  restored {item.key}")
+    def busy() -> bool:
+        if not checking_stop:
+            runs = active_runs(gql, target)
+            if runs:
+                print(f"  new runs: {_runs_line(runs)}")
+            return bool(runs)
+        # 마지막 목록과 실행 조회를 모두 공용 전환의 복구 범위 안에 둔다. 목록을
+        # 읽는 사이에도 완료 작업이 생길 수 있어 매번 실행을 나중에 확인한다.
+        for _ in range(2):
+            current = list_instigators(gql, target)
+            if not same_catalog(current) or any(i.status != "STOPPED" for i in current.values()):
+                print("  정지 목록이 바뀌었거나 모두 STOPPED인지 확인하지 못했다.")
+                return True
+            if active_runs(gql, target) or clocks.monotonic() >= deadline:
+                print("  정지 중 실행이 생겼거나 기한이 지났다.")
+                return True
+        return False
+
+    def stop_group(group: list[Instigator]) -> bool:
+        nonlocal checking_stop
+        if group and group[0].is_observer:
+            checking_stop = True
+            if clocks.monotonic() >= deadline:
+                return False
+            print(f"phase 4: stop {len(group)} run-status sensor(s)")
+        return not _stop_all(gql, group)
+
+    def recover(observers: list[Instigator]) -> None:
+        # 마지막 조회 자체가 끊긴 경우도 정지 직전 확인한 감지기만 복구한다.
+        # 같은 이름이 다른 종류나 식별자로 대체됐으면 그것은 켜지 않는다.
+        try:
+            current = list_instigators(gql, target)
+        except FreezeError:
+            current = {}
+        errors = []
+        for observer in observers:
+            live = current.get(observer.key)
+            if live and not same_definition(observer, live):
+                errors.append(observer.key)
+                continue
+            if live and live.status == "RUNNING":
+                continue
+            try:
+                restore(gql, target, observer)
+                print(f"  restored {observer.key}")
+            except FreezeError:
+                errors.append(observer.key)
+        recovered = list_instigators(gql, target)
+        for observer in observers:
+            live = recovered.get(observer.key)
+            if not live or not same_definition(observer, live) or live.status != "RUNNING":
+                errors.append(observer.key)
+        if errors:
+            raise FreezeError(f"run-status sensor 복구 실패: {sorted(set(errors))}")
+
+    if not pause_with_observers(
+        launchers,
+        stop=stop_group,
+        drain=drain,
+        observers=watching,
+        catch_up=caught_up,
+        active=busy,
+        recover=recover,
+    ):
         print("FREEZE_INCOMPLETE — --resume으로 다시 돌려라.")
         return EXIT_INCOMPLETE
 
-    after = list_instigators(gql, target)
-    still = sorted(key for key, item in after.items() if item.status == "RUNNING")
-    # 모든 Map launcher·sensor 정지와 활성 run 0을 함께 확인한다.
-    print(f"after: {_summary(after)} {_runs_line(runs)}")
-    if failed or still:
-        print(f"FREEZE_INCOMPLETE failed={failed} still_running={still}")
-        return EXIT_INCOMPLETE
+    print(f"after: STOPPED={len(items)} active_runs=0")
     print("FREEZE_OK")
     return EXIT_OK
 
@@ -985,20 +1162,17 @@ def cmd_unfreeze(
     want_running = sorted(
         key for key, entry in recorded.entries.items() if entry["status"] == "RUNNING"
     )
-    missing = [key for key in want_running if key not in items]
-    demoted = [
-        items[key]
-        for key in want_running
-        if key in items and _demoted_by_code(recorded.entries[key], items[key])
-    ]
-    demoted_keys = {item.key for item in demoted}
-    to_start = [
-        items[key]
-        for key in want_running
-        if key in items and key not in demoted_keys and items[key].status != "RUNNING"
-    ]
-    # run-status sensor를 먼저 켜야 곧 뜰 run의 상태 전이를 놓치지 않는다.
-    to_start.sort(key=lambda i: (not i.is_observer, i.kind != "sensor", i.key))
+    _check_sensor_types(recorded, items)
+    missing, lowered, restart = restore_plan(
+        recorded.entries,
+        items,
+        running=lambda item: item.status == "RUNNING",
+        default=lambda item: item.default_status,
+        observer=lambda item: item.is_observer,
+    )
+    demoted = [items[key] for key in lowered]
+    demoted_keys = set(lowered)
+    to_start = [items[key] for key in restart]
     kept_stopped = sorted(set(recorded.entries) - set(want_running))
     unexpected = sorted(
         key
@@ -1028,6 +1202,17 @@ def cmd_unfreeze(
         except FreezeError as exc:
             print(f"  ERROR reset {item.key}: {exc}")
             failed.append(item.key)
+    observers = {
+        key
+        for key in want_running
+        if key not in demoted_keys
+        and (
+            (key in items and items[key].is_observer)
+            or (recorded.entries[key].get("sensor_type") == "RUN_STATUS" and key not in items)
+        )
+        and not (accept_missing and key in missing)
+    }
+    verified = False
     overrides: list[str] = []
     for item in to_start:
         if dry_run:
@@ -1036,6 +1221,21 @@ def cmd_unfreeze(
                 how = "start+reset (cron이 바뀜)"
             print(f"  would {how} {item.key}")
             continue
+        if not item.is_observer and observers and not verified:
+            # 응답만 성공했거나 관찰 감지기가 빠졌다면 실행을 만드는 쪽을 켜지 않는다.
+            current = list_instigators(gql, target)
+            unavailable = sorted(
+                key
+                for key in observers
+                if key in failed
+                or key not in current
+                or not current[key].is_observer
+                or current[key].status != "RUNNING"
+            )
+            if unavailable:
+                print(f"UNFREEZE_INCOMPLETE run-status sensors unavailable={unavailable}")
+                return EXIT_INCOMPLETE
+            verified = True
         try:
             how = restore(
                 gql, target, item, cron_changed=_cron_changed(recorded.entries[item.key], item)
@@ -1051,13 +1251,16 @@ def cmd_unfreeze(
         return EXIT_OK
 
     after = list_instigators(gql, target)
+    _check_sensor_types(recorded, after)
     mismatch = sorted(
         key
         for key in want_running
-        if key in after and key not in demoted_keys and after[key].status != "RUNNING"
+        if key not in missing
+        and key not in demoted_keys
+        and (key not in after or after[key].status != "RUNNING")
     )
     mismatch += sorted(
-        key for key in demoted_keys if key in after and after[key].status != "STOPPED"
+        key for key in demoted_keys if key not in after or after[key].status != "STOPPED"
     )
     print(f"after: {_summary(after)}")
     for line in _override_lines(after, overrides):

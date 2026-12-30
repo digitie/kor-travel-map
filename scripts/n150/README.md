@@ -191,6 +191,13 @@ PinVi·concierge에는 손대지 않는다. Map 전체를 멈추고 모든 Map r
   `install -m 0755 scripts/n150/dagster-freeze.py ~/dagster-freeze.py`. 옛 `~/freeze.py stop|start`를 부르는
   호스트 회전 스크립트는 `dagster-freeze.py freeze --include-state --snapshot <회전 전용 절대 경로>`와 같은 파일의
   `unfreeze`로 바꾼다. 옛 도구는 두 instigator만 멈춘다.
+  설치하는 파일 안의 전환 순서와 복원 대상 판정은 `scripts/_common/dagster_quiesce.py`의
+  표시 구간과 같다. 사본 갱신 때 함께 맞추고 `tests/unit/test_n150_dagster_freeze.py`에서
+  바이트 일치와 동작을 검사한다. 호스트에는 Map 파일 하나만 설치한다. 공용 CLI의 상태 파일과
+  Map 스냅샷은 호환되지 않는다. 마지막 감지기 정지 중 실행이 생기거나 일부만 멈추거나
+  실행 조회가 끊기면 관찰 감지기만 복구를 시도한다. 복원 중 필요한 감지기의 켜짐을 확인하지
+  못하면 launcher를 켜지 않고 스냅샷을 보존한다.
+
   새 freeze는 실패하면 launcher를 멈춘 채(run-status sensor는 켠 채) 끝나도록(이어 하기 전제) 설계돼 있으므로
   스크립트는 종료 코드로 갈라야 한다. freeze 쪽:
   - `0`: 회전하고, 끝에 같은 파일로 `unfreeze`한다.
