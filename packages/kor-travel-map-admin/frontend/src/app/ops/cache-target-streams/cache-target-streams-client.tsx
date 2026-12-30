@@ -1,7 +1,11 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (list + inspector rail) · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import { RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -26,10 +30,6 @@ import { StatStrip } from "@/components/stat-strip";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { FormField } from "@/components/ui/form-field";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { statusLabel } from "@/lib/status-label";
@@ -411,7 +411,7 @@ function StreamStatusSection({
         description="epoch, fence/control revision, relay backlog과 checksum 상태입니다."
         title="Source stream 상태"
       >
-        <DataTable
+        <VirtualTable
           ariaLabel="cache target source stream 상태"
           columns={streamColumns}
           data={streams}
@@ -563,7 +563,7 @@ function DeadLetterRecoverySection({
         description="poison event와 replay 전 확인해야 할 delivery fingerprint입니다."
         title="전달 실패 목록"
       >
-        <DataTable
+        <VirtualTable
           ariaLabel="전달 실패 목록"
           columns={deadLetterColumns}
           data={deadLetters}

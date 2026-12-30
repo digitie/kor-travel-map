@@ -1,7 +1,11 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (form) · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
@@ -48,11 +52,7 @@ import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { FormField } from "@/components/ui/form-field-input";
 import { FormSelect } from "@/components/ui/form-select";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
 import { validateAddressCodes } from "@/lib/feature-address-validation";
 import {
   MARKER_COLOR_OPTIONS,
@@ -74,7 +74,7 @@ import {
   validateForm,
 } from "@/lib/form-validation";
 import { NULL_GLYPH } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 
 import {
   FeatureAddressSection,
@@ -1246,7 +1246,7 @@ function FeatureCreateLocationWorkspace({
               <AlertDescription>{nearby.error.message}</AlertDescription>
             </Alert>
           ) : null}
-          <DataTable
+          <VirtualTable
             columns={duplicateColumns}
             data={duplicateItems}
             emptyState={{

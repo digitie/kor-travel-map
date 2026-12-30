@@ -22,7 +22,7 @@ import { AdminShellFrame } from "@/components/admin-shell";
 import { ConfirmDialogProvider } from "@/components/confirm-dialog";
 import { Toaster } from "@/components/ui/sonner";
 import { ADMIN_BRAND } from "@/lib/admin-brand";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 import { AppQueryClientProvider } from "@/providers/query-client-provider";
 
 import "@kor-travel/tokens/font.css";

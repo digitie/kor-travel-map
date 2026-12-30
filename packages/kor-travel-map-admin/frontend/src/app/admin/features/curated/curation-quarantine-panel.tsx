@@ -31,11 +31,11 @@ import {
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Checkbox } from "@kor-travel/ui/checkbox";
 import { FormField } from "@/components/ui/form-field-input";
 import { FormSelect } from "@/components/ui/form-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
-import { DataTable } from "@/components/ui/data-table";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
+import { VirtualTable } from "@kor-travel/ui/virtual-table";
 import { NULL_GLYPH, formatCount, shortId } from "@/lib/format";
 import { type StatusTone } from "@/lib/status-label";
 
@@ -590,7 +590,7 @@ function QuarantineItemsTable({
     );
   }
   return (
-    <DataTable
+    <VirtualTable
       tableTestId="quarantine-items-table"
       data={preview.items}
       getRowId={(item) => String(item.curation_item_id)}

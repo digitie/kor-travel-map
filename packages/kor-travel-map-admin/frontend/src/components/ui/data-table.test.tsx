@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import { type ColumnDef, VirtualTable } from "@kor-travel/ui/virtual-table";
 import {
   cleanup,
   fireEvent,
@@ -8,8 +8,6 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-import { DataTable } from "./data-table";
 
 interface Row {
   id: string;
@@ -37,9 +35,9 @@ const getRowId = (row: Row) => row.id;
 
 afterEach(() => cleanup());
 
-describe("DataTable", () => {
+describe("VirtualTable", () => {
   it("renders semantic columnheaders with verbatim header text + header/data rows", () => {
-    render(<DataTable columns={columns} data={data} getRowId={getRowId} />);
+    render(<VirtualTable columns={columns} data={data} getRowId={getRowId} />);
 
     // 헤더 텍스트가 columnheader 접근성 이름으로 보존된다(Playwright 셀렉터 계약).
     expect(screen.getByRole("columnheader", { name: "name" })).toBeTruthy();
@@ -53,7 +51,7 @@ describe("DataTable", () => {
     // manualSorting 기본이 true(서버 정렬)로 뒤집혔으므로(#502), client 정렬을 실제로
     // 검증하려면 완전 client 목록처럼 명시적으로 끈다.
     render(
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={data}
         getRowId={getRowId}
@@ -74,7 +72,7 @@ describe("DataTable", () => {
   });
 
   it("non-sortable column exposes no aria-sort and no sort button", () => {
-    render(<DataTable columns={columns} data={data} getRowId={getRowId} />);
+    render(<VirtualTable columns={columns} data={data} getRowId={getRowId} />);
     const actionsHeader = screen.getByRole("columnheader", { name: "actions" });
     expect(actionsHeader.getAttribute("aria-sort")).toBeNull();
     // header 셀에는 정렬 버튼이 없다(actions는 enableSorting:false). 행의 '행 동작' 버튼만 존재.
@@ -83,7 +81,7 @@ describe("DataTable", () => {
 
   it("shows the empty message when data is empty", () => {
     render(
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={[]}
         getRowId={getRowId}
@@ -95,7 +93,7 @@ describe("DataTable", () => {
 
   it("renders the error alert when isError", () => {
     render(
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={[]}
         getRowId={getRowId}
@@ -109,7 +107,7 @@ describe("DataTable", () => {
 
   it("rowTestId renders a per-row data-testid on each row", () => {
     render(
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={data}
         getRowId={getRowId}
@@ -122,7 +120,7 @@ describe("DataTable", () => {
   it("clickable rows are focusable and activate with click, Enter, and Space", () => {
     const onRowClick = vi.fn();
     render(
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={data}
         getRowId={getRowId}
@@ -147,7 +145,7 @@ describe("DataTable", () => {
   });
 
   it("rows without onRowClick remain outside the tab order", () => {
-    render(<DataTable columns={columns} data={data} getRowId={getRowId} />);
+    render(<VirtualTable columns={columns} data={data} getRowId={getRowId} />);
 
     const dataRows = screen.getAllByRole("row").slice(1);
     expect(dataRows).toHaveLength(2);
@@ -158,7 +156,7 @@ describe("DataTable", () => {
 
   it("getCanSelect predicate disables non-selectable row checkboxes", () => {
     render(
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={data}
         getRowId={getRowId}

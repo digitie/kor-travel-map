@@ -193,6 +193,77 @@ async def test_broken_booking_reference_can_be_corrected_at_same_revision(
     assert public["detail"]["pinvi_enrichment"] == corrected
 
 
+async def test_partial_hours_require_a_boolean_and_survive_the_public_round_trip(
+    api: httpx.AsyncClient, migrated_engine: AsyncEngine
+) -> None:
+    source = {"id": "store", "title": "금요일 영업", "url": "https://example.org/hours"}
+    hours = {
+        "timezone": "Asia/Seoul",
+        "periods": [{"open": {"day": 5, "time": "2000"}, "close": {"day": 6, "time": "0200"}}],
+    }
+
+    def card(schedule: dict[str, Any]) -> dict[str, Any]:
+        return {"sources": [source], "visit": {"source_ids": ["store"], "opening_hours": schedule}}
+
+    partial = card({**hours, "partial": True})
+    await _put(api, 1, partial)
+    assert (await _get(api))["detail"]["pinvi_enrichment"] == partial
+    for invalid in (hours, {**hours, "partial": "false"}):
+        await _put(api, 2, card(invalid), category=None, status=422)
+        assert await _stored(migrated_engine) == (1, _NEW, partial)
+        public = await _get(api)
+        assert public["category"] == _NEW
+        assert public["detail"]["pinvi_enrichment"] == partial
+
+    complete = card({**hours, "partial": False})
+    await _put(api, 2, complete, category=None)
+    assert await _stored(migrated_engine) == (2, None, complete)
+    public = await _get(api)
+    assert public["category"] == _BASE
+    assert public["detail"]["pinvi_enrichment"] == complete
+
+
+async def test_private_fields_and_uncited_reservation_never_replace_published_card(
+    api: httpx.AsyncClient, migrated_engine: AsyncEngine
+) -> None:
+    old = {"confidence": 3}
+    await _put(api, 8, old)
+    assert (await _get(api))["detail"]["pinvi_enrichment"] == old
+    sources = [
+        {"id": key, "title": key, "url": f"https://example.org/{key}"}
+        for key in ("store", "booking")
+    ]
+    reservation = {
+        "source_ids": ["booking"], "status": "required", "target": "단체", "url": sources[1]["url"]
+    }
+    clean = {"sources": sources, "reservations": [reservation]}
+    # 전체 출처에 예약 주소가 있어도 해당 항목이 직접 인용해야 한다.
+    for invalid in (
+        {**clean, "reservations": [{**reservation, "source_ids": ["store"]}]},
+        {**clean, "reservations": [{**reservation, "notes": "비공개 요청 사항"}]},
+        {
+            **clean,
+            "menus": [
+                {
+                    "id": "tea",
+                    "name": "차",
+                    "featured": True,
+                    "source_ids": ["store"],
+                    "photo_ids": ["private-photo"],
+                }
+            ],
+        },
+    ):
+        await _put(api, 9, invalid, category=None, status=422)
+        assert await _stored(migrated_engine) == (8, _NEW, old)
+        assert (await _get(api))["detail"]["pinvi_enrichment"] == old
+
+    await _put(api, 9, clean, category=None)
+    await _put(api, 8, old, received=9)
+    assert await _stored(migrated_engine) == (9, None, clean)
+    assert (await _get(api))["detail"]["pinvi_enrichment"] == clean
+
+
 async def test_token_rotation_keeps_first_payload_and_cached_card(api: httpx.AsyncClient) -> None:
     await _put(api, 8, {"confidence": 3}, token=_NEXT)
     published = await _get(api)

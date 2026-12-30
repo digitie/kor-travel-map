@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ExternalLinkIcon } from "lucide-react";
 
 import { hrefFor, type EntityKind, type EntityParams } from "@/lib/entity-href";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 
 /**
  * 관리 화면 엔티티 딥링크의 단일 URL 테이블 (§2/§3).

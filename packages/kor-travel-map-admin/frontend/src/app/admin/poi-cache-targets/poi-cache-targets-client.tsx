@@ -1,7 +1,11 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import { RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 
@@ -26,12 +30,8 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { FormField, FormSelect } from "@/components/ui/form-field";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
 import { formatCount, formatDateTime, shortId } from "@/lib/format";
 import {
   combine,
@@ -475,7 +475,7 @@ function PoiCacheTargetsClientView({
             description="행을 선택하면 우측에 주변 feature가 열립니다."
             title="대상 목록"
           >
-            <DataTable
+            <VirtualTable
               columns={targetColumns}
               containerClassName="overflow-auto"
               data={targetItems}
@@ -632,7 +632,7 @@ function PoiCacheTargetsClientView({
                   </AlertActions>
                 </Alert>
               ) : null}
-              <DataTable
+              <VirtualTable
                 columns={nearbyColumns}
                 containerClassName="max-h-[34rem] overflow-auto"
                 data={nearbyItems}

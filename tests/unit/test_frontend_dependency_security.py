@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -278,6 +279,30 @@ def test_vendor_contracts_are_fail_closed_in_every_npm_docker_context() -> None:
         assert f'PLAYWRIGHT_BASE_IMAGE="{image}"' in source
 
 
+def _css_without_comments(css: str) -> str:
+    return re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+
+
+def _defined_data_variants(css: str) -> set[str]:
+    return set(re.findall(r"@custom-variant\s+(data-[a-z][a-z-]*)\b", css))
+
+
+def _imported_data_variants(css: str) -> set[str]:
+    """npm 설치 전에도 앱이 실제 가져오는 토큰 묶음의 정의를 검사한다."""
+    assert '@import "@kor-travel/tokens/radix.css";' in css
+    spec = _json(FRONTEND / "package.json")["dependencies"]["@kor-travel/tokens"]
+    assert spec.startswith("file:vendor/")
+    with tarfile.open(FRONTEND / spec.removeprefix("file:")) as archive:
+
+        def read_css(name: str) -> str:
+            member = archive.extractfile(f"package/{name}")
+            assert member is not None
+            return _css_without_comments(member.read().decode("utf-8"))
+
+        assert '@import "./shadcn-tailwind.css";' in read_css("radix.css")
+        return _defined_data_variants(read_css("shadcn-tailwind.css"))
+
+
 @pytest.mark.unit
 def test_frontend_owns_every_named_shadcn_css_token_it_uses() -> None:
     css = (FRONTEND / "src" / "app" / "globals.css").read_text(encoding="utf-8")
@@ -292,10 +317,14 @@ def test_frontend_owns_every_named_shadcn_css_token_it_uses() -> None:
     assert _named_data_variants(
         "group-data-open/tabs:block peer-data-busy/form:opacity-50"
     ) == {"data-open", "data-busy"}
-    defined_variants = set(
-        re.findall(r"@custom-variant\s+(data-[a-z][a-z-]*)\b", css)
-    )
-    assert used_variants <= defined_variants
+    css = _css_without_comments(css)
+    local_variants = _defined_data_variants(css)
+    imported_variants = _imported_data_variants(css)
+    shared = {"data-checked", "data-active", "data-horizontal", "data-vertical"}
+    assert shared <= imported_variants
+    assert shared.isdisjoint(local_variants)
+    assert "data-interactive" in local_variants
+    assert used_variants <= local_variants | imported_variants
 
     for removed_token in (
         "animate-accordion-down",

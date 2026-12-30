@@ -11,7 +11,7 @@ import { SectionCard } from "@/components/section-card";
 import { FormField } from "@/components/ui/form-field-input";
 import { FormSelect } from "@/components/ui/form-select";
 import { FormTextArea } from "@/components/ui/form-textarea";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
 import { VWorldMapView, VWorldMarker } from "@/components/vworld-map-view";
 import {
   addressCodeError,
@@ -32,7 +32,7 @@ import {
 } from "@/lib/form-validation";
 import { NULL_GLYPH } from "@/lib/format";
 import { placeKindLabel } from "@/lib/place-kind-label";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 import { isVWorldApiKeyConfigured } from "@/lib/vworld-style";
 import { DEFAULT_VIEWPORT } from "@/state/map";
 

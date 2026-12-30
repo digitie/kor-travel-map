@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Final
 
-from kortravelmap.category import PLACE_CATEGORY_DEFINITIONS, PlaceCategory
+from kortravelmap.category import PLACE_CATEGORY_DEFINITIONS, PlaceCategory, category_subtree_prefix
 
 __all__ = [
     "SIDO_SHORT_NAMES",
@@ -277,7 +277,7 @@ def _category_name_parts(category: PlaceCategory) -> tuple[str, ...]:
 
 
 def _category_prefix(category: PlaceCategory) -> str:
-    return category.code[: 2 * category.depth] if category.depth > 0 else category.code
+    return category_subtree_prefix(category.code) if category.depth > 0 else category.code
 
 
 @lru_cache(maxsize=1)

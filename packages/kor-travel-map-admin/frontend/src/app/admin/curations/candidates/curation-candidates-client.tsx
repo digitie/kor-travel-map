@@ -1,7 +1,12 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
+import {
+  type ColumnDef,
+  VirtualTable,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import {
   CheckIcon,
   RefreshCwIcon,
@@ -48,18 +53,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
-import {
   FormField,
   FormSelect,
   FormTextArea,
 } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
-import { Skeleton } from "@/components/ui/skeleton";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
+import { Skeleton } from "@kor-travel/ui/skeleton";
 import { NULL_GLYPH, formatDateTime, shortId } from "@/lib/format";
 import { statusLabel } from "@/lib/status-label";
 
@@ -364,7 +365,7 @@ function CandidateList({
       description="행을 선택하면 우측에 현재 증거와 감사 전이가 열립니다."
       title="후보 목록"
     >
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={candidates}
         emptyState={{
@@ -712,9 +713,9 @@ function TransitionTimeline({
         </div>
       ) : error && transitions.length === 0 ? (
         <div className="flex flex-wrap items-center gap-2" role="alert">
-          <p className="text-xs text-destructive">
+          <ErrorText className="text-xs text-destructive">
             {failureMessage("감사 전이를 불러오지 못했습니다.", error)}
-          </p>
+          </ErrorText>
           <Button size="sm" type="button" variant="outline" onClick={onRetry}>
             다시 시도
           </Button>

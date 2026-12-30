@@ -205,6 +205,7 @@ def test_subtree_prefix_matches_parent_chain_descendants() -> None:
 def test_subtree_prefix_agrees_with_existing_private_helpers() -> None:
     for category in PLACE_CATEGORY_DEFINITIONS:
         if category.depth < 1:
+            assert search_region._category_prefix(category) == category.code
             continue
         expected = category_subtree_prefix(category.code)
         assert expected == presentation._category_prefix(PlaceCategoryCode(category.code))

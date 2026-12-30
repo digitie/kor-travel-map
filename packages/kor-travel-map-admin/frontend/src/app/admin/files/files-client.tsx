@@ -2,7 +2,11 @@
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
 import { StorageObjectList, StorageObjectName, storageListState } from "@kor-travel/ui/storage";
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import {
   FileIcon,
   FolderIcon,
@@ -45,17 +49,14 @@ import {
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
-import { Skeleton } from "@/components/ui/skeleton";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
+import { Skeleton } from "@kor-travel/ui/skeleton";
+import { formatBytes } from "@/lib/file-size";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { statusLabel } from "@/lib/status-label";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 
 // ── 라벨 사전 (값 drift는 core/managed_file_states.py가 정본) ──────────────
 const KIND_LABELS: Record<string, string> = {
@@ -114,17 +115,6 @@ const SORT_OPTIONS: { value: string; label: string }[] = [
 const PURGEABLE_REASONS = new Set(["zombie_object", "owner_row_deleted"]);
 
 const PAGE_SIZE = 50;
-const byteFormatter = new Intl.NumberFormat("ko-KR");
-
-function formatBytes(value: number | null | undefined): string {
-  if (value === null || value === undefined) return NULL_GLYPH;
-  if (value < 1024) return `${byteFormatter.format(value)} B`;
-  if (value < 1024 * 1024)
-    return `${byteFormatter.format(Math.round(value / 1024))} KB`;
-  if (value < 1024 * 1024 * 1024)
-    return `${byteFormatter.format(Math.round(value / 1024 / 1024))} MB`;
-  return `${byteFormatter.format(Math.round(value / 1024 / 1024 / 1024))} GB`;
-}
 
 /** 재스캔 결과의 느슨한 dict 값에서 숫자만 취한다 — 미지 값은 `—`(가짜 0 금지). */
 function asCount(value: unknown): number | null {
@@ -864,7 +854,7 @@ function FilesClientView({
                 />
               }
             >
-              <DataTable
+              <VirtualTable
                 columns={columns}
                 data={items}
                 getRowId={(row) => String(row.file_id)}

@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from kortravelcommon.ai_search import SearchError, SearchResult, search
+from kortravelcommon.ai_search.contracts import optional_research_hours
 from pydantic import BaseModel, ConfigDict, Field
 
 from kortravelmap.place_research.models import Price, ResearchOutput, ResearchResult
@@ -85,7 +86,7 @@ def _parse(answer: SearchResult) -> ResearchResult:
         {
             **findings.model_dump(),
             "sources": [s for s in answer.source_notes if s.startswith("https://")],
-            "opening_hours": answer.opening_hours,
+            "opening_hours": optional_research_hours(answer.opening_hours),
             "homepage_url": homepage,
             "booking_urls": bookings,
         }

@@ -6,7 +6,7 @@ import { adminDocumentTitle } from "@/lib/admin-nav";
 import { Suspense } from "react";
 
 import { MapControlSession } from "@/components/map-ops-controls";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton } from "@kor-travel/ui/skeleton";
 
 import { PipelineClient } from "./pipeline-client";
 

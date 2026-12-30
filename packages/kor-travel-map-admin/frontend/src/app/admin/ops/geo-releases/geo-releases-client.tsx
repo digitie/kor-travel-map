@@ -1,7 +1,11 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import { RadarIcon, RefreshCwIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -37,10 +41,6 @@ import {
 } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { hrefFor } from "@/lib/entity-href";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { statusLabel } from "@/lib/status-label";
@@ -488,7 +488,7 @@ function PlanDetail({
           {detail.data ? (
             <CoverageGauge coverage={detail.data.data.coverage} />
           ) : null}
-          <DataTable
+          <VirtualTable
             ariaLabel="계획 항목"
             columns={columns}
             data={plan.items}
@@ -502,7 +502,7 @@ function PlanDetail({
           />
         </>
       ) : (
-        <DataTable
+        <VirtualTable
           ariaLabel="계획 항목"
           columns={columns}
           data={[]}
@@ -636,7 +636,7 @@ export function GeoReleasesClient() {
               description={`${formatCount(plans.length)}건 — 최신 순`}
               title="계획 목록"
             >
-              <DataTable
+              <VirtualTable
                 ariaLabel="geo 릴리스 계획"
                 columns={columns}
                 data={plans}

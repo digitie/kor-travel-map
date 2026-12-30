@@ -1,7 +1,11 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (detail) · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import { useMemo } from "react";
 
 import { useAdminFeaturePrice, type PricePoint } from "@/api/features";
@@ -15,11 +19,7 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton } from "@kor-travel/ui/skeleton";
 import { formatCount, formatDateTime } from "@/lib/format";
 import { withOccurrenceKeys } from "@/lib/occurrence-key";
 
@@ -469,7 +469,7 @@ export function FeaturePricePanel({
                 최근 {historyLimit}건까지
               </span>
             </div>
-            <DataTable
+            <VirtualTable
               columns={historyColumns}
               data={history}
               emptyState={{

@@ -4,7 +4,12 @@
 import { isPipelineErrorEvent } from "@kor-travel/ui/collection-pipeline";
 import { DagsterLogControls } from "@kor-travel/ui/dagster-workbench";
 import { OpsListError, redactText, useOpsCursorList } from "@kor-travel/ui/ops";
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  VirtualTableClampCell,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import { useMemo, useState } from "react";
 
 import { mapOps } from "@/api/map-ops";
@@ -21,15 +26,10 @@ import { SectionCard } from "@/components/section-card";
 import { LevelBadge } from "@/components/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  DataTable,
-  DataTableClampCell,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
-import { Skeleton } from "@/components/ui/skeleton";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
+import { Skeleton } from "@kor-travel/ui/skeleton";
 import { NULL_GLYPH, formatDateTime, shortId } from "@/lib/format";
 import { withOccurrenceKeys } from "@/lib/occurrence-key";
 import { statusLabel } from "@/lib/status-label";
@@ -162,9 +162,9 @@ export function PipelineEventsPanel({
         header: "메시지",
         meta: { wrap: true } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
-          <DataTableClampCell lines={2}>
+          <VirtualTableClampCell lines={2}>
             {row.original.message}
-          </DataTableClampCell>
+          </VirtualTableClampCell>
         ),
       },
       {
@@ -280,7 +280,7 @@ export function PipelineEventsPanel({
         </FilterField>
       </FilterBar>
 
-      <DataTable
+      <VirtualTable
         ariaLabel="전역 job 이벤트"
         columns={columns}
         data={items}

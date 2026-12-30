@@ -19,7 +19,7 @@ import { StatStrip } from "@/components/stat-strip";
 import { LiveBadge, StatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kor-travel/ui/tabs";
 import { formatCount } from "@/lib/format";
 import { statusLabel, toneFor } from "@/lib/status-label";
 

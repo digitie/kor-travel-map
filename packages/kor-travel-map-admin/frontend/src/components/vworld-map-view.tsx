@@ -15,6 +15,7 @@ import {
   useMapBasemap,
   useMapRetry,
 } from "@kor-travel/ui/map-engine";
+import { isMapMarkerVisible } from "@kor-travel/ui/cluster-zoom";
 import { MapMarkerSkipLink, MapMarkerSkipTarget, useClusterZoomAnnouncement } from "@kor-travel/ui/map-marker-skip";
 import {
   focusClusterCanvas,
@@ -455,23 +456,37 @@ export function ClusterZoomStatus({ scope, viewport, ready, failed }: ClusterRes
   useLayoutEffect(() => {
     if (!map) return;
     type Target = { center: [number, number]; zoom: number };
-    let pending: { task: ReturnType<typeof begin>; target: Target } | undefined;
-    const start = (event: object) => {
+    let pending: { task: ReturnType<typeof begin>; target: Target; arrived?: string } | undefined;
+    const clear = () => {
       pending?.task.cancel();
+      pending = undefined;
       setArrival(null);
+    };
+    const start = (event: object) => {
       const target = (event as { featureExpansion?: Target }).featureExpansion;
-      pending = target ? { task: begin(), target } : undefined;
+      // 확대 직후 제어된 카메라가 같은 위치로 다시 이동한다. 실제 범위가
+      // 달라졌는지는 moveend에서 확인해야 조회 중인 안내를 잃지 않는다.
+      if (!target && pending?.arrived) return;
+      clear();
+      if (target) pending = { task: begin(), target };
     };
     const finish = (event: object) => {
-      if (!pending || pending.target !== (event as { featureExpansion?: Target }).featureExpansion) return;
-      const { task, target } = pending;
+      if (!pending) return;
+      const expansion = (event as { featureExpansion?: Target }).featureExpansion;
       const { lng, lat } = map.getCenter();
-      if (Math.abs(map.getZoom() - target.zoom) > 1e-6 ||
-          Math.abs(lng - target.center[0]) > 1e-5 || Math.abs(lat - target.center[1]) > 1e-5) {
-        task.cancel();
+      const range = JSON.stringify([lng, lat, map.getZoom()]);
+      if (!expansion && pending.arrived) {
+        if (pending.arrived !== range) clear();
         return;
       }
-      const range = JSON.stringify([lng, lat, map.getZoom()]);
+      if (pending.target !== expansion) return;
+      const { task, target } = pending;
+      if (Math.abs(map.getZoom() - target.zoom) > 1e-6 ||
+          Math.abs(lng - target.center[0]) > 1e-5 || Math.abs(lat - target.center[1]) > 1e-5) {
+        clear();
+        return;
+      }
+      pending.arrived = range;
       task.moved(range);
       setArrival({ task, range });
     };
@@ -501,10 +516,7 @@ export function ClusterZoomStatus({ scope, viewport, ready, failed }: ClusterRes
       for (const marker of root.querySelectorAll<HTMLElement>(
         ".maplibregl-marker[data-feature-id], .maplibregl-marker[data-kt-map-bubble]",
       )) {
-        const box = marker.getBoundingClientRect();
-        if (!box.width || !box.height || box.right <= bounds.left || box.left >= bounds.right ||
-            box.bottom <= bounds.top || box.top >= bounds.bottom ||
-            marker.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) === false) continue;
+        if (!isMapMarkerVisible(marker, bounds)) continue;
         if (marker.hasAttribute("data-kt-map-bubble")) clusters++;
         else points++;
       }

@@ -84,8 +84,8 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     # 통합 시험 실행 job은 unit을 기다리지 않는다 — 범위 판정(`changes`)만 기다린다.
     changes = jobs["changes"]
     assert changes["outputs"]["integration"] == "${{ steps.scope.outputs.integration }}"
-    assert _steps_by_name(changes)["통합 시험 범위 판정"]["run"] == (
-        "python scripts/ci_integration_scope.py scope"
+    assert _steps_by_name(changes)["통합 시험과 mocked e2e 범위 판정"]["run"] == (
+        "python -m scripts.ci_scope"
     )
     integration = jobs["integration"]
     assert integration["name"] == (

@@ -64,3 +64,19 @@ def test_invalid_research(body: str) -> None:
 async def test_unconfigured() -> None:
     with pytest.raises(SearchError):
         await research.research_place(_PLACE, KorTravelMapSettings(place_research_api_key=None))
+
+
+@pytest.mark.parametrize(
+    "patch", [{"partial": "false"}, {"source_text": "비공개"}, {"timezone": "X/Y"}]
+)
+def test_bad_hours_preserve_research(patch: dict[str, str]) -> None:
+    result = research._parse(SearchResult('{"description":"한옥"}', None, (), {**_HOURS, **patch}))
+    assert result.description == "한옥"
+    assert result.opening_hours is None
+
+
+def test_optional_hours_keep_partial_unset() -> None:
+    hours = {"timezone": "Asia/Seoul", "special_days": [{"date": "2026-12-25", "is_closed": True}]}
+    result = research._parse(SearchResult('{"description":"한옥"}', None, (), hours))
+    assert result.opening_hours
+    assert result.opening_hours.model_dump(mode="json", exclude_unset=True) == hours

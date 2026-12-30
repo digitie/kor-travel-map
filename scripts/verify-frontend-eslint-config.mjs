@@ -17,14 +17,6 @@ const eslint = new ESLint({ cwd: frontend });
 const config = await eslint.calculateConfigForFile(
   path.join(frontend, "src", "app", "page.tsx"),
 );
-const dataTablePath = path.join(
-  frontend,
-  "src",
-  "components",
-  "ui",
-  "data-table.tsx",
-);
-const dataTableConfig = await eslint.calculateConfigForFile(dataTablePath);
 const eslintConfigPath = path.join(frontend, "eslint.config.mjs");
 const { default: eslintConfig } = await import(
   pathToFileURL(eslintConfigPath).href
@@ -57,7 +49,6 @@ for (const duplicateRule of [
 assert.equal(severity("react-x/no-missing-key"), 2);
 assert.equal(severity("import-x/no-anonymous-default-export"), 1);
 assert.equal(severity("react-hooks/incompatible-library"), 1);
-assert.equal(severity("react-hooks/incompatible-library", dataTableConfig), 0);
 
 const incompatibleLibraryOffOverrides = eslintConfig.filter((entry) => {
   const ruleSeverity = severity("react-hooks/incompatible-library", entry);
@@ -65,13 +56,8 @@ const incompatibleLibraryOffOverrides = eslintConfig.filter((entry) => {
 });
 assert.equal(
   incompatibleLibraryOffOverrides.length,
-  1,
-  "incompatible-library off override는 exact allowlist 1개만 허용합니다.",
-);
-assert.deepEqual(
-  incompatibleLibraryOffOverrides[0].files,
-  ["src/components/ui/data-table.tsx"],
-  "incompatible-library off 범위를 glob이나 추가 파일로 넓힐 수 없습니다.",
+  0,
+  "공용 가상 표를 사용하는 앱에는 incompatible-library 예외를 허용하지 않습니다.",
 );
 
 const scriptExtensions = new Set([
@@ -110,12 +96,6 @@ assert.equal(
   frontendSourcePaths.length,
   "frontend lint 대상 파일 경로는 중복될 수 없습니다.",
 );
-
-const dataTableSource = await readFile(dataTablePath, "utf8");
-assert.match(dataTableSource, /VirtualTable as DataTable/);
-assert.match(dataTableSource, /@kor-travel\/ui\/virtual-table/);
-assert.equal(dataTableSource.includes("useReactTable("), false);
-assert.equal(dataTableSource.includes("useVirtualizer("), false);
 
 function functionOwner(node, parsedSource) {
   if (node.name && "text" in node.name) {
@@ -164,14 +144,9 @@ function scriptKind(sourcePath) {
   return ts.ScriptKind.TS;
 }
 
-const boundaryFunctions = new Map();
 const compilerBoundaries = [];
-let sourceFile;
 for (const sourcePath of frontendSourcePaths) {
-  const source =
-    sourcePath === dataTablePath
-      ? dataTableSource
-      : await readFile(sourcePath, "utf8");
+  const source = await readFile(sourcePath, "utf8");
   assert.equal(/from\s+["']@tanstack\/(?:react-table|react-virtual)["']/.test(source), false,
     "앱 테이블은 @kor-travel/ui/virtual-table 경계만 사용합니다.");
   const parsedSource = ts.createSourceFile(
@@ -181,9 +156,6 @@ for (const sourcePath of frontendSourcePaths) {
     true,
     scriptKind(sourcePath),
   );
-  if (sourcePath === dataTablePath) {
-    sourceFile = parsedSource;
-  }
   const relativePath = path
     .relative(frontend, sourcePath)
     .split(path.sep)
@@ -204,9 +176,6 @@ for (const sourcePath of frontendSourcePaths) {
           owner,
           directive,
         });
-        if (sourcePath === dataTablePath && directive === "use no memo") {
-          boundaryFunctions.set(owner, node);
-        }
       }
     }
     ts.forEachChild(node, visit);
@@ -222,9 +191,6 @@ assert.deepEqual(
   [],
   "앱에는 공통 테이블의 compiler 경계를 복제하지 않습니다.",
 );
-assert.ok(sourceFile, "data-table.tsx TypeScript AST가 필요합니다.");
-
-const expectedTanstackDiagnostics = [];
 
 const diagnosticEslint = new ESLint({
   cwd: frontend,
@@ -237,9 +203,6 @@ const diagnosticResults = await diagnosticEslint.lintFiles([
   "src/**/*.{cjs,cts,js,jsx,mjs,mts,ts,tsx}",
   "e2e/**/*.{cjs,cts,js,jsx,mjs,mts,ts,tsx}",
 ]);
-const diagnosticResult = diagnosticResults.find(
-  (result) => result.filePath === dataTablePath,
-);
 const suppressionEslint = new ESLint({
   cwd: frontend,
   overrideConfig: {
@@ -264,31 +227,14 @@ function assertLintFileSet(results, label) {
 
 assertLintFileSet(diagnosticResults, "inline config 비활성 lint");
 assertLintFileSet(suppressionResults, "suppression 탐지 lint");
-assert.ok(
-  diagnosticResult,
-  "data-table.tsx의 incompatible-library diagnostic 결과가 필요합니다.",
-);
-const actualTanstackDiagnostics = diagnosticResult.messages
-  .filter((message) => message.ruleId === "react-hooks/incompatible-library")
-  .map(({ line, column }) => ({ line, column }))
-  .sort((a, b) => a.line - b.line || a.column - b.column);
 assert.deepEqual(
   diagnosticResults.flatMap((result) =>
     result.messages
-      .filter(
-        (message) =>
-          message.ruleId === "react-hooks/incompatible-library" &&
-          result.filePath !== dataTablePath,
-      )
+      .filter((message) => message.ruleId === "react-hooks/incompatible-library")
       .map((message) => ({ filePath: result.filePath, message })),
   ),
   [],
-  "data-table.tsx 밖에 incompatible-library hook이나 inline 우회를 추가할 수 없습니다.",
-);
-assert.deepEqual(
-  actualTanstackDiagnostics,
-  expectedTanstackDiagnostics,
-  "TanStack incompatible hook 추가·이동 시 exact compiler boundary를 함께 검토해야 합니다.",
+  "앱에서 incompatible-library hook이나 inline 우회를 추가할 수 없습니다.",
 );
 const incompatibleSuppressions = suppressionResults.flatMap((result) =>
   result.suppressedMessages.filter(
@@ -299,12 +245,5 @@ assert.equal(
   incompatibleSuppressions.length,
   0,
   "frontend 전체에서 incompatible-library inline suppression을 허용하지 않습니다.",
-);
-assert.equal(
-  dataTableSource.includes(
-    "eslint-disable-next-line react-hooks/incompatible-library",
-  ),
-  false,
-  "TanStack compiler 경계는 inline suppression 대신 exact config allowlist로 관리합니다.",
 );
 console.log("frontend ESLint effective config 계약 통과");

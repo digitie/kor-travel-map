@@ -16,8 +16,8 @@ import { AdminOnly } from "@/components/admin-only";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
-import { Textarea } from "@/components/ui/textarea";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
+import { Textarea } from "@kor-travel/ui/textarea";
 
 const costs = [
   ["signature_menus", "대표 메뉴"],

@@ -2,7 +2,12 @@
 import { ReviewErrorAlert } from "@/components/review-feedback";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  VirtualTableClampCell,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import {
   CheckIcon,
   MapIcon,
@@ -50,16 +55,11 @@ import {
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
-import {
-  DataTable,
-  DataTableClampCell,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { FormField, FormTextArea } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
-import { Skeleton } from "@/components/ui/skeleton";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
+import { Skeleton } from "@kor-travel/ui/skeleton";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { KOREA_COORD_MESSAGE, isKoreaCoordinate } from "@/lib/form-validation";
 import { statusLabel } from "@/lib/status-label";
@@ -739,7 +739,7 @@ function useAdminIssuesClientController({
           const issue = row.original;
           return (
             <div className="max-w-96">
-              <DataTableClampCell lines={2}>{issue.message}</DataTableClampCell>
+              <VirtualTableClampCell lines={2}>{issue.message}</VirtualTableClampCell>
               <div className="mt-1 font-mono text-xs break-all text-text-secondary">
                 {issue.source_record_key ?? NULL_GLYPH}
               </div>
@@ -1018,7 +1018,7 @@ function AdminIssuesClientView({
             description="행을 선택하면 우측에 상세와 조치가 열립니다."
             title="이슈 목록"
           >
-            <DataTable
+            <VirtualTable
               columns={columns}
               containerClassName="overflow-auto"
               data={items}

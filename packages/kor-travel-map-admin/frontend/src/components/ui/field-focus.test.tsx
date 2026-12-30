@@ -3,10 +3,10 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 
 import { Badge } from "./badge";
-import { Checkbox } from "./checkbox";
+import { Checkbox } from "@kor-travel/ui/checkbox";
 import { Input } from "./input";
 import { NativeSelect } from "./native-select";
-import { NativeSelectOption } from "./native-select-option";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
 
 afterEach(cleanup);
 
