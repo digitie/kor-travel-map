@@ -27,6 +27,7 @@ import threading
 from collections import deque
 from typing import TYPE_CHECKING, Any, Final
 
+from kortravelcommon import collection_sampler
 from kortravelcommon.ops.calllog import AsyncCallLogTransport
 from kortravelcommon.ops.context import run_id_var, step_key_var
 from kortravelmap.infra.outbound_http import OperationOf, install_outbound_transport_wrapper
@@ -35,12 +36,15 @@ from kortravelmap.settings import KorTravelMapSettings
 if TYPE_CHECKING:
     import httpx
 
+    from dagster import OpExecutionContext
+
 __all__ = [
     "CALL_LOG_DISABLED_ENV",
     "CALL_LOG_ENABLED_ENV",
     "ThreadedCallSink",
     "bind_run_context",
     "install_dagster_call_logging",
+    "mark_run_without_map_client",
 ]
 
 _LOGGER = logging.getLogger("kortravelcommon.ops.dagster_call_sink")
@@ -242,3 +246,10 @@ def bind_run_context(context: Any) -> None:
         step_key = metadata.get("step_key")
     if isinstance(step_key, str) and step_key:
         step_key_var.set(step_key)
+
+
+def mark_run_without_map_client(context: OpExecutionContext) -> None:
+    """Map DB 자원을 초기화하지 않는 단일 단계 작업도 기존 측정기에 알린다."""
+    # build_op_context로 직접 부를 때는 실제 실행이 없고 job_name도 읽을 수 없다.
+    if context.run_id != "EPHEMERAL":
+        collection_sampler.mark_current_run(context.run_id, context.job_name)

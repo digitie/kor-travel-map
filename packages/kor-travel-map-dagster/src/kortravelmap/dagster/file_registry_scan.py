@@ -40,6 +40,7 @@ from dagster import (
     op,
 )
 
+from .ops_telemetry import mark_run_without_map_client
 from .run_priority import run_priority_tags
 from .schedule_factory import KST_TIMEZONE, map_schedule
 
@@ -179,6 +180,7 @@ async def run_managed_file_scan(
 async def scan_managed_files_op(context: OpExecutionContext) -> dict[str, object]:
     """managed file registry scan op — 요약을 run metadata로 노출한다."""
 
+    mark_run_without_map_client(context)
     settings = KorTravelMapSettings()
     results = await run_managed_file_scan(settings)
     metadata: dict[str, object] = {
