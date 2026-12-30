@@ -113,6 +113,15 @@ function boundsToBbox(bounds: LngLatBounds): Bbox {
   };
 }
 
+function formatCoordinates(
+  lon: number | null | undefined,
+  lat: number | null | undefined,
+): string | null {
+  return typeof lon === "number" && typeof lat === "number"
+    ? `${lon.toFixed(5)}, ${lat.toFixed(5)}`
+    : null;
+}
+
 function featureDetailHref(featureId: string): string {
   return `/features/${encodeURIComponent(featureId)}`;
 }
@@ -201,12 +210,7 @@ export function FeatureDetailPanel({
     [sources],
   );
 
-  const coordinate =
-    feature &&
-    typeof feature.lon === "number" &&
-    typeof feature.lat === "number"
-      ? `${feature.lon.toFixed(5)}, ${feature.lat.toFixed(5)}`
-      : null;
+  const coordinate = formatCoordinates(feature?.lon, feature?.lat);
 
   return (
     <MapDetailOverlay
@@ -533,10 +537,7 @@ function useFeaturesClientController() {
         meta: { align: "right" } satisfies DataTableColumnMeta,
         cell: ({ row }) => {
           const { lon, lat } = row.original;
-          const coordinate =
-            typeof lon === "number" && typeof lat === "number"
-              ? `${lon.toFixed(5)}, ${lat.toFixed(5)}`
-              : null;
+          const coordinate = formatCoordinates(lon, lat);
           return (
             <span
               className={cn(

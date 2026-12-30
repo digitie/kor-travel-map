@@ -416,6 +416,14 @@ function travelPlaceLabel(type: unknown, awarded: unknown) {
   return awarded === true ? "으뜸촌" : null;
 }
 
+function facilityRouteName(info: DetailRecord) {
+  return (
+    textValue(info, "route_name") ??
+    textValue(info, "highway_name") ??
+    textValue(info, "route_no")
+  );
+}
+
 export function FeatureKindDetailPanel({
   featureId,
   feature,
@@ -451,7 +459,7 @@ export function FeatureKindDetailPanel({
     return (
       <PanelShell title={label} description={feature.name ?? feature.category ?? ""}>
         <InfoRows rows={[
-          ["노선", textValue(info, "route_name") ?? textValue(info, "highway_name") ?? textValue(info, "route_no")],
+          ["노선", facilityRouteName(info)],
           ["방향", textValue(info, "direction")],
           ["주차 면수", textValue(info, "parking_spaces")],
           ["선정 연도", textValue(info, "eutteum_year")],

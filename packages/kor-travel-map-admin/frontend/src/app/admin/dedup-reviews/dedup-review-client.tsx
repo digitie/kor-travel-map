@@ -1288,6 +1288,7 @@ export function DedupReviewClient() {
       setBulk(null);
     }
   });
+  const pending = decision.isPending ? decision.variables : undefined;
   const decisionPending = decision.isPending || bulk !== null;
   const items = useMemo(
     () => reviews.data?.data.items ?? [],
@@ -1381,15 +1382,9 @@ export function DedupReviewClient() {
     decisionPending,
     isAdmin,
     mergeKey: state.mergeKey,
-    pendingReviewId: bulk === null && decision.isPending
-      ? (decision.variables?.reviewKey ?? null)
-      : null,
-    pendingDecision: decision.isPending
-      ? (decision.variables?.body.decision ?? null)
-      : null,
-    pendingMasterFeatureId: decision.isPending
-      ? (decision.variables?.body.master_feature_id ?? null)
-      : null,
+    pendingReviewId: bulk === null ? (pending?.reviewKey ?? null) : null,
+    pendingDecision: pending?.body.decision ?? null,
+    pendingMasterFeatureId: pending?.body.master_feature_id ?? null,
     onDecide: decide,
     onMerge: merge,
     onSelectMerge: selectMerge,
