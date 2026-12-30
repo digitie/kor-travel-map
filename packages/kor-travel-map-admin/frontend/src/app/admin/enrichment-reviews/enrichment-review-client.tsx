@@ -7,7 +7,11 @@ import {
 } from "@/components/review-feedback";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import { CheckIcon, RefreshCwIcon, XIcon } from "lucide-react";
 import { type Map as MapLibreMap } from "maplibre-gl";
 import {
@@ -46,14 +50,10 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
 import { VWorldMapView, VWorldMarker } from "@/components/vworld-map-view";
 import { NULL_GLYPH, formatDateTime, shortId } from "@/lib/format";
 import { statusLabel } from "@/lib/status-label";
@@ -699,7 +699,7 @@ function EnrichmentReviewTable({
   );
 
   return (
-    <DataTable
+    <VirtualTable
       columns={columns}
       data={items}
       getRowId={(row) => row.review_id}

@@ -20,9 +20,9 @@ import {
   Popover,
   PopoverAnchor,
   PopoverContent,
-} from "@/components/ui/popover";
+} from "@kor-travel/ui/popover";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 
 type RegionCodeKind = "sido" | "sigungu" | "legal_dong" | "admin_dong";
 

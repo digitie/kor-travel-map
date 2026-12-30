@@ -162,12 +162,31 @@ test.describe("admin/backups backup-only execution", () => {
     await expect.poll(() => getCount).toBeGreaterThanOrEqual(2);
   });
 
-  test("빈 목록과 목록 오류를 안전하게 표시한다", async ({ page }) => {
+  test("목록 조회 실패 → 빈 목록 → 새 백업의 크기를 갱신해도 실행은 하지 않는다", async ({ page }) => {
+    let state: "failed" | "empty" | "ready" = "failed";
+    const writes: string[] = [];
     await page.route("**/v1/admin/backups**", async (route) => {
       const request = route.request();
       const apiPath = bffApiPath(request.url());
       if (request.method() === "GET" && apiPath === "/v1/admin/backups") {
-        await fulfillJson(route, makeBackupList({ command_enabled: false, items: [] }));
+        if (state === "failed") {
+          await fulfillJson(route, { status: 500, code: "INTERNAL", detail: "목록 조회 실패" }, 500);
+          return;
+        }
+        await fulfillJson(route, makeBackupList({
+          command_enabled: false,
+          items: state === "empty" ? [] : [makeBackup(), makeBackup({
+            backup_id: "second-backup",
+            path: "/var/backups/second-backup",
+            detail_url: "/v1/admin/backups/second-backup",
+            byte_size: 2 * 1024 ** 2,
+          })],
+        }));
+        return;
+      }
+      if (request.method() !== "GET") {
+        writes.push(apiPath);
+        await route.abort();
         return;
       }
       if (request.method() === "GET" && apiPath === "/v1/admin/backups/history") {
@@ -178,11 +197,28 @@ test.describe("admin/backups backup-only execution", () => {
     });
 
     await page.goto("/admin/backups");
+    const failure = page.getByRole("alert").filter({ hasText: "백업 요청 실패" });
+    await expect(failure).toContainText("목록:", { timeout: 15_000 });
+    await expect(page.getByText("백업이 없습니다.")).toHaveCount(0);
+    state = "empty";
+    await failure.getByRole("button", { name: "다시 시도" }).click();
+    await expect(failure).toHaveCount(0);
     await expect(page.getByText("백업이 없습니다.")).toBeVisible();
     await expect(page.getByText("plan only")).toBeVisible();
     await expect(page.getByRole("heading", { name: "선택 없음" })).toBeVisible();
     await expect(
       page.getByText("백업 행을 선택하면 manifest와 보존 범위를 확인합니다."),
     ).toBeVisible();
+
+    state = "ready";
+    await page.getByRole("button", { name: "새로고침", exact: true }).click();
+    await expect(page.getByTestId(`backup-row-${MOCK_BACKUP_ID}`)).toContainText("1 KiB");
+    const second = page.getByTestId("backup-row-second-backup");
+    await expect(second).toContainText("2 MiB");
+    await expect(page.getByText("백업이 없습니다.")).toHaveCount(0);
+    await second.click();
+    await expect(page.getByText("/var/backups/second-backup", { exact: true })).toBeVisible();
+    await expect(page.getByText("plan only")).toBeVisible();
+    expect(writes).toEqual([]);
   });
 });

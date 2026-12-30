@@ -1,7 +1,11 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import {
   CheckCircle2Icon,
   FileUpIcon,
@@ -44,17 +48,14 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { FormField, FormSelect } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
-import { Skeleton } from "@/components/ui/skeleton";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
+import { Skeleton } from "@kor-travel/ui/skeleton";
+import { formatBytes } from "@/lib/file-size";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 
 const statuses: Array<OfflineUploadStatus | "all"> = [
   "uploading",
@@ -83,7 +84,6 @@ const inProgressStates = new Set([
   "deleting",
 ]);
 const tabularFormats = new Set(["csv", "tsv"]);
-const byteFormatter = new Intl.NumberFormat("ko-KR");
 
 const defaultColumnMapping: OfflineUploadColumnMapping = {
   name: "name",
@@ -120,16 +120,6 @@ const LOAD_BLOCKED_REASON = "CSV/TSV는 검증을 마친 뒤 적재할 수 있�
 const DELETE_BLOCKED_REASON = "검증이나 적재가 진행 중이면 삭제할 수 없습니다";
 const MAPPING_INCOMPLETE_REASON =
   "필수 매핑(name · lon · lat)을 채우면 활성화됩니다.";
-
-function formatBytes(value: number): string {
-  if (value < 1024) {
-    return `${byteFormatter.format(value)} B`;
-  }
-  if (value < 1024 * 1024) {
-    return `${byteFormatter.format(Math.round(value / 1024))} KB`;
-  }
-  return `${byteFormatter.format(Math.round(value / 1024 / 1024))} MB`;
-}
 
 function positiveInteger(value: string): number | undefined {
   const parsed = Number(value.trim());
@@ -358,7 +348,7 @@ function PreviewTable({
   }
 
   return (
-    <DataTable
+    <VirtualTable
       columns={columns}
       containerClassName="max-h-80 overflow-auto"
       data={rows}
@@ -498,7 +488,7 @@ function ValidationPanel({
             {formatCount(geoDiscarded.not_found)}
           </p>
         ) : null}
-        <DataTable
+        <VirtualTable
           columns={validationIssueColumns}
           containerClassName="max-h-72 overflow-auto"
           data={issues}
@@ -1190,7 +1180,7 @@ export function OfflineUploadsClient() {
             }
             title="업로드 목록"
           >
-            <DataTable
+            <VirtualTable
               columns={uploadColumns}
               data={uploadItems}
               emptyState={{

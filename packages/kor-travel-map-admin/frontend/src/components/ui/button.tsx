@@ -13,8 +13,8 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+} from "@kor-travel/ui/tooltip";
+import { cn } from "@kor-travel/ui/utils";
 
 /**
  * 라벨 래퍼 — 항상 렌더한다(loading 토글 시 DOM 모양이 바뀌지 않아 폭이 흔들리지 않는다).

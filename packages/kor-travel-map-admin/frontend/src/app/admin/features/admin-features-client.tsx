@@ -15,6 +15,7 @@ import {
   type ColumnDef,
   type OnChangeFn,
   type SortingState,
+  VirtualTable,
 } from "@kor-travel/ui/virtual-table";
 import Link from "next/link";
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
@@ -61,14 +62,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Card } from "@/components/ui/card";
-import { DataTable } from "@/components/ui/data-table";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
-import { Skeleton } from "@/components/ui/skeleton";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
+import { Skeleton } from "@kor-travel/ui/skeleton";
 import { VWorldMapView, VWorldMarker } from "@/components/vworld-map-view";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 import { featureKindLabel } from "@/lib/feature-kind-label";
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200, 500] as const;
@@ -1119,7 +1119,7 @@ function AdminFeaturesClientView({
               onFirst={goFirstPage}
               onNext={goNextPage}
             />
-            <DataTable
+            <VirtualTable
               columns={columns}
               data={items}
               emptyState={{

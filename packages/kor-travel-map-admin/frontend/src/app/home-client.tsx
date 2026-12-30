@@ -3,7 +3,11 @@
 import { MAP_OPS_ROUTES } from "@/lib/admin-nav";
 import { opsNavLabel } from "@kor-travel/ui/ops";
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import {
   AlertTriangleIcon,
   ExternalLinkIcon,
@@ -36,13 +40,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton } from "@kor-travel/ui/skeleton";
 import { formatCount, formatDateTime, shortId } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 
 import { canonicalPipelineRootRowId } from "./home-row-id";
 import { WORK_ITEM_KIND_LABELS } from "@/api/map-ops-parity";
@@ -588,7 +588,7 @@ function HomePageClientView({
             ) : null}
             {/* 읽지 못한 것과 실행이 없는 것은 다르다. 전에 읽은 목록이 있으면 그대로 둔다. */}
             {pipelineExecutions.isError && !pipelineExecutions.data ? null : (
-              <DataTable
+              <VirtualTable
                 columns={pipelineExecutionColumns}
                 data={pipelineExecutionItems}
                 emptyState={{

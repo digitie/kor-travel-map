@@ -16,6 +16,8 @@ import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import {
   type ColumnDef,
   type SortingState,
+  VirtualTable,
+  type DataTableColumnMeta,
 } from "@kor-travel/ui/virtual-table";
 
 import {
@@ -34,21 +36,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Card } from "@/components/ui/card";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kor-travel/ui/tabs";
 import {
   type ClusterFeatureInput,
   VWorldFeatureClusters,
   VWorldMapView,
 } from "@/components/vworld-map-view";
 import { NULL_GLYPH, formatCount, shortId } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 import { isVWorldApiKeyConfigured } from "@/lib/vworld-style";
 import {
   DEFAULT_VIEWPORT,
@@ -751,7 +749,7 @@ function CuratedFeatureMapClientView({
                 selectedGroup && "xl:grid-cols-[minmax(0,1fr)_var(--rail)]",
               )}
             >
-              <DataTable
+              <VirtualTable
                 ariaLabel="큐레이션 Feature 그룹"
                 columns={columns}
                 containerClassName={WORKSPACE_HEIGHT_CLASS}

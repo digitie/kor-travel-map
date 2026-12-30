@@ -335,18 +335,39 @@ test.describe("큐레이션 후보 검토", () => {
     );
     await page.goto("/admin/curations/candidates");
     await page.getByText("여의도공원 산책", { exact: true }).click();
-    await expect(
-      page.getByText("감사 전이를 불러오지 못했습니다. (요청 번호 req-transitions)"),
-    ).toBeVisible();
+    const alert = page.getByRole("alert").filter({ hasText: "감사 전이를 불러오지 못했습니다." });
+    await expect(alert.getByText("req-transitions", { exact: true })).toBeVisible();
+    const copy = alert.getByRole("button", { name: "요청 번호 복사" });
+    // 실제 클립보드를 쓰지 않고 권한 거부 뒤 같은 오류에서 복구할 수 있는지 확인한다.
+    await page.evaluate(() => {
+      let denied = true;
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          async writeText(text: string) {
+            if (denied) {
+              denied = false;
+              throw new DOMException("권한 거부", "NotAllowedError");
+            }
+            document.body.dataset.copiedRequest = text;
+          },
+        },
+      });
+    });
+    await copy.click();
+    await expect(alert.getByText("복사하지 못했습니다. 번호를 골라 복사하세요.")).toBeVisible();
+    await expect(alert.locator("code")).toHaveText("req-transitions");
+    await copy.press("Enter");
+    await expect(page.locator("body")).toHaveAttribute("data-copied-request", "req-transitions");
+    await expect(page.getByRole("status").filter({ hasText: "복사했습니다" })).toHaveCount(1);
+    await expect(alert.getByText(/복사하지 못했습니다/)).toHaveCount(0);
     await expect(page.getByText("기록된 전이가 없습니다.")).toHaveCount(0);
     // 같은 실패를 화면 위에서 한 번 더 알리지 않는다.
     await expect(page.getByText("후보 정보를 불러오지 못했습니다")).toHaveCount(0);
     await page.unroute("**/api/proxy/v1/admin/theme-feature-candidates/*/transitions**");
-    await page
-      .getByRole("alert")
-      .filter({ hasText: "감사 전이를 불러오지 못했습니다." })
-      .getByRole("button", { name: "다시 시도" })
-      .click();
+    await alert.getByRole("button", { name: "다시 시도" }).click();
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByText("req-transitions", { exact: true })).toHaveCount(0);
     await expect(page.getByText("provider:mcst")).toBeVisible();
   });
 

@@ -48,7 +48,7 @@ import {
   adminSubpageDocumentTitle,
   type AppNavHref,
 } from "@/lib/admin-nav";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 
 /** 앱 전용 항목의 아이콘. 표준 항목은 공용 아이콘을 쓴다. 라벨·그룹·href 정본은 `lib/admin-nav.ts`. */
 const NAV_ICONS: Record<AppNavHref, LucideIcon> = {

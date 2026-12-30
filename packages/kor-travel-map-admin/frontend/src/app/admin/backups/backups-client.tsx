@@ -34,24 +34,13 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Checkbox } from "@kor-travel/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
+import { formatBytes } from "@/lib/file-size";
 import { NULL_GLYPH, formatCount, formatDateTime } from "@/lib/format";
 import { statusLabel, toneFor, type StatusTone } from "@/lib/status-label";
 
 import { DbBackupHistory } from "./db-backup-history";
-
-const byteFormatter = new Intl.NumberFormat("ko-KR");
-
-function formatBytes(value: number): string {
-  if (value < 1024) {
-    return `${byteFormatter.format(value)} B`;
-  }
-  if (value < 1024 * 1024) {
-    return `${byteFormatter.format(Math.round(value / 1024))} KB`;
-  }
-  return `${byteFormatter.format(Math.round(value / 1024 / 1024))} MB`;
-}
 
 function commandLine(
   command: BackupOperationResponse["data"]["command"],
@@ -440,8 +429,12 @@ export function BackupsClient() {
             <BackupHistoryTable<BackupRow>
               caption="백업 목록"
               columns={BACKUP_COLUMNS}
-              emptyText="백업이 없습니다. 상단 백업 버튼으로 첫 artifact를 만들 수 있습니다."
-              formatSize={(bytes) => (bytes == null ? NULL_GLYPH : formatBytes(bytes))}
+              emptyText={
+                backups.isError
+                  ? "백업 목록을 확인할 수 없습니다."
+                  : "백업이 없습니다. 상단 백업 버튼으로 첫 artifact를 만들 수 있습니다."
+              }
+              formatSize={formatBytes}
               formatTime={(iso) => formatDateTime(iso)}
               getRowLabel={(row) => row.backup_id}
               headerLabels={BACKUP_HEADER_LABELS}

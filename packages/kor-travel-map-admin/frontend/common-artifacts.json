@@ -1,8 +1,8 @@
 {
   "status": "CANDIDATE_NOT_RELEASED",
-  "candidate": "ops-console-ui-1.15.1-main-7e2c07a3f4ba",
+  "candidate": "ops-console-ui-1.18.0-main-87faca4454f0",
   "sources": {
-    "common": "7e2c07a3f4ba627e61fadcf81a8940600516032a",
+    "common": "87faca4454f0f3561c6d56c869acbaf27477e60c",
     "maplibre-vworld-react": "579d692dc94140829d1c025744f3418cb25284e6",
     "lightningcss": "748651cbd845971e65c411166ddee101745dab21",
     "serde-content": "18e53fcf6f8ace093a292891b34fa3411192617d",
@@ -10,14 +10,14 @@
   },
   "packages": {
     "@kor-travel/tokens": {
-      "version": "1.15.1",
-      "filename": "kor-travel-tokens-1.15.1.tgz",
-      "integrity": "sha512-S8v6mZZ/wmkFXi+uds695Y1wBJaSJxfjK+/fwGJeSd0jJ7A6Tp/y+gB3PEkpy9Fn1Thu7Mp+htazNNfbXhXrqg=="
+      "version": "1.18.0",
+      "filename": "kor-travel-tokens-1.18.0.tgz",
+      "integrity": "sha512-2z2OOmzrl8+rI5BNN1qN5Z2MZSzjPEC4VaHz7EBMSzQOQeu4Ese1ARo1rlYW4yzHYL8Li0H5Mv4Lxjjn5FkkEA=="
     },
     "@kor-travel/ui": {
-      "version": "1.15.1",
-      "filename": "kor-travel-ui-1.15.1.tgz",
-      "integrity": "sha512-zbwGJJQmTiodhCRe6IYJxmjX9JUsA0y0bCOzX6dzFPQZDEF+3JJgYq8hnoJkoulyq2A7897D5Eey+HfOETYPhw=="
+      "version": "1.18.0",
+      "filename": "kor-travel-ui-1.18.0.tgz",
+      "integrity": "sha512-YgHs13rp5++0S9yZ/m4bSvuHtVD5RQro7/Ct/GUHfN9E2NRQE2ld0TIbBtQPx8vWlDiu9nAi9Y/OqyInza5klA=="
     },
     "lightningcss": {
       "version": "1.33.0+nativecss.fix.4",

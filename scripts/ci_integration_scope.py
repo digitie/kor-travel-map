@@ -4,9 +4,7 @@ PostGIS 통합 시험(``tests/integration``)은 ci workflow에서 가장 비싼 
 CHANGELOG 조각·admin frontend만 바꾼 PR은 그 시험이 읽는 어떤 것도 바꾸지 않는다 —
 그 PR에서는 runner를 18분 잡지 않는다.
 
-두 하위 명령:
-
-``scope``
+``ci_scope.py``
     ``pull_request``에서만 변경 경로를 본다. 머지 커밋(``refs/pull/N/merge``)의 첫 부모는
     base tip이라 ``git diff HEAD^1 HEAD``가 PR이 바꾼 경로 전부다(``fetch-depth: 2``).
     **모든** 경로가 아래 허용 목록에 들 때만 ``integration=false``다. push·판정 실패·빈
@@ -24,9 +22,7 @@ CHANGELOG 조각·admin frontend만 바꾼 PR은 그 시험이 읽는 어떤 것
 
 from __future__ import annotations
 
-import os
 import re
-import subprocess
 import sys
 from collections.abc import Sequence
 
@@ -53,40 +49,6 @@ def integration_needed(paths: Sequence[str]) -> bool:
     return any(INTEGRATION_IRRELEVANT.match(path) is None for path in changed)
 
 
-def _changed_paths() -> list[str] | None:
-    try:
-        result = subprocess.run(
-            ["git", "diff", "--no-renames", "--name-only", "HEAD^1", "HEAD"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except (OSError, subprocess.CalledProcessError) as exc:
-        print(f"변경 경로를 읽지 못했다 — 통합 시험을 돈다: {exc}", file=sys.stderr)
-        return None
-    return result.stdout.splitlines()
-
-
-def scope(event_name: str, base_ref: str) -> bool:
-    if event_name != "pull_request":
-        print(f"{event_name or '(event 없음)'} — 통합 시험을 언제나 돈다")
-        return True
-    if base_ref != "main":
-        # base를 바꿔도 CI가 다시 돌지 않는다. 다른 branch와 비교해 건너뛴 결과는
-        # main으로 옮긴 뒤에도 성공으로 남는다.
-        print(f"base가 main이 아니다({base_ref!r}) — 통합 시험을 언제나 돈다")
-        return True
-    paths = _changed_paths()
-    if paths is None:
-        return True
-    needed = integration_needed(paths)
-    outside = [path for path in paths if path and INTEGRATION_IRRELEVANT.match(path) is None]
-    print(f"변경 경로 {len(paths)}개, 통합 시험 관련 {len(outside)}개 → integration={needed}")
-    for path in outside[:20]:
-        print(f"  {path}")
-    return needed
-
-
 def verdict(run_result: str, needed: str) -> bool:
     if run_result == "success":
         return True
@@ -94,18 +56,6 @@ def verdict(run_result: str, needed: str) -> bool:
 
 
 def main(argv: Sequence[str]) -> int:
-    if len(argv) >= 1 and argv[0] == "scope":
-        run_suite = scope(
-            os.environ.get("GITHUB_EVENT_NAME", ""), os.environ.get("GITHUB_BASE_REF", "")
-        )
-        line = f"integration={'true' if run_suite else 'false'}\n"
-        output = os.environ.get("GITHUB_OUTPUT")
-        if output:
-            with open(output, "a", encoding="utf-8") as handle:
-                handle.write(line)
-        else:
-            print(line, end="")
-        return 0
     if len(argv) == 3 and argv[0] == "verdict":
         run_result, needed = argv[1], argv[2]
         if verdict(run_result, needed):
@@ -116,7 +66,7 @@ def main(argv: Sequence[str]) -> int:
             "통합 시험이 통과하지 않았거나 건너뛸 근거가 없다"
         )
         return 1
-    print("usage: ci_integration_scope.py scope | verdict <run-result> <needed>", file=sys.stderr)
+    print("usage: ci_integration_scope.py verdict <run-result> <needed>", file=sys.stderr)
     return 2
 
 

@@ -16,7 +16,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Editor } from "./editor";
 

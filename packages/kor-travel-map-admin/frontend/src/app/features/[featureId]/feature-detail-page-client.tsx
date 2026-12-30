@@ -8,7 +8,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { FeatureDetailView } from "@/components/feature-detail-view";
 import { buttonVariants } from "@/components/ui/button-variants";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 
 /**
  * Feature 상세 라우트 — detail 변형(design.md §Macrostructure): 헤더 밴드(primary 1 `수정` +

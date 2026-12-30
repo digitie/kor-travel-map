@@ -1,6 +1,6 @@
 import { buttonVariants as commonButtonVariants } from "@kor-travel/ui/button-variants";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 
 /**
  * Map의 disabled 설명 도달성만 덧붙인다(흐림은 라벨 자식에만, `title` 사유는 hover로 도달).

@@ -11,6 +11,8 @@ import {
   type ColumnDef,
   type Row,
   type RowSelectionState,
+  VirtualTable,
+  type DataTableColumnMeta,
 } from "@kor-travel/ui/virtual-table";
 import { CheckIcon, MergeIcon, RefreshCwIcon, XIcon } from "lucide-react";
 import { type Map as MapLibreMap } from "maplibre-gl";
@@ -54,14 +56,10 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
 import { VWorldMapView, VWorldMarker } from "@/components/vworld-map-view";
 import { NULL_GLYPH, formatDateTime, shortId } from "@/lib/format";
 import { statusLabel, type StatusTone } from "@/lib/status-label";
@@ -1156,7 +1154,7 @@ function DedupReviewTable({
   // 읽지 못한 것과 후보가 없는 것은 다르다. 오류는 화면 위쪽에서 알린다.
   if (isLoadingError) return null;
   return (
-    <DataTable
+    <VirtualTable
       columns={columns}
       data={data}
       getRowId={(row) => row.review_id}

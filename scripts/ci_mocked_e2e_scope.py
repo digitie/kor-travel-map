@@ -4,9 +4,9 @@ admin frontend mocked Playwright e2e 전체 suite(``scripts/ci-mocked-e2e.sh``)�
 이미지 빌드와 브라우저 실행이 들어가 화면 검사에서 가장 비싼 job이다. 그 suite가
 읽는 것을 하나도 바꾸지 않은 PR(백엔드·문서만 바꾼 PR)에서는 돌리지 않는다.
 
-하위 명령은 ``scope`` 하나다. 건너뛴 이유는 ``ci.yml``의 ``gate``가 확인한다.
+실행 여부는 ci_scope.py에서 정하고, 건너뛴 이유는 ci.yml의 gate가 확인한다.
 
-``scope``
+변경 경로
     ``pull_request``에서만 변경 경로를 본다. 머지 커밋(``refs/pull/N/merge``)의 첫 부모는
     base tip이라 ``git diff HEAD^1 HEAD``가 PR이 바꾼 경로 전부다(``fetch-depth: 2``).
     ``--no-renames``로 이동의 **원래 경로도** 본다 — rename 감지가 켜져 있으면 새 경로만
@@ -23,10 +23,7 @@ admin frontend mocked Playwright e2e 전체 suite(``scripts/ci-mocked-e2e.sh``)�
 
 from __future__ import annotations
 
-import os
 import re
-import subprocess
-import sys
 from collections.abc import Sequence
 
 #: mocked e2e 결과를 바꿀 수 있는 경로. 하나라도 걸리면 e2e를 돈다.
@@ -56,6 +53,8 @@ MOCKED_E2E_RELEVANT = re.compile(
     r"|scripts/verify-npm-tree\.mjs$"
     # 실행 환경과 이 판정 자체.
     r"|scripts/ci-mocked-e2e\.sh$"
+    r"|scripts/ci_scope\.py$"
+    r"|scripts/_common/ci_changed_paths\.py$"
     r"|scripts/ci_mocked_e2e_scope\.py$"
     r"|\.github/workflows/(?:mocked-e2e|ci)\.yml$"
     r")"
@@ -69,58 +68,3 @@ def e2e_needed(paths: Sequence[str]) -> bool:
     if not changed:
         return True
     return any(MOCKED_E2E_RELEVANT.match(path) is not None for path in changed)
-
-
-def _changed_paths() -> list[str] | None:
-    try:
-        result = subprocess.run(
-            ["git", "diff", "--no-renames", "--name-only", "HEAD^1", "HEAD"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except (OSError, subprocess.CalledProcessError) as exc:
-        print(f"변경 경로를 읽지 못했다 — mocked e2e를 돈다: {exc}", file=sys.stderr)
-        return None
-    return result.stdout.splitlines()
-
-
-def scope(event_name: str, base_ref: str) -> bool:
-    if event_name != "pull_request":
-        print(f"{event_name or '(event 없음)'} — mocked e2e를 언제나 돈다")
-        return True
-    if base_ref != "main":
-        # base를 바꿔도 CI가 다시 돌지 않는다. 다른 branch와 비교해 건너뛴 결과는
-        # main으로 옮긴 뒤에도 성공으로 남는다.
-        print(f"base가 main이 아니다({base_ref!r}) — mocked e2e를 언제나 돈다")
-        return True
-    paths = _changed_paths()
-    if paths is None:
-        return True
-    needed = e2e_needed(paths)
-    relevant = [path for path in paths if path and MOCKED_E2E_RELEVANT.match(path)]
-    print(f"변경 경로 {len(paths)}개, mocked e2e 관련 {len(relevant)}개 → e2e={needed}")
-    for path in relevant[:20]:
-        print(f"  {path}")
-    return needed
-
-
-def main(argv: Sequence[str]) -> int:
-    if len(argv) >= 1 and argv[0] == "scope":
-        run_suite = scope(
-            os.environ.get("GITHUB_EVENT_NAME", ""), os.environ.get("GITHUB_BASE_REF", "")
-        )
-        line = f"e2e={'true' if run_suite else 'false'}\n"
-        output = os.environ.get("GITHUB_OUTPUT")
-        if output:
-            with open(output, "a", encoding="utf-8") as handle:
-                handle.write(line)
-        else:
-            print(line, end="")
-        return 0
-    print("usage: ci_mocked_e2e_scope.py scope", file=sys.stderr)
-    return 2
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))

@@ -21,6 +21,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type ColumnDef,
   type SortingState,
+  VirtualTable,
+  type DataTableColumnMeta,
 } from "@kor-travel/ui/virtual-table";
 
 import { opsDatasetCatalogOptions, useOpsDatasetCatalog } from "@/api/datasets";
@@ -62,18 +64,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from "@/components/ui/popover";
-import { Skeleton } from "@/components/ui/skeleton";
+} from "@kor-travel/ui/popover";
+import { Skeleton } from "@kor-travel/ui/skeleton";
 import {
   VWorldFeatureClusters,
   VWorldMapView,
@@ -81,7 +79,7 @@ import {
 } from "@/components/vworld-map-view";
 import { travelGroup, travelOptions } from "@/lib/travel-map";
 import { NULL_GLYPH } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 import { isVWorldApiKeyConfigured } from "@/lib/vworld-style";
 import {
   DEFAULT_FEATURE_MAP_KINDS,
@@ -1019,7 +1017,7 @@ function FeatureMapWorkspace({
               title="저zoom에서는 개별 feature 대신 지역 클러스터로 집계됩니다."
             />
           ) : (
-            <DataTable
+            <VirtualTable
               ariaLabel={truncated ? "feature" : "이름순 feature"}
               columns={truncated ? unsortedColumns : featureColumns}
               containerClassName={WORKSPACE_HEIGHT_CLASS}

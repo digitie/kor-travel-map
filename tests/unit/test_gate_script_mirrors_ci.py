@@ -54,20 +54,11 @@ _EXEMPT: dict[str, str] = {
         "이상 매치되지 않고 감사가 즉시 실패한다."
     ),
     "echo ": "안내 출력은 게이트가 아니다 — 실패를 만들 수 없으므로 미러링 대상이 아니다.",
-    "python scripts/ci_integration_scope.py ": (
-        "ci.yml의 job 사이 배선이다 — `scope`는 PR 변경 경로로 integration 실행을 건너뛸지 "
-        "정하고, `verdict`는 그 실행 job의 결과(needs.*.result)를 required check로 옮긴다. "
-        "로컬은 언제나 integration 전체를 돌고 job 결과라는 입력이 없어 대응물이 없다. "
-        "판정 규칙은 tests/unit/test_ci_integration_scope.py가 고정한다."
+    "python scripts/ci_integration_scope.py verdict ": (
+        "통합 시험 실행 결과를 필수 검사로 옮긴다. 로컬은 job 결과가 없다."
     ),
-    "python3 scripts/ci_mocked_e2e_scope.py ": (
-        "아래 항목과 같은 배선(판정 job은 setup-python 없이 runner 이미지의 python3를 쓴다)."
-    ),
-    "python scripts/ci_mocked_e2e_scope.py ": (
-        "frontend.yml의 job 사이 배선이다 — `scope`는 PR 변경 경로로 mocked e2e 실행을 건너뛸지 "
-        "정하고, `verdict`는 그 실행 job의 결과(needs.*.result)를 check `admin mocked e2e`로 "
-        "옮긴다. job 결과라는 입력이 로컬에 없다. 판정 규칙은 "
-        "tests/unit/test_ci_mocked_e2e_scope.py가 고정한다."
+    "python -m scripts.ci_scope": (
+        "PR 변경 경로로 integration과 mocked e2e 실행을 정한다. 로컬은 범위를 줄이지 않는다."
     ),
     "bash scripts/ci-mocked-e2e.sh": (
         "admin mocked e2e 전체 suite. runner가 **clean exact-HEAD git checkout**을 요구한다"

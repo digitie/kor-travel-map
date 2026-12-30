@@ -37,6 +37,8 @@ _FRONTEND = "packages/kor-travel-map-admin/frontend"
         ["docker/frontend.Dockerfile"],
         ["scripts/ci-mocked-e2e.sh"],
         ["scripts/ci_mocked_e2e_scope.py"],
+        ["scripts/ci_scope.py"],
+        ["scripts/_common/ci_changed_paths.py"],
         [".github/workflows/mocked-e2e.yml"],
         # 범위 판정과 실행을 잇는 곳이다.
         [".github/workflows/ci.yml"],
@@ -105,36 +107,15 @@ def test_every_repository_script_the_runner_imports_is_relevant() -> None:
     assert [path for path in paths if not scope.e2e_needed([path])] == []
 
 
-def test_changed_paths_report_both_sides_of_a_rename() -> None:
-    """rename 감지가 켜져 있으면 frontend 밖으로 옮긴 파일의 원래 경로가 사라진다."""
-
-    source = (_ROOT / "scripts" / "ci_mocked_e2e_scope.py").read_text(encoding="utf-8")
-    assert '"--no-renames"' in source
-
-
-def test_non_pull_request_events_always_run_the_suite() -> None:
-    assert scope.scope("push", "") is True
-    assert scope.scope("", "") is True
-
-
-def test_only_pull_requests_into_main_may_skip(monkeypatch: pytest.MonkeyPatch) -> None:
-    """base를 main으로 바꿔도 CI가 다시 돌지 않으므로 쌓은 PR에서는 건너뛰지 않는다."""
-
-    monkeypatch.setattr(scope, "_changed_paths", lambda: ["docs/tasks.md"])
-    assert scope.scope("pull_request", "main") is False
-    assert scope.scope("pull_request", "integration/t-vn") is True
-    assert scope.scope("pull_request", "") is True
-
-
 def test_ci_workflow_wires_scope_and_run() -> None:
     """실행은 scope가 true일 때만 돌고, 건너뛴 이유는 gate가 확인한다."""
 
     workflows = _ROOT / ".github" / "workflows"
     jobs = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))["jobs"]
     changes = jobs["changes"]
-    assert changes["outputs"]["e2e"] == "${{ steps.e2e.outputs.e2e }}"
-    [scope_step] = [step for step in changes["steps"] if step.get("id") == "e2e"]
-    assert scope_step["run"] == "python scripts/ci_mocked_e2e_scope.py scope"
+    assert changes["outputs"]["e2e"] == "${{ steps.scope.outputs.e2e }}"
+    [scope_step] = [step for step in changes["steps"] if step.get("id") == "scope"]
+    assert scope_step["run"] == "python -m scripts.ci_scope"
 
     call = jobs["mocked-e2e"]
     assert call["needs"] == "changes"

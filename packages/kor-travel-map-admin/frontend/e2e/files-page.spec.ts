@@ -12,7 +12,7 @@ import { bffApiPath } from "./bff-api-path";
  * `**​/v1/admin/files**` glob으로 목록/요약/상세/이벤트/재스캔을 가로채고
  * normalized API path + method로 분기한다.
  *
- * NOTE: Playwright는 Windows 호스트에서만 실행된다(라이브 검증은 Windows/n150 런).
+ * 목록 조회와 재시도도 같은 mock 경계 안에서 검증한다.
  */
 
 type Meta = components["schemas"]["Meta"];
@@ -235,6 +235,80 @@ test.describe("/admin/files — 파일 관리 (mocked)", () => {
     await expect(
       page.getByRole("listitem").filter({ hasText: "적재" }),
     ).toBeVisible();
+  });
+
+  test("크기 경계와 미상 파일을 구분하고 검색 결과의 용량만 합산한다", async ({ page }) => {
+    const files = [
+      makeFile({ file_id: 11, path: "uploads/small.csv", byte_size: 1023 }),
+      makeFile({ file_id: 12, path: "uploads/unit.csv", byte_size: 1024 }),
+      makeFile({ file_id: 13, path: "uploads/round.csv", byte_size: 1024 ** 2 - 1 }),
+      makeFile({ file_id: 14, path: "uploads/unknown.csv", byte_size: null }),
+      makeFile({ file_id: 15, path: "uploads/empty.csv", byte_size: 0 }),
+    ];
+    await installFilesMocks(page, makeFile());
+    await page.route("**/v1/admin/files**", async (route) => {
+      const url = new URL(route.request().url());
+      if (bffApiPath(url.href) !== "/v1/admin/files") return route.fallback();
+      const query = url.searchParams.get("q") ?? "";
+      await fulfillJson(route, makeList(files.filter((item) => item.path.includes(query))));
+    });
+
+    await page.goto("/admin/files");
+    const summary = page.getByRole("status").filter({ hasText: "현재 목록" });
+    await expect(summary).toHaveText("현재 목록 5건 · 크기 미상");
+    for (const [name, size] of [
+      ["small.csv", "1,023 B"],
+      ["unit.csv", "1 KiB"],
+      ["round.csv", "1 MiB"],
+      ["unknown.csv", "—"],
+      ["empty.csv", "0 B"],
+    ] as const) {
+      const row = page.getByRole("row").filter({ hasText: name });
+      await expect(row.getByRole("cell", { name: size, exact: true })).toHaveCount(1);
+    }
+
+    const search = page.getByRole("textbox", { name: "검색", exact: true });
+    await search.fill("  unit.csv  ");
+    await expect(summary).toHaveText("현재 목록 1건 · 1 KiB");
+    await expect(page.getByRole("row").filter({ hasText: "unknown.csv" })).toHaveCount(0);
+    await search.fill("empty.csv");
+    await expect(summary).toHaveText("현재 목록 1건 · 0 B");
+    await search.fill("missing.csv");
+    await expect(page.getByText("조건에 맞는 파일이 없습니다.")).toBeVisible();
+    await expect(summary).toHaveCount(0);
+    await page.getByRole("button", { name: "필터 초기화" }).click();
+    await expect(search).toHaveValue("");
+    await expect(summary).toHaveText("현재 목록 5건 · 크기 미상");
+  });
+
+  test("좁은 화면에서 목록 실패와 빈 결과를 구분하고 선택한 정렬로 재조회한다", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installFilesMocks(page, makeFile());
+    let unavailable = true;
+    await page.route("**/v1/admin/files**", async (route) => {
+      const url = new URL(route.request().url());
+      if (bffApiPath(url.href) !== "/v1/admin/files" || url.searchParams.get("sort") !== "byte_size") {
+        return route.fallback();
+      }
+      if (unavailable) {
+        return fulfillJson(route, { code: "INTERNAL", detail: "목록 조회 실패", status: 500 }, 500);
+      }
+      return fulfillJson(route, makeList([makeFile({ path: "uploads/recovered.csv", byte_size: 2 ** 20 })]));
+    });
+    await page.goto("/admin/files");
+    await expect(page.getByText("현재 목록 1건 · 20 KiB")).toBeVisible();
+    const sort = page.getByRole("combobox", { name: "정렬", exact: true });
+    await sort.selectOption("byte_size");
+    const alert = page.getByRole("alert").filter({ hasText: "파일 목록을 불러오지 못했습니다" });
+    await expect(alert).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("조건에 맞는 파일이 없습니다.")).toHaveCount(0);
+    unavailable = false;
+    await alert.getByRole("button", { name: "다시 시도" }).click();
+    await expect(alert).toHaveCount(0);
+    await expect(sort).toHaveValue("byte_size");
+    await expect(page.getByText("현재 목록 1건 · 1 MiB")).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "recovered.csv" })).toBeVisible();
+    await expect(page.getByText("festival-2026.csv")).toHaveCount(0);
   });
 
   test("재스캔 버튼이 결과와 deferred 안내를 표시한다", async ({ page }) => {

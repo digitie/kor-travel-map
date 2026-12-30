@@ -1,7 +1,13 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (dashboard) · design-system: design.md · designed-as-app
 
-import { type ColumnDef, type SortingState } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  type SortingState,
+  VirtualTable,
+  VirtualTableClampCell,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import { RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -29,13 +35,8 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  DataTable,
-  DataTableClampCell,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { statusLabel, toneFor } from "@/lib/status-label";
 
@@ -145,7 +146,7 @@ const issueColumns: ColumnDef<OpsIntegrityIssueRecord, unknown>[] = [
     enableSorting: false,
     meta: { wrap: true } satisfies DataTableColumnMeta,
     cell: ({ row }) => (
-      <DataTableClampCell lines={2}>{row.original.message}</DataTableClampCell>
+      <VirtualTableClampCell lines={2}>{row.original.message}</VirtualTableClampCell>
     ),
   },
   {
@@ -299,7 +300,7 @@ export function ConsistencyClient() {
             description="정렬한 차례로 20건까지 보입니다. 처음은 최신 순입니다."
             title="점검 보고서"
           >
-            <DataTable
+            <VirtualTable
               columns={reportColumns}
               data={reportItems}
               getRowId={(row) => row.report_id}
@@ -338,7 +339,7 @@ export function ConsistencyClient() {
             description="상태별 후속 처리 대상. 정렬한 차례로 100건까지 보입니다."
             title="정합성 이슈"
           >
-            <DataTable
+            <VirtualTable
               columns={issueColumns}
               data={issueItems}
               getRowId={(row) => row.issue_id}

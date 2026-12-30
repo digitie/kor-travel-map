@@ -1,7 +1,12 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (detail) · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  type ColumnDef,
+  VirtualTable,
+  VirtualTableClampCell,
+  type DataTableColumnMeta,
+} from "@kor-travel/ui/virtual-table";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
@@ -36,17 +41,12 @@ import {
 } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DataTable,
-  DataTableClampCell,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { FormField, FormSelect } from "@/components/ui/form-field";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
-import { Skeleton } from "@/components/ui/skeleton";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
+import { Skeleton } from "@kor-travel/ui/skeleton";
 import { VWorldMapView, VWorldMarker } from "@/components/vworld-map-view";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn } from "@kor-travel/ui/utils";
 import { featureKindLabel } from "@/lib/feature-kind-label";
 
 type SourceRow = AdminFeatureDetailData["sources"][number];
@@ -282,7 +282,7 @@ function SourcesTable({ data }: { data: AdminFeatureDetailData }) {
 
   return (
     <Section count={data.sources.length} title="출처">
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={data.sources}
         emptyState={{
@@ -395,7 +395,7 @@ function CurationsTable({ data }: { data: AdminFeatureDetailData }) {
 
   return (
     <Section count={data.curations.length} title="큐레이션">
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={data.curations}
         emptyState={{
@@ -471,9 +471,9 @@ function NoticeHistoryPanel({ data }: { data: AdminFeatureDetailData }) {
           const source = row.original;
           return (
             <div className="flex max-w-md min-w-0 flex-col gap-0.5">
-              <DataTableClampCell className="font-medium" lines={2}>
+              <VirtualTableClampCell className="font-medium" lines={2}>
                 {noticeHistorySummary(source)}
-              </DataTableClampCell>
+              </VirtualTableClampCell>
               <span className="truncate font-mono text-2xs text-text-secondary slashed-zero">
                 {source.provider} · {source.dataset_key}
               </span>
@@ -518,7 +518,7 @@ function NoticeHistoryPanel({ data }: { data: AdminFeatureDetailData }) {
 
   return (
     <Section count={rows.length} title="공지 이력">
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={rows}
         emptyState={{
@@ -569,7 +569,7 @@ function IssuesTable({ data }: { data: AdminFeatureDetailData }) {
           const issue = row.original;
           return (
             <div className="flex max-w-md min-w-0 flex-col gap-1">
-              <DataTableClampCell lines={2}>{issue.message}</DataTableClampCell>
+              <VirtualTableClampCell lines={2}>{issue.message}</VirtualTableClampCell>
               {Object.keys(issue.payload).length > 0 ? (
                 <CellDisclosure summary="payload" value={issue.payload} />
               ) : null}
@@ -592,7 +592,7 @@ function IssuesTable({ data }: { data: AdminFeatureDetailData }) {
 
   return (
     <Section capped={{ at: 100, from: "처음" }} count={data.issues.length} title="이슈">
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={data.issues}
         emptyState={{
@@ -666,7 +666,7 @@ function OverridesTable({ data }: { data: AdminFeatureDetailData }) {
 
   return (
     <Section capped={{ at: 100, from: "처음" }} count={data.overrides.length} title="보정값">
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={data.overrides}
         emptyState={{
@@ -754,7 +754,7 @@ function FilesTable({ data }: { data: AdminFeatureDetailData }) {
 
   return (
     <Section capped={{ at: 100, from: "처음" }} count={data.files.length} title="파일">
-      <DataTable
+      <VirtualTable
         columns={columns}
         data={data.files}
         emptyState={{
@@ -859,7 +859,7 @@ function NearbyPanel({
           </AlertActions>
         </Alert>
       ) : (
-        <DataTable
+        <VirtualTable
           columns={columns}
           data={items}
           emptyState={{
@@ -1339,7 +1339,7 @@ function FeatureStatePanel({
               </AlertActions>
             </Alert>
           ) : (
-            <DataTable
+            <VirtualTable
               columns={TRANSITION_COLUMNS}
               data={transitionRows}
               emptyState={{

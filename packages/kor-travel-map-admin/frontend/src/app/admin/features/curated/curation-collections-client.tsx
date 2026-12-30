@@ -54,8 +54,8 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import { FormField } from "@/components/ui/form-field-input";
 import { FormSelect } from "@/components/ui/form-select";
 import { FormTextArea } from "@/components/ui/form-textarea";
-import { NativeSelectOption } from "@/components/ui/native-select-option";
-import { DataTable } from "@/components/ui/data-table";
+import { NativeSelectOption } from "@kor-travel/ui/native-select";
+import { VirtualTable } from "@kor-travel/ui/virtual-table";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { withOccurrenceKeys } from "@/lib/occurrence-key";
 
@@ -1085,7 +1085,7 @@ function CurationCollectionTable({
           title="항목이 없습니다"
         />
       ) : (
-        <DataTable
+        <VirtualTable
           data={detail.items}
           getRowId={(item) => String(item.curation_item_id)}
           columns={[
@@ -1688,7 +1688,7 @@ function ImportReport({ report }: { report: CurationImportResponse }) {
           </AlertDescription>
         </Alert>
       ) : null}
-      <DataTable
+      <VirtualTable
         data={data.items}
         getRowId={(row) =>
           JSON.stringify([

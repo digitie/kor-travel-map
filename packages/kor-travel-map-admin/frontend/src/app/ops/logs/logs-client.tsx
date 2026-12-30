@@ -29,7 +29,7 @@ import { FilterBar, FilterField } from "@/components/filter-bar";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kor-travel/ui/tabs";
 
 import { createLogReader, loadTimeline, publicLog, timelineLinks } from "./console";
 

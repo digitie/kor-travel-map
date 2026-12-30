@@ -12,7 +12,7 @@ import {
   AlertActions,
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton } from "@kor-travel/ui/skeleton";
 
 export function ReviewDialogHeading({
   title,

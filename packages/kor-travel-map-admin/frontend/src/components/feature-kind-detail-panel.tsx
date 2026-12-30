@@ -14,7 +14,7 @@ import { FeaturePricePanel } from "@/components/feature-price-panel";
 import { JsonViewer } from "@/components/json-viewer";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton } from "@kor-travel/ui/skeleton";
 import { travelPlaceLabel } from "@/lib/travel-map";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { featureKindLabel } from "@/lib/feature-kind-label";

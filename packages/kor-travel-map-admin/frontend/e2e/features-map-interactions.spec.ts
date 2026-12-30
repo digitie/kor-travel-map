@@ -886,6 +886,42 @@ test.describe("/features map interactions", () => {
     await expect(page.locator("canvas.maplibregl-canvas")).toBeFocused();
   });
 
+  test("묶음을 연 뒤 숨긴 마커와 화면 밖 마커를 빼고 다음 확대에서 다시 센다", async ({ page }) => {
+    const center: [number, number] = [126.978, 37.5665];
+    const items = Array.from({ length: 3 }, (_, i) =>
+      makeAdminFeatureMapItem({
+        feature_id: `${FEATURE_ID}-visibility-${i}`,
+        name: `가시성 지점 ${i}`,
+        lat: center[1],
+        lon: center[0] + (i - 1) * 0.002,
+      }),
+    );
+    await mockFeatureRoutes(page, { items });
+    await page.goto("/features");
+    // 실제 DOM 마커를 유지한 채 두 가지 비노출 상태를 만든다. API 응답 수는 항상 3이다.
+    const marker = ".maplibregl-marker[data-feature-id]";
+    const hide = await page.addStyleTag({
+      content: `
+        ${marker}[data-feature-id$="-visibility-0"] { opacity: 0 !important; }
+        ${marker}[data-feature-id$="-visibility-2"] { transform: translate(-10000px, 0) !important; }
+      `,
+    });
+    const cluster = page.getByRole("button", { name: /feature 클러스터 3건/ });
+    const notice = page.getByRole("status").filter({ hasText: "확대했습니다." });
+    const expand = async () => {
+      await setMapZoom(page, 12, center);
+      await expect(cluster).toBeVisible();
+      await cluster.click();
+      await expect(page.locator(`${marker}[data-feature-id*="-visibility-"]`)).toHaveCount(3);
+      await expect(cluster).toHaveCount(0);
+    };
+    await expand();
+    await expect(notice).toHaveText("확대했습니다. 지점 1개가 보입니다.");
+    await hide.evaluate((node) => node.parentNode?.removeChild(node));
+    await expand();
+    await expect(notice).toHaveText("확대했습니다. 지점 3개가 보입니다.");
+  });
+
   test("행정구역 단건 — 확대 없이 마커로 상세를 열고 포커스를 복원한다", async ({
     page,
   }) => {

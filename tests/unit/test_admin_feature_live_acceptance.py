@@ -1312,3 +1312,37 @@ def test_c7_raw_playwright_output_is_outside_evidence_bind() -> None:
     assert "outputDir: redactedEvidence" in config
     assert "? c7RawOutputDir" in config
     assert ': path.join(artifactRoot, "test-results")' in config
+
+
+@pytest.mark.parametrize("directory_fails", [False, True])
+def test_state_durability_requires_both_syncs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory_fails: bool
+) -> None:
+    """교체 뒤 디렉터리 동기화가 실패하면 새 본문과 실패가 함께 관찰된다."""
+    import stat
+
+    state = _load_script_module("admin_feature_live_state", _STATE)
+    target = tmp_path / "state.json"
+    target.write_bytes(b'{"run":1}\n')
+    synced: list[bool] = []
+    owners: list[tuple[int, int]] = []
+
+    def sync(fd: int) -> None:
+        directory = stat.S_ISDIR(os.fstat(fd).st_mode)
+        synced.append(directory)
+        if directory == directory_fails:
+            raise OSError("state sync failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fchown", lambda fd, uid, gid: owners.append((uid, gid)))
+        patch.setattr(os, "chown", lambda path, uid, gid: owners.append((uid, gid)))
+        patch.setattr(os, "fsync", sync)
+        with pytest.raises(OSError, match="state sync failed"):
+            state._atomic_write(target, {"run": 2})
+
+    assert synced == ([False, True] if directory_fails else [False])
+    assert owners == [(0, 0)] * len(synced)
+    assert target.read_bytes() == (b'{"run":2}\n' if directory_fails else b'{"run":1}\n')
+    if directory_fails:
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert list(tmp_path.iterdir()) == [target]

@@ -1,17 +1,21 @@
 """전용 쓰기 권한, 입력 경계와 수신 판 계약."""
 
 import hashlib
+import json
+from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from kortravelmap.infra import pinvi_enrichment_repo
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.api.app import create_app
 from kortravelmap.api.auth import SERVICE_TOKEN_HEADER
 from kortravelmap.api.db import get_session
+from kortravelmap.api.routers.pinvi_enrichment import PinviEnrichment
 from kortravelmap.api.settings import ApiSettings
 
 pytestmark = pytest.mark.unit
@@ -97,3 +101,63 @@ def test_pinvi_enrichment_contract(monkeypatch: pytest.MonkeyPatch) -> None:
         == 200
     )
     assert save.await_args.args[1:] == (fid, 4, None, None)
+
+
+def test_public_enrichment_from_pinvi() -> None:
+    url = "https://example.org/store?q=1&q=&q=3"
+    source = {"id": "s", "title": "본점", "url": url}
+    hours = {
+        "timezone": "Asia/Seoul",
+        "partial": False,
+        "periods": [{"open": {"day": 5, "time": "2000"}, "close": {"day": 6, "time": "0200"}}],
+    }
+    data: dict[str, Any] = {
+        "checked_at": "2026-12-29T12:00:00+09:00",
+        "sources": [source],
+        "visit": {"source_ids": ["s"], "opening_hours": hours},
+        "reservations": [{"source_ids": ["s"], "status": "required", "target": "단체", "url": url}],
+    }
+    payload = {"revision": 9007199254740991, "category_code": None, "data": data}
+    assert PinviEnrichment.model_validate(payload).model_dump(exclude_unset=True) == payload
+    other = {"id": "b", "title": "예약", "url": "https://example.org/booking"}
+    for bad in [
+        {"visit": {"source_ids": ["s"], "opening_hours": {**hours, "partial": "false"}}},
+        {
+            "visit": {
+                "source_ids": ["s"],
+                "opening_hours": {k: v for k, v in hours.items() if k != "partial"},
+            }
+        },
+        {"reservations": [{**data["reservations"][0], "notes": "개인 메모"}]},
+        {
+            "menus": [
+                {"source_ids": ["s"], "id": "m", "name": "차", "featured": True, "photo_ids": []}
+            ]
+        },
+        {
+            "sources": [source, other],
+            "reservations": [{**data["reservations"][0], "url": other["url"]}],
+        },
+    ]:
+        with pytest.raises(ValidationError):
+            PinviEnrichment.model_validate({**payload, "data": {**data, **bad}})
+
+
+def test_publication_utf8_limit() -> None:
+    source = {"id": "s", "title": "안내", "url": "https://example.org/"}
+    reviews: list[dict[str, Any]] = [{"text": "한" * 1500, "source_ids": ["s"]} for _ in range(57)]
+    reviews.append({"text": "", "source_ids": ["s"]})
+    payload = {
+        "revision": 1,
+        "category_code": None,
+        "data": {"sources": [source], "reviews": reviews},
+    }
+    remaining = 262144 - len(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    )
+    reviews[-1]["text"] = "한" * (remaining // 3) + "x" * (remaining % 3)
+    accepted = PinviEnrichment.model_validate(payload)
+    assert len(accepted.model_dump_json(exclude_unset=True).encode()) == 262144
+    reviews[-1]["text"] += "x"
+    with pytest.raises(ValidationError, match="256 KiB"):
+        PinviEnrichment.model_validate(payload)
