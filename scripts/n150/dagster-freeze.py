@@ -528,7 +528,7 @@ def reset_to_default(gql: Gql, target: Target, item: Instigator) -> None:
         _ok(result, "resetSensor", "Sensor")
 
 
-# scripts/_common/dagster_quiesce.py에서 가져온다. 단일 파일 설치를 위해 원문을 대조한다.
+# Common tools/dagster_quiesce.py에서 가져온다. 단일 파일 설치를 위해 원문을 대조한다.
 # SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 # SPDX-License-Identifier: GPL-3.0-or-later
 # BEGIN common dagster_quiesce observer transitions

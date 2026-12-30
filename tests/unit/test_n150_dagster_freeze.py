@@ -8,6 +8,7 @@ n150 Map 구성을 본떠 Weather 퇴역을 반영했다(schedule 43 · sensor 1
 
 from __future__ import annotations
 
+import hashlib
 import http.server
 import importlib.util
 import json
@@ -445,7 +446,9 @@ def test_single_file_uses_the_pinned_quiesce_transitions() -> None:
         assert data.count(start) == data.count(end) == 1
         return data[data.index(start) : data.index(end) + len(end)]
 
-    assert block(_SCRIPT) == block(_SCRIPT.parents[1] / "_common" / "dagster_quiesce.py")
+    # CI는 고정한 Common 저장소의 원문도 비교한다. 로컬은 다른 위치의 조회 코드 없이 실행한다.
+    expected = "712f34cb23838e2577b76d9556b39aab189283fa8e2a4332472eb30092bf1b57"
+    assert hashlib.sha256(block(_SCRIPT)).hexdigest() == expected
 
 
 def test_unknown_sensor_class_refuses_before_snapshot(tmp_path: Path) -> None:
