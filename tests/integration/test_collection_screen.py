@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -58,6 +59,7 @@ class _Dagster:
     loaded: dict[str, tuple[str | None, int]] = field(default_factory=dict)
     reloads: int = 0
     documents: list[str] = field(default_factory=list)
+    schedules_sent: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
 
     async def respond(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -76,7 +78,10 @@ class _Dagster:
                     run_filter["tags"]
                 )
         self.documents.append(query)
-        return httpx.Response(200, json={"data": await self._data(query)})
+        response = httpx.Response(200, json={"data": await self._data(query)})
+        if "KtOpsServerSchedules" in query:
+            self.schedules_sent.set()
+        return response
 
     async def _data(self, query: str) -> dict[str, Any]:
         if "mutation" in query:
@@ -101,7 +106,11 @@ class _Dagster:
             }}
         if "KtOpsSensors" in query:
             return {"repositoryOrError": {**repository, "sensors": []}}
-        if "OpsActiveRuns" in query:
+        if "OpsRunLimits" in query:
+            return {"instance": {
+                "runQueueConfig": None, "poolConfig": None, "concurrencyLimits": [],
+            }}
+        if any(op in query for op in ("OpsActiveRuns", "OpsRunHistory", "OpsRunChanges")):
             return {"runs": {"__typename": "Runs", "results": []}}
         return {}
 
@@ -134,6 +143,21 @@ class _Screen:
         response = await self.http.get("/v1/ops/collections", headers=headers or _headers("admin"))
         assert response.status_code == 200, response.text
         return {item["schedule"]: item for item in response.json()["data"]["items"]}
+
+    async def schedule_items(self) -> dict[str, dict[str, Any]]:
+        # 첫 목록은 일정 조회가 끝나기 전에 올 수 있다. 읽는 중일 때만 한 번 더 본다.
+        self.dagster.schedules_sent.clear()
+        items = await self.items()
+        assert items.keys() == DEFAULT_SCHEDULE_CRONS.keys()
+        if items[_PLACE]["enabled"] is None:
+            for name in (_PLACE, _LICENSES):
+                assert items[name]["enabled"] is None
+                assert items[name]["next_run_missing"] == "unread"
+                assert items[name]["overlap_pending"] is True
+            await asyncio.wait_for(self.dagster.schedules_sent.wait(), timeout=5)
+            items = await self.items()
+            assert items.keys() == DEFAULT_SCHEDULE_CRONS.keys()
+        return items
 
     async def save(
         self, cron: str | None, revision: int, *, schedule: str = _PLACE,
@@ -209,14 +233,15 @@ async def screen(
 async def test_change_and_restore_keep_stopped_schedules_stopped(screen: _Screen) -> None:
     """꺼 둔 일정의 주기를 바꾸고 되돌려도 꺼진 채다. 상태를 바꾸는 요청은 한 번도 없다."""
     screen.dagster.stopped = {_PLACE, _LICENSES}
-    before = await screen.items()
-    assert before.keys() == DEFAULT_SCHEDULE_CRONS.keys()
+    before = await screen.schedule_items()
     assert before[_PLACE]["enabled"] is before[_LICENSES]["enabled"] is False
 
     saved = await screen.save(_CHANGED, 0)
     assert saved.status_code == 200, saved.text
     assert saved.json()["data"]["result"] == "accepted"
-    changed = (await screen.items())[_PLACE]
+    current = await screen.schedule_items()
+    assert current[_LICENSES]["enabled"] is False
+    changed = current[_PLACE]
     assert (changed["current"]["cron"], changed["revision"]) == (_CHANGED, 1)
     assert (changed["applied"], changed["enabled"]) == (True, False)
     row = (await read_schedule_settings(screen.engine))[_PLACE]
@@ -225,7 +250,7 @@ async def test_change_and_restore_keep_stopped_schedules_stopped(screen: _Screen
 
     restored = await screen.save(None, 1, shown=_CHANGED)
     assert restored.status_code == 200, restored.text
-    after = await screen.items()
+    after = await screen.schedule_items()
     assert after[_PLACE]["current"]["cron"] == _DEFAULT
     assert after[_PLACE]["enabled"] is after[_LICENSES]["enabled"] is False
     assert screen.dagster.reloads == 2
@@ -236,6 +261,41 @@ async def test_change_and_restore_keep_stopped_schedules_stopped(screen: _Screen
         for query in mutations
         for word in ("resetSchedule", "startSchedule", "stopRunningSchedule")
     )
+
+
+async def test_stopped_schedules_are_unknown_until_the_first_reply(
+    screen: _Screen, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    screen.dagster.stopped = {_PLACE, _LICENSES}
+    release = asyncio.Event()
+    original = _Dagster._data
+    read = _Screen.items
+
+    async def delayed(client: _Dagster, query: str) -> dict[str, Any]:
+        if "KtOpsServerSchedules" in query:
+            await release.wait()
+        return await original(client, query)
+
+    async def observe(view: _Screen) -> dict[str, dict[str, Any]]:
+        rows = await read(view)
+        if not release.is_set():
+            release.set()
+            for name in (_PLACE, _LICENSES):
+                assert rows[name]["enabled"] is None
+                assert rows[name]["next_run_missing"] == "unread"
+                assert rows[name]["overlap_pending"] is True
+        return rows
+
+    monkeypatch.setattr(_Dagster, "_data", delayed)
+    monkeypatch.setattr(_Screen, "items", observe)
+    try:
+        rows = await asyncio.wait_for(screen.schedule_items(), timeout=10)
+    finally:
+        release.set()
+    assert rows[_PLACE]["enabled"] is rows[_LICENSES]["enabled"] is False
+    assert sum("KtOpsServerSchedules" in query for query in screen.dagster.documents) == 1
+    assert not screen.dagster.reloads
+    assert not await read_schedule_settings(screen.engine)
 
 
 def test_no_action_clears_a_stored_schedule_state() -> None:
@@ -419,8 +479,6 @@ async def test_restore_needs_independent_policy_during_location_outage(
 async def test_policy_is_read_after_the_schedule_write_lock(
     screen: _Screen, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import asyncio
-
     enabled = True
 
     async def states(_session: object) -> dict[str, dict[str, bool]]:
@@ -542,7 +600,6 @@ async def test_wrong_repository_never_permits_save(
 async def test_concurrent_saves_compare_their_own_ready_targets(
     screen: _Screen, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import asyncio
     from contextvars import ContextVar
 
     stale = ContextVar("stale", default=False)
