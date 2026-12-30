@@ -195,6 +195,7 @@ test.describe("/admin/settings", () => {
     const eventRow = page.locator('[data-slot="auth-event-row"]', { hasText: "e2e-denied-reason" });
     await expect(eventRow).toHaveAttribute("data-outcome", "failure");
 
+    await expect(keyRow(page)).toContainText("헤더");
     await issueKey(page);
     const issued = page.getByRole("dialog", { name: "키를 발급했습니다" });
     await expect(issued.locator('[data-slot="external-key-value"]')).toHaveText(ISSUED_VALUE);
@@ -219,13 +220,43 @@ test.describe("/admin/settings", () => {
     await expect(notice).toBeFocused();
   });
 
+  test("브라우저 키는 사이트를 지정하고 서버 키와 구분해 발급한다", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
+    const state: Parameters<typeof mockSettings>[1] = { keys: [KEY], authEventCalls: 0 };
+    await mockSettings(page, state);
+    await page.goto("/admin/settings/credentials");
+    await page.getByRole("button", { name: "키 발급", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "키 발급" });
+    await dialog.getByLabel("이름", { exact: true }).fill("지도 전용");
+    await dialog.getByRole("radio", { name: "브라우저 지도" }).check();
+    const issue = dialog.getByRole("button", { name: "발급", exact: true });
+    await expect(issue).toBeDisabled();
+    const site = dialog.getByLabel("쓸 수 있는 사이트");
+    await site.fill("https://*.example");
+    await expect(issue).toBeDisabled();
+    await site.fill("https://maps.example");
+    await issue.click();
+    const once = page.getByRole("dialog", { name: "키를 발급했습니다" });
+    await expect(once.locator('[data-slot="external-key-value"]')).toHaveText(ISSUED_VALUE);
+    await once.getByRole("button", { name: "닫기" }).last().click();
+    expect(state.keys[1]).toMatchObject({
+      sites: ["https://maps.example"], scopes: ["public:read"], per_minute: 300, per_day: 20_000,
+    });
+    await expect(keyRow(page, "지도 전용")).toContainText("maps.example");
+    await expect(keyRow(page)).toContainText("헤더");
+    await expect(page.getByText(ISSUED_VALUE)).toHaveCount(0);
+  });
+
   for (const width of [390, 1280]) {
     test(`키마다 최근 사용량을 본다(${width}px)`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
       await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
       await mockSettings(page, { keys: [KEY], authEventCalls: 0 });
       await page.goto("/admin/settings/credentials");
-      await expect(keyRow(page)).toContainText("헤더 (예전 키)");
+      // sites가 null인 예전 키도 새 서버 키처럼 헤더로만 쓴다.
+      await expect(keyRow(page)).toContainText("…abc123 · 헤더");
+      await expect(keyRow(page)).not.toContainText("제한 없음 (예전 키)");
       await expect(keyRow(page)).toContainText("한도 없음");
       await page.screenshot({ path: testInfo.outputPath(`external-keys-${width}.png`), fullPage: true });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

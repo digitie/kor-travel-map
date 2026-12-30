@@ -75,7 +75,7 @@ PUBLIC_KEYED/OPERATOR 오배선, stale exception ledger는 서버가 listen하�
 
 브라우저 CORS는 public 표면에만 적용하고 route별 실제 HTTP method를 허용한다. request header는
 CORS safelist(`Accept`, `Accept-Language`, `Content-Language`, `Content-Type`), conditional GET의
-`If-None-Match`, `X-Kor-Travel-Map-Api-Key`만 허용한다. public conditional GET 응답은 `ETag`를
+`If-None-Match`, `X-KTM-API-Key`와 전환용 `X-Kor-Travel-Map-Api-Key`만 허용한다. public conditional GET 응답은 `ETag`를
 browser JavaScript에 노출한다. 다른 method나 admin/service credential header의
 preflight는 400이며 `Access-Control-Allow-Origin`을 내보내지 않는다. service/operator/metrics/
 debug 표면은 origin이 허용 목록에 있어도 CORS를 광고하지 않는다(T-VN-H03R).
@@ -129,12 +129,13 @@ debug 표면은 origin이 허용 목록에 있어도 CORS를 광고하지 않는
   `/v2`로만 깬다"를 규칙화.
 
 ### 1.3 인증 (ADR-066·T-VN-57)
-- `RoutePolicy.PUBLIC_KEYED`로 분류된 모든 public operation은 production에서 DB에 등록한
-  Map 전용 `X-Kor-Travel-Map-Api-Key` header 또는 `ServiceToken` 중 하나를 요구한다.
-  key의 32자 wire 형식만 VWorld 호환이며 VWorld provider key는 fallback으로 인정하지 않는다.
-  URL `key` query는 T-VN-H01에서 clean-cut으로 폐기했다. OpenAPI도 두 scheme을 OR
-  대안으로 선언한다. trusted admin BFF 우회는 same-origin UI용 내부 경계이며 public
-  consumer security에는 노출하지 않는다.
+- `PUBLIC_KEYED`의 외부 읽기에는 `X-KTM-API-Key` 헤더가 기본이다. 전환기에는
+  `X-Kor-Travel-Map-Api-Key`도 받는다. 사이트를 지정해 발급한 브라우저 키만 `?key=`를 쓸 수 있다.
+  중복과 혼용은 거절한다. 기존 서버 키와 사이트 정보가 없는 예전 키는 헤더로만 받는다.
+  [발급·사이트·로그 조건](admin-login-proxy-public-api-keys.md#브라우저-읽기-키)을 따른다.
+  OpenAPI는 `PublicApiKey`, `LegacyPublicApiKey`, `PublicBrowserKey`, `ServiceToken`을 각각
+  대안으로 선언한다. VWorld 공급자 키는 인정하지 않는다. 신뢰하는 관리자 BFF와 서비스 인증은
+  기존 권한 검사를 거친다. 외부 키가 그 권한을 부여하지 않는다.
 - `POST /v1/features/batch`는
   `RoutePolicy.SERVICE`이며 `ServiceToken`(`X-Kor-Travel-Map-Service-Token`) 전용이다.
   `/health`·`/readyz`·`/version`·기계 판독 `/openapi.json`만 public-unauthenticated다.

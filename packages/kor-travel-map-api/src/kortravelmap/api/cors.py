@@ -69,6 +69,7 @@ PUBLIC_CORS_REQUEST_HEADERS: tuple[str, ...] = (
     "Content-Language",
     "Content-Type",
     "If-None-Match",
+    "X-KTM-API-Key",
     "X-Kor-Travel-Map-Api-Key",
 )
 

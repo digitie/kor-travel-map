@@ -14,6 +14,22 @@ describe("admin API proxy response headers", () => {
     vi.unstubAllEnvs();
   });
 
+  it("브라우저 키나 전환 헤더를 관리자 자격으로 전달하지 않는다", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const url = "http://localhost/api/proxy/v1/categories";
+    for (const request of [
+      new NextRequest(url + "?%6bey=only-test-key"),
+      new NextRequest(url, { headers: { "X-KTM-API-Key": "only-test-key" } }),
+      new NextRequest(url, { headers: { "X-Kor-Travel-Map-Api-Key": "only-test-key" } }),
+    ]) {
+      const response = await GET(request, { params: Promise.resolve({ path: ["v1", "categories"] }) });
+      expect(response.status).toBe(400);
+      expect(await response.text()).not.toContain("only-test-key");
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("ops 관측 read를 same-origin BFF principal로 전달한다", async () => {
     vi.stubEnv(
       "KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET",

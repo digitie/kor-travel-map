@@ -61,6 +61,7 @@ from kortravelmap.api.auth import (
     require_public_api_key,
     require_service_token,
 )
+from kortravelmap.api.public_keys import PUBLIC_READ_PATHS
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -187,32 +188,7 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/docs/oauth2-redirect": RoutePolicy.DEBUG,
     "/redoc": RoutePolicy.DEBUG,
     # -- public-keyed — 공개 REST read (VWorld 호환 public API key).
-    "/v1/categories": RoutePolicy.PUBLIC_KEYED,
-    "/v1/place-attributes": RoutePolicy.PUBLIC_KEYED,
-    "/v1/curations": RoutePolicy.PUBLIC_KEYED,
-    "/v1/curations/collections": RoutePolicy.PUBLIC_KEYED,
-    "/v1/curations/collections/{collection_id}": RoutePolicy.PUBLIC_KEYED,
-    "/v1/curations/features/{feature_id}": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features/in-bounds": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features/nearby": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features/nearby/by-target": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features/containing-areas": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features/rail-stations": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features/search": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features/{feature_id}": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features/{feature_id}/contained-features": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features/{feature_id}/containing-areas": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features/{feature_id}/price": RoutePolicy.PUBLIC_KEYED,
-    "/v1/features/{feature_id}/price/snapshot": RoutePolicy.PUBLIC_KEYED,
-    "/v1/providers": RoutePolicy.PUBLIC_KEYED,
-    "/v1/providers/{provider}/last-sync": RoutePolicy.PUBLIC_KEYED,
-    "/v1/public/beaches": RoutePolicy.PUBLIC_KEYED,
-    "/v1/public/beaches/map-markers": RoutePolicy.PUBLIC_KEYED,
-    "/v1/public/beaches/{feature_id}": RoutePolicy.PUBLIC_KEYED,
-    "/v1/public/festivals/map-markers": RoutePolicy.PUBLIC_KEYED,
-    "/v1/public/festivals/monthly": RoutePolicy.PUBLIC_KEYED,
-    "/v1/public/festivals/{feature_id}": RoutePolicy.PUBLIC_KEYED,
+    **dict.fromkeys(PUBLIC_READ_PATHS, RoutePolicy.PUBLIC_KEYED),
     # -- service — service-to-service surface (X-Kor-Travel-Map-Service-Token).
     "/v1/features/batch": RoutePolicy.SERVICE,
     "/v1/service/cache-targets/{external_system}/{target_key}": RoutePolicy.SERVICE,

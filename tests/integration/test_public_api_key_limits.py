@@ -15,8 +15,10 @@ from kortravelcommon.external_keys.store import (
     list_public_api_keys,
     revoke_public_api_key,
 )
-from kortravelmap.api.public_keys import PUBLIC_API_KEY_TABLES
+from kortravelmap.api.public_keys import EXTERNAL_READ, PUBLIC_API_KEY_TABLES
 from sqlalchemy.ext.asyncio import create_async_engine
+from starlette.requests import Request
+from starlette.routing import Route
 
 from alembic import command
 from kortravelmap.infra.db import normalize_async_dsn
@@ -29,6 +31,20 @@ _BEFORE: Final = "488_common_admin_tables"
 _AFTER: Final = "489_public_api_key_limits"
 _OLD: Final = "issued-before-the-migration-0001"
 _REVOKED: Final = "revoked-before-the-migration-0002"
+
+
+def _browser_request(value: str, origin: str) -> Request:
+    path = "/v1/categories"
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "route": Route(path, lambda _: None),
+            "path": path,
+            "query_string": f"key={value}".encode(),
+            "headers": [(b"origin", origin.encode())],
+        }
+    )
 
 
 @pytest.fixture
@@ -78,7 +94,22 @@ async def test_issued_keys_keep_working_and_conditions_block_the_way_back(
                 writer, PUBLIC_API_KEY_TABLES, label="한도", created_by="admin",
                 per_minute=None, per_day=1,
             )
+            origin = "https://maps.example"
+            browser = await issue_public_api_key(
+                writer, PUBLIC_API_KEY_TABLES, label="지도", created_by="admin",
+                per_minute=10, per_day=100, sites=[origin],
+            )
         assert await keys.refresh()
+        # 이관 전 키(NULL)와 새 서버 키(빈 배열)는 허용 출처에서도 주소로 쓸 수 없다.
+        for value in (_OLD, limited.value):
+            with pytest.raises(ApiKeyRejected) as denied:
+                EXTERNAL_READ.check(_browser_request(value, origin), keys)
+            assert denied.value.reason == "query"
+        with pytest.raises(ApiKeyRejected) as wrong_site:
+            EXTERNAL_READ.check(_browser_request(browser.value, origin + ".invalid"), keys)
+        assert wrong_site.value.reason == "site"
+        caller = EXTERNAL_READ.check(_browser_request(browser.value, origin), keys)
+        assert caller.scopes == {"public:read"}
         keys.authenticate(limited.value)
         with pytest.raises(ApiKeyRejected) as refused:
             keys.authenticate(limited.value)
@@ -97,6 +128,13 @@ async def test_issued_keys_keep_working_and_conditions_block_the_way_back(
             assert await revoke_public_api_key(
                 writer, PUBLIC_API_KEY_TABLES, limited.record.id, revoked_by="admin"
             )
+            assert await revoke_public_api_key(
+                writer, PUBLIC_API_KEY_TABLES, browser.record.id, revoked_by="admin"
+            )
+        assert await keys.refresh()
+        with pytest.raises(ApiKeyRejected) as revoked:
+            EXTERNAL_READ.check(_browser_request(browser.value, origin), keys)
+        assert revoked.value.reason == "invalid"
     finally:
         await engine.dispose()
 

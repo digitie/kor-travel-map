@@ -101,6 +101,8 @@ def test_user_openapi_spec_filters_internal_routes_and_prunes_schemas() -> None:
     assert not any(path.startswith("/debug") for path in user["paths"])
     assert set(user["components"]["securitySchemes"]) == {
         "PublicApiKey",
+        "LegacyPublicApiKey",
+        "PublicBrowserKey",
         "ServiceToken",
     }
     for row in build_route_policy_matrix(app):
@@ -109,6 +111,8 @@ def test_user_openapi_spec_filters_internal_routes_and_prunes_schemas() -> None:
         for method in row.methods:
             assert user["paths"][row.schema_path][method.lower()]["security"] == [
                 {"PublicApiKey": []},
+                {"LegacyPublicApiKey": []},
+                {"PublicBrowserKey": []},
                 {"ServiceToken": []},
             ]
 
@@ -598,6 +602,8 @@ def test_public_security_matches_route_policy_in_full_and_user_specs() -> None:
         RoutePolicy.PUBLIC_UNAUTHENTICATED: [],
         RoutePolicy.PUBLIC_KEYED: [
             {"PublicApiKey": []},
+            {"LegacyPublicApiKey": []},
+            {"PublicBrowserKey": []},
             {"ServiceToken": []},
         ],
         RoutePolicy.SERVICE: [{"ServiceToken": []}],
