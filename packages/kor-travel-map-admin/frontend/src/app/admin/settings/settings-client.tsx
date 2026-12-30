@@ -167,7 +167,7 @@ function PublicApiKeySection({ apiKeys, canEdit, isCurrentAdmin, requireCurrentA
       canEdit={canEdit}
       error={failed ? failureMessage("발급한 키의 목록을 불러오지 못했습니다.", apiKeys.error) : null}
       // 사이트를 기록하기 전에 발급한 Map 키도 헤더로만 받는다.
-      keys={apiKeys.data?.data.items.map((key) => key.sites === null ? { ...key, sites: [] } : key)}
+      keys={apiKeys.data?.data.items}
       loading={!failed && !apiKeys.data}
       loadUsage={readPublicApiKeyUsage}
       onChange={(id, changes) => asAdmin(() => changePublicApiKey(id, changes))}

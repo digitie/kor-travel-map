@@ -255,7 +255,7 @@ test.describe("/admin/settings", () => {
       await mockSettings(page, { keys: [KEY], authEventCalls: 0 });
       await page.goto("/admin/settings/credentials");
       // sites가 null인 예전 키도 새 서버 키처럼 헤더로만 쓴다.
-      await expect(keyRow(page)).toContainText("…abc123 · 헤더");
+      await expect(keyRow(page)).toContainText("…abc123 · 헤더 (예전 키)");
       await expect(keyRow(page)).not.toContainText("제한 없음 (예전 키)");
       await expect(keyRow(page)).toContainText("한도 없음");
       await page.screenshot({ path: testInfo.outputPath(`external-keys-${width}.png`), fullPage: true });
