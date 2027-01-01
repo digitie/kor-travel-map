@@ -9,7 +9,10 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from kortravelmap.client import AddressValidationFinding, AsyncKorTravelMapClient
+from kortravelmap.core.ids import make_integrity_finding_key
 from kortravelmap.infra import admin_feature_repo, feature_identity, feature_repo
+from kortravelmap.infra.db import make_connection_session_factory
 from kortravelmap.providers.mcst import file_rows_to_bundles
 from tests.integration.conftest import as_api_runtime, as_dagster_runtime
 from tests.integration.test_tvn36_override_lineage_spine import _open_domain_command
@@ -155,7 +158,8 @@ async def test_same_raw_head_reprojects_once_and_preserves_effective_override(
     ],
 )
 async def test_swapped_heritage_kind_codes_are_repaired_in_place(
-    migrated_session: AsyncSession, kdcd: str, name: str, old_category: str,
+    migrated_session: AsyncSession, migrated_engine: AsyncEngine,
+    kdcd: str, name: str, old_category: str,
     old_icon: str, old_kind: str, expected: str,
 ) -> None:
     """명승·천연기념물을 바꿔 읽어 적재한 행이 같은 원본 재수집에서 같은 번호로 고쳐진다."""
@@ -164,15 +168,17 @@ async def test_swapped_heritage_kind_codes_are_repaired_in_place(
 
     item = _item(kdcd=kdcd, name_ko=name, longitude=126.98, latitude=37.57)
     [bundle] = await heritage_items_to_bundles([item], fetched_at=_FETCHED)
+    old_address = bundle.feature.feature_id[:-1] + (
+        "0" if bundle.feature.feature_id[-1] != "0" else "1"
+    )
     old = bundle.model_copy(update={"feature": bundle.feature.model_copy(update={
         "category": old_category, "marker_icon": old_icon,
         "detail": bundle.feature.detail.model_copy(update={"place_kind": old_kind}),
-    })})
+        "feature_id": old_address,
+    }), "source_link": bundle.source_link.model_copy(update={"feature_id": old_address})})
     async with as_dagster_runtime(migrated_session):
         await feature_repo.load_bundle(migrated_session, old)
-    identity = await feature_identity.resolve_feature_identity(
-        migrated_session, bundle.feature.feature_id,
-    )
+    identity = await feature_identity.resolve_feature_identity(migrated_session, old_address)
     assert identity is not None
     before = await _snapshot(migrated_session, identity.feature_id)
 
@@ -190,6 +196,34 @@ async def test_swapped_heritage_kind_codes_are_repaired_in_place(
         again = await feature_repo.load_bundle(migrated_session, bundle)
     assert again.features_updated == 0
     assert await _snapshot(migrated_session, identity.feature_id) == after
+
+    # 새 분류로 유도한 주소는 alias에 없다. 그래도 주소 점검 기록은 같은 Feature에 이어진다.
+    assert bundle.feature.feature_id != old_address
+    client = AsyncKorTravelMapClient(migrated_engine)
+    client._session_factory = make_connection_session_factory(
+        await migrated_session.connection()
+    )
+    for address in (old_address, bundle.feature.feature_id):
+        async with as_dagster_runtime(migrated_session):
+            await client.record_address_validation_findings(
+                [AddressValidationFinding(
+                    dedupe_key=make_integrity_finding_key(
+                        provider=bundle.source_record.provider,
+                        dataset_key=bundle.source_record.dataset_key,
+                        source_entity_type="heritage", source_entity_id=kdcd,
+                        violation_type="missing_address",
+                    ),
+                    violation_type="missing_address", severity="warning", message="주소 없음",
+                    source_record_key=bundle.source_record.source_record_key,
+                    feature_id=address, linked=True,
+                )],
+                provider=bundle.source_record.provider,
+                dataset_key=bundle.source_record.dataset_key,
+            )
+        assert await migrated_session.scalar(text(
+            "SELECT feature_id::text FROM ops.data_integrity_violations"
+            " WHERE source_record_key = :key AND violation_type = 'missing_address'"
+        ), {"key": bundle.source_record.source_record_key}) == str(identity.feature_id)
 
 
 @pytest.mark.parametrize("operator_state", ["none", "quarantined", "venue_override", "retired"])
