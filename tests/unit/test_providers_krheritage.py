@@ -109,10 +109,10 @@ class _Event:
         ("11", FeatureKind.PLACE),  # 국보
         ("12", FeatureKind.PLACE),  # 보물
         ("13", FeatureKind.PLACE),  # 사적 — 경계 없으면 point place
-        ("16", FeatureKind.PLACE),  # 명승 — 경계 없으면 point place
-        ("15", FeatureKind.PLACE),  # 천연기념물 — GIS 경계 미배선, place (#380)
-        ("17", FeatureKind.PLACE),  # 등록문화유산
-        ("31", FeatureKind.PLACE),  # 무형
+        ("15", FeatureKind.PLACE),  # 명승 — 경계 없으면 point place
+        ("16", FeatureKind.PLACE),  # 천연기념물 — GIS 경계 미배선, place (#380)
+        ("17", FeatureKind.PLACE),  # 국가무형유산
+        ("31", FeatureKind.PLACE),  # 문화유산자료
     ],
 )
 def test_classify_heritage_kind(kdcd: str, expected: FeatureKind) -> None:
@@ -126,9 +126,15 @@ def test_classify_heritage_kind(kdcd: str, expected: FeatureKind) -> None:
         ("12", "경복궁 근정전", "궁궐", "01070200"),
         ("18", "안동 하회 한옥마을", "민속마을", "01070400"),
         ("13", "수원 화성", "사적", "01070300"),
-        ("16", "명주 청학동", "명승", "01070300"),
-        ("15", "천연기념물 동백나무", "천연기념물", "01020400"),
-        ("17", "기타 등록유산", None, "01070000"),
+        ("15", "명주 청학동 소금강", "명승", "01070300"),
+        ("15", "제주 서귀포 정방폭포", "명승", "01020400"),
+        ("16", "강진 까막섬 상록수림", "천연기념물", "01020000"),
+        ("16", "울진 성류굴", "천연기념물", "01020400"),
+        ("16", "제주 김녕굴과 만장굴", "천연기념물", "01020400"),
+        # "굴참나무"·"굴거리나무"는 동굴이 아니다.
+        ("16", "울진 불영사 굴참나무", "천연기념물", "01020000"),
+        ("16", "안면도의굴거리나무군락", "천연기념물", "01020000"),
+        ("79", "기타 등록유산", None, "01070000"),
     ],
 )
 def test_resolve_heritage_category(
@@ -185,7 +191,7 @@ async def test_place_bundle_mapping() -> None:
 
 async def test_natural_monument_place_kind() -> None:
     item = _item(
-        kdcd="15",
+        kdcd="16",
         asno="3",
         ctcd="11",
         name_ko="서울 재동 백송",
@@ -195,8 +201,26 @@ async def test_natural_monument_place_kind() -> None:
     )
     [bundle] = await heritage_items_to_bundles([item], fetched_at=_FETCHED)
     assert bundle.feature.kind is FeatureKind.PLACE
-    assert bundle.feature.category == "01020400"
+    assert bundle.feature.category == "01020000"
     assert bundle.feature.detail.place_kind == "natural_heritage"
+
+
+@pytest.mark.parametrize(
+    ("kdcd", "expected"),
+    [
+        ("13", "heritage_site"),
+        ("15", "natural_heritage"),
+        ("16", "natural_heritage"),
+        ("17", "intangible_heritage_venue"),
+        ("22", "intangible_heritage_venue"),
+        ("80", "intangible_heritage_venue"),
+        ("31", "heritage_site"),  # 문화유산자료 — 무형유산이 아니다
+    ],
+)
+async def test_place_kind_by_kind_code(kdcd: str, expected: str) -> None:
+    item = _item(kdcd=kdcd, name_ko="시험 유산", longitude=126.98, latitude=37.57)
+    [bundle] = await heritage_items_to_bundles([item], fetched_at=_FETCHED)
+    assert bundle.feature.detail.place_kind == expected
 
 
 async def test_empty_name_row_is_skipped() -> None:
@@ -282,6 +306,20 @@ async def test_area_bundle_with_polygon_geometry() -> None:
     assert float(feat.detail.area_square_meters) > 0
     assert feat.detail.administrative_office == "수원시"
     assert bundle.source_record.raw_data["geom_wkt"].startswith("POLYGON")
+
+
+@pytest.mark.parametrize(
+    ("kdcd", "expected"),
+    [("13", "heritage_area"), ("15", "natural_heritage_area"), ("16", "natural_heritage_area")],
+)
+async def test_area_kind_by_kind_code(kdcd: str, expected: str) -> None:
+    item = _item(
+        kdcd=kdcd, name_ko="시험 유산", longitude=127.01, latitude=37.28,
+        geom_wkt="POLYGON((127.00 37.27, 127.02 37.27, 127.02 37.29, 127.00 37.29, 127.00 37.27))",
+    )
+    [bundle] = await heritage_items_to_bundles([item], fetched_at=_FETCHED)
+    assert bundle.feature.kind is FeatureKind.AREA
+    assert bundle.feature.detail.area_kind == expected
 
 
 async def test_item_without_coord_has_none() -> None:

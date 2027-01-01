@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 __all__ = [
     "find_fresh_open_findings",
     "resolve_open_findings_by_key",
+    "resolve_primary_features_by_source_record",
     "DataIntegrityViolation",
     "DataIntegrityViolationStateConflict",
     "IntegrityObservationRun",
@@ -499,6 +500,34 @@ async def resolve_open_findings_by_key(
         )
     ).scalars().all()
     return len(rows)
+
+
+async def resolve_primary_features_by_source_record(
+    session: AsyncSession, source_record_keys: Sequence[str]
+) -> dict[str, str]:
+    """``source_record_key`` → 그 원천이 primary로 이어진 Feature UUID.
+
+    분류만 재투영한 행은 변환기가 새 분류로 유도한 legacy 주소가 alias로 등록되지 않아
+    주소로는 풀리지 않는다. 그때도 적재된 대상은 원천 연결로 하나로 정해진다.
+    primary가 둘 이상이면 고르지 않는다.
+    """
+    if not source_record_keys:
+        return {}
+    rows = (
+        await session.execute(
+            text("""
+SELECT record.source_record_key, min(link.feature_id::text) AS feature_id
+FROM provider_sync.source_records AS record
+JOIN provider_sync.source_links AS link
+  ON link.source_entity_key = record.source_entity_key AND link.source_role = 'primary'
+WHERE record.source_record_key = ANY(CAST(:keys AS text[]))
+GROUP BY record.source_record_key
+HAVING count(DISTINCT link.feature_id) = 1
+"""),
+            {"keys": sorted(set(source_record_keys))},
+        )
+    ).mappings()
+    return {str(row["source_record_key"]): str(row["feature_id"]) for row in rows}
 
 
 _UPSERT_FINDINGS_BATCH_SQL: Final[str] = """

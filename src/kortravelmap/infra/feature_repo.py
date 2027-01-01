@@ -102,7 +102,7 @@ from kortravelmap.core.search_region import (
     search_query_tokens,
     split_region_query,
 )
-from kortravelmap.dto import Address, EventDetail
+from kortravelmap.dto import Address, EventDetail, PlaceDetail
 from kortravelmap.infra.canonical_feature_ids import resolve_canonical_feature_ids
 from kortravelmap.infra.domain_command_repo import (
     canonical_domain_command_fingerprint,
@@ -5743,6 +5743,12 @@ _CATEGORY_REPROJECTION_SCOPES: Final[frozenset[tuple[str, str]]] = frozenset({
     ("python-krheritage-api", "krheritage_event_list"),
     # #1459 §6: 근거 없는 해수욕장 제안을 거르는 규칙이 같은 원본의 기존 행에도 닿게 한다.
     ("kor-travel-concierge-youtube", "youtube_place_candidates"),
+    # 명승(15)과 천연기념물(16)의 종목코드를 바꿔 읽던 행을 같은 원본에서 바로잡는다.
+    ("python-krheritage-api", "krheritage_heritage_features"),
+})
+#: 분류와 함께 ``place_kind``도 맞추는 dataset(:data:`_CATEGORY_REPROJECTION_SCOPES`의 부분집합).
+_PLACE_KIND_REPROJECTION_SCOPES: Final[frozenset[tuple[str, str]]] = frozenset({
+    ("python-krheritage-api", "krheritage_heritage_features"),
 })
 #: 같은 원본의 기존 행에도 행사 필수 정보 격리·자동 해제를 맞추는 dataset. 축제는 변환이 격리를
 #: 정하지만(#1447) 원천이 나중에 기간·장소를 채우면 풀려야 하고, 다시 비면 다시 격리돼야 한다
@@ -6112,7 +6118,8 @@ async def _repair_current_provider_projection(
 
     호출자는 source upsert와 link write의 잠금을 유지한다. 동일 head 재수집에서도
     원문/hash/관측 증거를 위조하지 않고 field-patch procedure를 거친다.
-    다른 provider의 base, lifecycle/publication, 주소/상세는 재투영하지 않는다.
+    다른 provider의 base, lifecycle/publication, 주소/상세는 재투영하지 않는다. 상세 가운데
+    ``place_kind``만 예외이고 :data:`_PLACE_KIND_REPROJECTION_SCOPES`에 한한다.
     행사 품질은 :func:`_reconcile_event_required_details_quality`가 맡는다.
     """
     scope = (bundle.source_record.provider, bundle.source_record.dataset_key)
@@ -6143,6 +6150,9 @@ async def _repair_current_provider_projection(
             "core.category": bundle.feature.category,
             "core.marker_icon": bundle.feature.marker_icon,
         }
+        detail = bundle.feature.detail
+        if scope in _PLACE_KIND_REPROJECTION_SCOPES and isinstance(detail, PlaceDetail):
+            desired["place.place_kind"] = detail.place_kind
         base = (await session.execute(text("""
             SELECT field_path, provider_dataset_id, source_entity_key, value_json
             FROM feature.feature_base_field_values

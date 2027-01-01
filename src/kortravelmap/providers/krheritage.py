@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime
 from decimal import Decimal
@@ -146,7 +147,24 @@ _HERITAGE_MAKI: Final[dict[str, str]] = {
 
 # 유산 대분류 category fallback.
 _HERITAGE_CATEGORY: Final[str] = "01070000"  # TOURISM_HERITAGE
-_NATURAL_MONUMENT_CATEGORY: Final[str] = "01020400"  # 천연기념물 → 자연경관 계열
+_NATURAL_LANDSCAPE_CATEGORY: Final[str] = "01020000"  # 자연경관
+_WATERFALL_CAVE_CATEGORY: Final[str] = "01020400"  # 폭포·동굴
+
+# 종목코드(ccbaKdcd)는 국가유산청 목록 응답의 ccmaName으로 확인했다(2027-01-02).
+_KDCD_HISTORIC_SITE: Final[str] = "13"  # 사적
+_KDCD_SCENIC_SITE: Final[str] = "15"  # 명승
+_KDCD_NATURAL_MONUMENT: Final[str] = "16"  # 천연기념물
+# 자연유산법의 자연유산은 명승과 천연기념물이다.
+_KDCD_NATURAL_HERITAGE: Final[frozenset[str]] = frozenset(
+    {_KDCD_SCENIC_SITE, _KDCD_NATURAL_MONUMENT}
+)
+# 국가무형유산 / 시도무형유산 / 이북5도 무형유산
+_KDCD_INTANGIBLE: Final[frozenset[str]] = frozenset({"17", "22", "80"})
+# GIS 경계가 있으면 area로 만드는 종목.
+_KDCD_AREA_CAPABLE: Final[frozenset[str]] = _KDCD_NATURAL_HERITAGE | {_KDCD_HISTORIC_SITE}
+
+# "굴참나무"·"굴거리나무"를 동굴로 읽지 않도록 "굴"은 이름이 끝나는 자리에서만 센다.
+_WATERFALL_CAVE_NAME: Final[re.Pattern[str]] = re.compile(r"폭포|동굴|굴(?=$|[\s,()·]|[과와] )")
 
 
 # -- 입력 Protocol ------------------------------------------------------------
@@ -162,7 +180,7 @@ class KrHeritageItemKey(Protocol):
 
     @property
     def ccba_kdcd(self) -> str:
-        """종목코드 (11 국보 / 12 보물 / 13 사적 / 15 천연기념물 / 16 명승 / 31 무형…)."""
+        """종목코드 (11 국보 / 12 보물 / 13 사적 / 15 명승 / 16 천연기념물 / 17 국가무형…)."""
         ...
 
     @property
@@ -421,7 +439,7 @@ def classify_heritage_kind(item: KrHeritageItem) -> FeatureKind:
     노출되기 때문이다.
     """
     kdcd = (item.key.ccba_kdcd or "").strip()
-    if kdcd in ("13", "15", "16") and _normalized_area_geometry(item) is not None:
+    if kdcd in _KDCD_AREA_CAPABLE and _normalized_area_geometry(item) is not None:
         return FeatureKind.AREA
     return FeatureKind.PLACE  # 국보/보물/등록/무형/경계 없는 사적·명승·천연기념물
 
@@ -429,12 +447,18 @@ def classify_heritage_kind(item: KrHeritageItem) -> FeatureKind:
 def resolve_heritage_category(item: KrHeritageItem) -> str:
     """유산 유형 → category 코드 (docs/etl/krheritage-feature-etl.md §4-pre).
 
+    자연유산(명승·천연기념물) 가운데 폭포와 동굴은 이름으로 가려 ``01020400``으로 보낸다.
+    그 밖의 천연기념물은 나무·서식지·지질이라 자연경관 대분류다. 나머지는
     명칭(``name_ko``)/유형 텍스트(``category``=ccmaName)의 키워드를 우선 보고,
     없으면 종목코드로 fallback.
     """
     kdcd = (item.key.ccba_kdcd or "").strip()
-    if kdcd == "15":  # 천연기념물 → 자연경관 계열
-        return _NATURAL_MONUMENT_CATEGORY
+    if kdcd in _KDCD_NATURAL_HERITAGE and _WATERFALL_CAVE_NAME.search(
+        normalize_korean_text(item.name_ko) or ""
+    ):
+        return _WATERFALL_CAVE_CATEGORY
+    if kdcd == _KDCD_NATURAL_MONUMENT:
+        return _NATURAL_LANDSCAPE_CATEGORY
     text = f"{item.name_ko or ''} {item.category or ''}"
     if any(token in text for token in ("사찰", "전통사찰", "사지")):
         return "01070100"  # TOURISM_HERITAGE_TEMPLE
@@ -442,7 +466,7 @@ def resolve_heritage_category(item: KrHeritageItem) -> str:
         return "01070200"  # TOURISM_HERITAGE_PALACE_ROYAL_TOMB
     if any(token in text for token in ("민속마을", "한옥", "전통마을", "고택")):
         return "01070400"  # TOURISM_HERITAGE_HANOK_FOLK_VILLAGE
-    if kdcd in ("13", "16") or any(
+    if kdcd in (_KDCD_HISTORIC_SITE, _KDCD_SCENIC_SITE) or any(
         token in text for token in ("사적", "명승", "유적", "기념물")
     ):
         return "01070300"  # TOURISM_HERITAGE_HISTORIC_SITE
@@ -461,18 +485,17 @@ def _maki_for(category: str) -> str:
 
 def _place_kind(item: KrHeritageItem) -> str:
     kdcd = (item.key.ccba_kdcd or "").strip()
-    if kdcd == "15":
+    if kdcd in _KDCD_NATURAL_HERITAGE:
         return "natural_heritage"
-    if kdcd == "31":
+    if kdcd in _KDCD_INTANGIBLE:
         return "intangible_heritage_venue"
     return "heritage_site"
 
 
 def _area_kind(item: KrHeritageItem) -> str:
-    # 현재 area는 사적(13)/명승(16)뿐 — 15 분기는 GIS 경계 보강 후 재활성.
     return (
         "natural_heritage_area"
-        if (item.key.ccba_kdcd or "").strip() == "15"
+        if (item.key.ccba_kdcd or "").strip() in _KDCD_NATURAL_HERITAGE
         else "heritage_area"
     )
 
@@ -713,7 +736,7 @@ async def _heritage_item_to_bundle(
     kdcd = (item.key.ccba_kdcd or "").strip()
     kind = (
         FeatureKind.AREA
-        if kdcd in ("13", "15", "16") and area_geometry is not None
+        if kdcd in _KDCD_AREA_CAPABLE and area_geometry is not None
         else FeatureKind.PLACE
     )
     category = resolve_heritage_category(item)

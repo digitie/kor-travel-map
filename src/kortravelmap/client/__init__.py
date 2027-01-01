@@ -316,6 +316,7 @@ from kortravelmap.infra.integrity_violation_repo import (
     find_fresh_open_findings,
     purge_resolved_integrity_findings,
     resolve_open_findings_by_key,
+    resolve_primary_features_by_source_record,
     sync_integrity_findings,
 )
 from kortravelmap.infra.jobs_repo import ImportJobDatasetTarget, ImportJobEvent
@@ -4148,10 +4149,20 @@ class AsyncKorTravelMapClient:
                     (row["feature_id"] for row in rows if row["feature_id"]),
                     strict=False,
                 )
+                unresolved: list[dict[str, Any]] = []
                 for row in rows:
                     reference = row["feature_id"]
                     if reference:
                         row["feature_id"] = canonical.get(reference)
+                        if row["feature_id"] is None and row["source_record_key"]:
+                            unresolved.append(row)
+                # 분류만 재투영한 행은 새 주소가 alias에 없다. 원천 연결로 같은 Feature를 찾아
+                # 열린 이슈의 기존 연결을 NULL로 덮지 않는다.
+                by_record = await resolve_primary_features_by_source_record(
+                    session, [str(row["source_record_key"]) for row in unresolved]
+                )
+                for row in unresolved:
+                    row["feature_id"] = by_record.get(str(row["source_record_key"]))
                 provider_dataset_id = await resolve_active_provider_dataset_id(
                     session, provider=provider, dataset_key=dataset_key
                 )
