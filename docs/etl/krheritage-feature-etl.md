@@ -56,7 +56,9 @@ feature로 적재하는 ETL이다.
 | 사적·기념물 | **`01070300`** `TOURISM_HERITAGE_HISTORIC_SITE` | 관광 > 국가유산 > 사적·기념물 |
 | 한옥·민속마을 | **`01070400`** `TOURISM_HERITAGE_HANOK_FOLK_VILLAGE` | 관광 > 국가유산 > 한옥·민속마을 |
 | 미분류 유산 (대분류만) | **`01070000`** `TOURISM_HERITAGE` | 관광 > 국가유산 |
-| 천연기념물 (자연) | **`01020400`** `TOURISM_NATURAL_LANDSCAPE_WATERFALL_CAVE` 또는 보존지 area_kind | 자연경관 계열 |
+| 천연기념물 | **`01020000`** `TOURISM_NATURAL_LANDSCAPE` | 관광 > 자연경관 |
+| 명승·천연기념물 가운데 이름이 폭포·동굴인 곳 | **`01020400`** `TOURISM_NATURAL_LANDSCAPE_WATERFALL_CAVE` | 관광 > 자연경관 > 폭포·동굴 |
+| 그 밖의 명승 | **`01070300`** `TOURISM_HERITAGE_HISTORIC_SITE` | 관광 > 국가유산 > 사적·기념물 |
 | 무형유산 행사 | event는 카테고리 외 — `EventDetail.event_kind="intangible_heritage"` | n/a |
 
 marker_icon: `monument` / `religious-buddhist` / `castle` / `village` (유형별).
@@ -78,11 +80,11 @@ marker_color: `P-07` (하늘색).
 def _classify_heritage_kind(item) -> FeatureKind:
     if item.ccba_kdcd in ("11", "12"):       # 국보/보물
         return FeatureKind.PLACE
-    if item.ccba_kdcd in ("13", "15", "16"): # 사적/천연기념물/명승
+    if item.ccba_kdcd in ("13", "15", "16"): # 사적/명승/천연기념물
         return FeatureKind.AREA if item.has_polygon_boundary() else FeatureKind.PLACE
-    if item.ccba_kdcd in ("17", "18"):       # 등록문화유산/시도 등
+    if item.ccba_kdcd in ("18", "79"):       # 국가민속문화유산/국가등록문화유산
         return FeatureKind.PLACE
-    if item.ccba_kdcd in ("31",):            # 무형
+    if item.ccba_kdcd in ("17", "22", "80"): # 무형유산
         return FeatureKind.PLACE
     return FeatureKind.PLACE                  # default
 ```
@@ -91,7 +93,10 @@ def _classify_heritage_kind(item) -> FeatureKind:
 
 ### 5.1 place (`PlaceDetail`)
 
-- `place_kind` ∈ `heritage_site` / `natural_heritage` / `intangible_heritage_venue`
+- `place_kind` ∈ `heritage_site` / `natural_heritage`(명승 15·천연기념물 16) /
+  `intangible_heritage_venue`(무형유산 17·22·80)
+- 종목코드는 국가유산청 목록 응답의 `ccmaName`을 따른다. 15는 명승, 16은 천연기념물, 31은 문화유산자료다.
+  두 코드를 바꿔 읽어 적재한 행은 다음 정기 수집에서 분류와 `place_kind`를 고친다. Feature 번호는 그대로다.
 - payload: 지정일, 관리자, 유산유형, provider 분류
 
 ### 5.2 area (`AreaDetail`)

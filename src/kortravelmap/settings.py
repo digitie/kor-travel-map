@@ -653,7 +653,7 @@ class KorTravelMapSettings(BaseSettings):
         default="11,12,13,15,16",
         description=(
             "국가유산 items live fetch 대상 종목코드(ccbaKdcd) comma 목록(#380). "
-            "기본 11 국보/12 보물/13 사적/15 천연기념물/16 명승. "
+            "기본 11 국보/12 보물/13 사적/15 명승/16 천연기념물. "
             "env ``KOR_TRAVEL_MAP_KRHERITAGE_KIND_CODES``."
         ),
     )
