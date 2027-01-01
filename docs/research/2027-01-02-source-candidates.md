@@ -1182,7 +1182,7 @@
 | [지자체 문화관광해설사 배치 자료(광주 등)](https://www.data.go.kr/data/15129811/fileData.do) | 전국 파일을 찾지 못했다. 지자체마다 열이 달라 들이는 일에 비해 얻는 것이 적다. |
 | [행정안전부_문화_전통사찰 조회서비스](https://www.data.go.kr/data/15155235/openapi.do) | 없음. 이미 쓰는 자료다. |
 | [템플스테이 운영사찰](https://www.templestay.com/) | 공개 파일이나 API를 찾지 못했다. 누리집은 자동 요청을 403으로 막으므로 긁지 않는다. |
-| [반려동물 동반여행 서비스](https://api.visitkorea.or.kr) | 소유자가 2026-11-30에 빼기로 정했다. |
+| 반려동물 동반여행 서비스 | 소유자가 2026-11-30에 빼기로 정했다. |
 | [지역별 방문자수(DataLab)](https://www.data.go.kr/data/15101972/openapi.do) | 시도·시군구 단위뿐이라 장소 화면에 쓸 수 없다. |
 | [전국공연행사정보표준데이터](https://www.data.go.kr/data/15013106/standard.do) | 10,774건 가운데 오늘 이후에 끝나는 행사가 4건뿐이다. |
 | [안심식당](https://www.data.go.kr/data/15061948/openapi.do) | 코로나 때의 방역 지정이라 지금 뜻이 적다. |
