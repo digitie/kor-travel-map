@@ -134,7 +134,7 @@ def test_classify_heritage_kind(kdcd: str, expected: FeatureKind) -> None:
         # "굴참나무"·"굴거리나무"는 동굴이 아니다.
         ("16", "울진 불영사 굴참나무", "천연기념물", "01020000"),
         ("16", "안면도의굴거리나무군락", "천연기념물", "01020000"),
-        ("17", "기타 등록유산", None, "01070000"),
+        ("79", "기타 등록유산", None, "01070000"),
     ],
 )
 def test_resolve_heritage_category(
@@ -306,6 +306,20 @@ async def test_area_bundle_with_polygon_geometry() -> None:
     assert float(feat.detail.area_square_meters) > 0
     assert feat.detail.administrative_office == "수원시"
     assert bundle.source_record.raw_data["geom_wkt"].startswith("POLYGON")
+
+
+@pytest.mark.parametrize(
+    ("kdcd", "expected"),
+    [("13", "heritage_area"), ("15", "natural_heritage_area"), ("16", "natural_heritage_area")],
+)
+async def test_area_kind_by_kind_code(kdcd: str, expected: str) -> None:
+    item = _item(
+        kdcd=kdcd, name_ko="시험 유산", longitude=127.01, latitude=37.28,
+        geom_wkt="POLYGON((127.00 37.27, 127.02 37.27, 127.02 37.29, 127.00 37.29, 127.00 37.27))",
+    )
+    [bundle] = await heritage_items_to_bundles([item], fetched_at=_FETCHED)
+    assert bundle.feature.kind is FeatureKind.AREA
+    assert bundle.feature.detail.area_kind == expected
 
 
 async def test_item_without_coord_has_none() -> None:

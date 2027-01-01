@@ -187,6 +187,7 @@ async def test_swapped_heritage_kind_codes_are_repaired_in_place(
     assert result.features_updated == 1
     after = await _snapshot(migrated_session, identity.feature_id)
     assert after["core"]["category"] == expected
+    assert after["core"]["marker_icon"] == bundle.feature.marker_icon != old_icon
     assert after["links"] == before["links"]
     assert await migrated_session.scalar(text(
         "SELECT place_kind FROM feature.feature_places WHERE feature_id=CAST(:id AS uuid)"

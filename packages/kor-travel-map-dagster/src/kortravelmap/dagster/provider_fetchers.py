@@ -367,7 +367,7 @@ async def fetch_krheritage_items(
     khs.go.kr OpenAPI라 service key가 필요 없다(provider transport는
     ``apis.data.go.kr`` URL에만 serviceKey를 주입) — settings
     ``krheritage_kind_codes``(기본 ``"11,12,13,15,16"``: 국보/보물/사적/
-    천연기념물/명승)의 종목코드별로 ``client.search.iter_all_details(
+    명승/천연기념물)의 종목코드별로 ``client.search.iter_all_details(
     page_size=100, ccba_kdcd=...)``의 record(``HeritageDetail``, krtour
     ``KrHeritageItem`` Protocol 충족)를 lazily yield한다.
 
