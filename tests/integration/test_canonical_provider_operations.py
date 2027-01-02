@@ -3795,6 +3795,8 @@ async def test_restroom_chunks_keep_each_other_and_only_absent_rows_retire(
     from kortravelmap.dagster import tourism_places
 
     monkeypatch.setattr(tourism_places, "_CHUNK_ROWS", 4)
+    # 대역 run의 시작 시각은 지난 날짜라 실제 마감을 쓰지 않는다.
+    monkeypatch.setattr(tourism_places, "run_deadline", lambda *_: float("inf"))
 
     async def _active() -> set[str]:
         async with AsyncSession(migrated_engine) as session:
