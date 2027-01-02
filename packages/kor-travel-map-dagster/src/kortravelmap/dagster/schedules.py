@@ -42,6 +42,7 @@ from .feature_operation_tracking import (
     DeclaredExecutionScope,
     encode_execution_scopes,
 )
+from .heritage_extended import feature_place_krheritage_extended_heritages
 from .mcst_features import feature_place_mcst_culture
 from .run_priority import run_priority_tags
 from .schedule_factory import KST_TIMEZONE, map_schedule
@@ -120,6 +121,12 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         job_name="feature_place_krheritage_items_job",
         schedule_name="feature_place_krheritage_items_monthly_schedule",
         description="국가유산 item place/area Feature 월 1회 적재.",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_place_krheritage_extended_heritages,
+        job_name="feature_place_krheritage_extended_heritages_job",
+        schedule_name="feature_place_krheritage_extended_heritages_monthly_schedule",
+        description="민속·등록·시도 지정 국가유산 월 1회 적재. 종목마다 저장하고 이어받는다.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_event_krheritage_events,

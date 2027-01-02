@@ -5768,6 +5768,7 @@ _EVENT_QUALITY_SCOPES: Final[frozenset[tuple[str, str]]] = frozenset({
 _COORDINATE_BACKFILL_SCOPES: Final[frozenset[tuple[str, str]]] = frozenset({
     ("data.go.kr-standard", "datagokr_parking_lots"),
     ("python-krheritage-api", "krheritage_heritage_features"),
+    ("python-krheritage-api", "krheritage_extended_heritages"),
     # 행사 좌표는 장소 Feature·주소에서 온다(#1468 D) — 장소가 나중에 적재되면 같은 원본에 채운다.
     ("python-krheritage-api", "krheritage_event_list"),
     # 원천에 좌표가 없다. 지오코더가 한 번 답하지 못한 곳도 다음 수집에서 채워 중복 비교에 들어간다.
@@ -5839,8 +5840,9 @@ def _is_north_korea_heritage_without_coordinate(bundle: FeatureBundle) -> bool:
     raw = bundle.source_record.raw_data
     location = raw.get("location_text")
     return (
-        (bundle.source_record.provider, bundle.source_record.dataset_key)
-        == ("python-krheritage-api", "krheritage_heritage_features")
+        bundle.source_record.provider == "python-krheritage-api"
+        and bundle.source_record.dataset_key
+        in {"krheritage_heritage_features", "krheritage_extended_heritages"}
         and bundle.feature.coord is None
         and _source_lacks_coordinate(raw)
         and isinstance(location, str)

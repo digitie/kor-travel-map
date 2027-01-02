@@ -58,6 +58,10 @@ _HANDLER_BINDINGS: Final[tuple[FeatureOperationHandlerBinding, ...]] = (
         "feature_place_datagokr_visiting_breweries_job", "feature_place_datagokr_visiting_breweries"
     ),
     _handler("feature_place_krheritage_items_job", "feature_place_krheritage_items"),
+    _handler(
+        "feature_place_krheritage_extended_heritages_job",
+        "feature_place_krheritage_extended_heritages",
+    ),
     _handler("feature_event_krheritage_events_job", "feature_event_krheritage_events"),
     _handler("feature_place_mois_licenses_job", "feature_place_mois_licenses"),
     _handler(

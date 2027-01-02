@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from datetime import date
 from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -18,6 +19,8 @@ from kortravelmap.core.place_supplement_catalog import HERITAGE_IDENTITY
 from kortravelmap.core.snapshot_shrink import SnapshotShrinkGuard, SnapshotShrinkRefused
 from kortravelmap.infra import merge_repo
 from kortravelmap.infra.place_supplement_repo import (
+    BOUNDARIES_PER_PLACE,
+    SUPPLEMENTS_PER_DATASET,
     list_place_boundaries,
     list_place_supplements,
     list_supplement_rows,
@@ -37,6 +40,7 @@ pytestmark = pytest.mark.integration
 _BOUNDARIES = "krheritage_boundaries"
 _STORES = "datagokr_good_price_stores"
 _NATURAL_KEY = "13-0099990000000-11"
+_TODAY = date(2027, 1, 2)
 
 
 def _uuid(label: str) -> str:
@@ -47,7 +51,13 @@ def _uuid(label: str) -> str:
 
 
 async def _place(
-    session: AsyncSession, label: str, name: str, road: str, *, publication_state: str = "published"
+    session: AsyncSession,
+    label: str,
+    name: str,
+    road: str,
+    *,
+    publication_state: str = "published",
+    category: str = "02000000",
 ) -> str:
     feature_id = _uuid(label)
     await session.execute(
@@ -57,7 +67,7 @@ async def _place(
                 feature_id, kind, name, category, coord, address,
                 lifecycle_state, publication_state, quality_state
             ) VALUES (
-                CAST(:feature_id AS uuid), 'place', :name, '02000000',
+                CAST(:feature_id AS uuid), 'place', :name, :category,
                 x_extension.ST_SetSRID(x_extension.ST_MakePoint(127.0, 37.5), 4326),
                 CAST(:address AS jsonb), 'active', :publication_state, 'valid'
             )
@@ -68,6 +78,7 @@ async def _place(
             "name": name,
             "address": json.dumps({"road": road}, ensure_ascii=False),
             "publication_state": publication_state,
+            "category": category,
         },
     )
     await seed_feature_subtype(session, feature_id=feature_id, kind="place")
@@ -77,7 +88,7 @@ async def _place(
 async def _link_heritage(session: AsyncSession, feature_id: str) -> None:
     params = {
         "provider": HERITAGE_IDENTITY[0],
-        "dataset_key": HERITAGE_IDENTITY[1],
+        "dataset_key": HERITAGE_IDENTITY[1][0],
         "entity": "place-supplement-heritage",
         "entity_id": _NATURAL_KEY,
         "feature_id": feature_id,
@@ -133,10 +144,10 @@ async def test_refresh_attaches_by_address_and_keeps_the_unattached_rows(
     assert result.counts["unattached_address_mismatch"] == 1
     assert result.counts["unattached_no_same_name"] == 1
 
-    rows = await list_place_supplements(session, place)
+    rows = await list_place_supplements(session, place, today=_TODAY)
     assert [row.source_key for row in rows] == ["s1"]
     assert place_supplement_digest(rows) is not None
-    assert await list_place_supplements(session, place, hidden=[_STORES]) == []
+    assert await list_place_supplements(session, place, today=_TODAY, hidden=[_STORES]) == []
     assert set(await read_supplement_payloads(session, _STORES)) == {"s1", "s2", "s3"}
 
     counts = (await supplement_dataset_counts(session))[_STORES]
@@ -181,7 +192,8 @@ async def test_boundaries_follow_the_heritage_number_and_become_lon_lat(
     assert result.counts["attached"] == 1
     # 이름이 같아도 번호가 다르면 붙이지 않는다.
     assert result.counts["unattached_source_id_not_found"] == 1
-    (boundary,) = await list_place_boundaries(session, place)
+    (boundary,), truncated = await list_place_boundaries(session, place)
+    assert (truncated, boundary.is_simplified) == (False, False)
     assert boundary.geometry["type"] == "MultiPolygon"
     lon, lat = boundary.geometry["coordinates"][0][0][0]
     assert 126.9 < lon < 127.1
@@ -201,13 +213,90 @@ async def test_sharp_drop_keeps_the_table_and_merge_moves_the_link(
         await refresh_place_supplements(
             session, _STORES, items[:1], shrink_guard=SnapshotShrinkGuard(baseline_min=2)
         )
-    assert len(await list_place_supplements(session, loser)) == 4
+    assert len(await list_place_supplements(session, loser, today=_TODAY)) == 4
 
     await session.execute(
         text(merge_repo._MOVE_SUPPLEMENTS_SQL), {"master": master, "loser": loser}
     )
-    assert await list_place_supplements(session, loser) == []
-    assert len(await list_place_supplements(session, master)) == 4
+    assert await list_place_supplements(session, loser, today=_TODAY) == []
+    assert len(await list_place_supplements(session, master, today=_TODAY)) == 4
     (row, *_) = await list_supplement_rows(session, _STORES, state="attached")
     assert row.feature_ids == (master,)
     assert await purge_place_supplements(session, _STORES) == 4
+
+
+async def test_big_boundaries_are_simplified_and_long_lists_are_cut(
+    migrated_session: AsyncSession,
+) -> None:
+    session = migrated_session
+    place = await _place(session, "wide", "보조검 성", "서울특별시 종로구 보조검길 2")
+    await _link_heritage(session, place)
+    steps = 3_000
+    top = [[953000.0 + step, 1953000.0 + 0.1 * (step % 2)] for step in range(steps)]
+    ring = [[953000.0, 1952000.0], *top, [953000.0 + steps, 1952000.0], [953000.0, 1952000.0]]
+    items = [
+        SupplementItem(
+            source_key=f"13009999000000011:구역 {index:02d}",
+            title="보조검 성",
+            payload={"zone": f"구역 {index:02d}"},
+            source_id="13009999000000011",
+            geometry={"type": "MultiPolygon", "coordinates": [[ring]]},
+        )
+        for index in range(BOUNDARIES_PER_PLACE + 1)
+    ]
+    await refresh_place_supplements(session, _BOUNDARIES, items, shrink_guard=None)
+    boundaries, truncated = await list_place_boundaries(session, place)
+    assert truncated
+    assert len(boundaries) == BOUNDARIES_PER_PLACE
+    assert boundaries[0].is_simplified
+    assert len(boundaries[0].geometry["coordinates"][0][0]) < 100
+
+
+async def test_supplements_are_capped_and_past_forecasts_are_hidden(
+    migrated_session: AsyncSession,
+) -> None:
+    session = migrated_session
+    road = "서울특별시 노원구 보조검로 31"
+    place = await _place(session, "capped", "보조검 많은집", road, category="01000000")
+    many = [
+        _store(f"c{index:03d}", "보조검 많은집", road)
+        for index in range(SUPPLEMENTS_PER_DATASET + 1)
+    ]
+    await refresh_place_supplements(session, _STORES, many, shrink_guard=None)
+    rows = await list_place_supplements(session, place, today=_TODAY)
+    assert len(rows) == SUPPLEMENTS_PER_DATASET
+    assert all(row.is_truncated for row in rows)
+
+    days = [{"date": f"2027-01-0{day}", "rate": 10.0} for day in (1, 2, 3)]
+    forecast = replace(
+        _store("f1", "보조검 많은집", road), payload={"forecast": days}, addresses=()
+    )
+    await refresh_place_supplements(
+        session, "visitkorea_concentration", [forecast], shrink_guard=None
+    )
+    stores = [_STORES]
+    (row,) = await list_place_supplements(session, place, today=_TODAY, hidden=stores)
+    assert [day["date"] for day in row.payload["forecast"]] == ["2027-01-02", "2027-01-03"]
+    late = date(2027, 2, 1)
+    assert await list_place_supplements(session, place, today=late, hidden=stores) == []
+
+
+async def test_partial_refresh_replaces_only_what_it_got(migrated_session: AsyncSession) -> None:
+    session = migrated_session
+    road = "서울특별시 노원구 보조검로 41"
+    place = await _place(session, "partial", "보조검 부분", road)
+    items = [_store(key, "보조검 부분", road) for key in ("p1", "p2", "p3")]
+    await refresh_place_supplements(session, _STORES, items, shrink_guard=None)
+    changed = replace(items[0], payload={"business_type": "양식"})
+    # 덜 받은 목록은 급감으로 보지 않고, 받지 못한 행을 지우지 않는다.
+    guard = SnapshotShrinkGuard(baseline_min=2)
+    result = await refresh_place_supplements(
+        session, _STORES, [changed], complete=False, shrink_guard=guard
+    )
+    assert (result.deleted, result.inserted) == (1, 1)
+    rows = await list_place_supplements(session, place, today=_TODAY)
+    assert {row.source_key: row.payload["business_type"] for row in rows} == {
+        "p1": "양식",
+        "p2": "한식",
+        "p3": "한식",
+    }

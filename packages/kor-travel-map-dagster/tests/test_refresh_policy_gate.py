@@ -33,6 +33,7 @@ from kortravelmap.dagster.definitions import (
 )
 from kortravelmap.dagster.feature_operation_sensors import _terminal_error
 from kortravelmap.dagster.feature_operation_tracking import _guard_from_context_async
+from kortravelmap.dagster.heritage_extended import feature_place_krheritage_extended_heritages
 from kortravelmap.dagster.mcst_features import MCST_FEATURE_ASSETS
 from kortravelmap.dagster.refresh_policy_gate import (
     POLICY_SKIPPED_RUN_TAG,
@@ -157,7 +158,7 @@ def test_one_disabled_asset_stops_a_mixed_selection() -> None:
 def test_asset_job_without_a_selection_covers_every_asset(nothing: frozenset[Any] | None) -> None:
     run = _run(asset_selection=nothing)
     assert _disabled(run) == ("datagokr_museums", _BOOKSTORES_KEY)
-    assert len(run_operation_groups(run, None)) == len(_ASSETS) == 26
+    assert len(run_operation_groups(run, None)) == len(_ASSETS) == 27
     checks_only = _run(asset_selection=nothing, asset_check_selection={"check"})
     assert run_operation_groups(checks_only, None) == ()
 
@@ -202,7 +203,12 @@ def _definitions(states: dict[str, dict[str, bool]], names: set[str], **job: Any
     return Definitions(
         assets=[
             item
-            for item in (*FEATURE_LOAD_ASSETS, *MCST_FEATURE_ASSETS, *TOURISM_FEATURE_ASSETS)
+            for item in (
+                *FEATURE_LOAD_ASSETS,
+                *MCST_FEATURE_ASSETS,
+                *TOURISM_FEATURE_ASSETS,
+                feature_place_krheritage_extended_heritages,
+            )
             if names & {key.to_user_string() for key in item.keys}
         ],
         resources={

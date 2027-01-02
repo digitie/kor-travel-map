@@ -1,4 +1,4 @@
-"""장소 보조 자료 표를 만들고 새 장소·행사 자료 다섯 개를 등록한다.
+"""장소 보조 자료 표를 만들고 새 장소·행사 자료 여섯 개를 등록한다.
 
 Revision ID: 493_place_supplements
 Revises: 492_pinvi_enrichment
@@ -11,7 +11,8 @@ Revises: 492_pinvi_enrichment
   붙이지 않는다.
 - ``feature.features`` 외래 키는 두지 않는다(관광사진 표와 같다). 숨긴 장소의 행은 공개 조회가 보지
   않고 다음 갱신이 바로잡는다.
-- 등록하는 자료는 관광안내소, 온천, 향토문화유산, 공중화장실, 공연·전시 일정이다.
+- 등록하는 자료는 민속·등록·시도 지정 국가유산, 관광안내소, 온천, 향토문화유산, 공중화장실,
+  공연·전시 일정이다.
 - 채우는 것은 Dagster 작업이고 일정은 모두 꺼진 채로 배포한다.
 
 번호는 머지 순서대로 다시 맞춘다. 맞출 것은 파일 이름, ``revision``, ``down_revision``, 영수증
@@ -173,6 +174,13 @@ ALTER TABLE ops.application_schema_operation_receipts
 """
 
 _DATASETS: Final[tuple[tuple[str, str, str, str, str], ...]] = (
+    (
+        "python-krheritage-api",
+        "krheritage_extended_heritages",
+        "국가유산(민속·등록·시도 지정)",
+        "openapi",
+        "feature_place_krheritage_extended_heritages_job",
+    ),
     (
         "data.go.kr-standard",
         "datagokr_tourist_information_centers",

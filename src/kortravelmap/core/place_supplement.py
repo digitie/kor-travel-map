@@ -26,6 +26,7 @@ __all__ = [
     "NATIONAL_HERITAGE_KINDS",
     "SUPPLEMENT_MATCH_RULE",
     "AddressKey",
+    "HeritageIndex",
     "HeritageKey",
     "MatchProof",
     "SupplementCandidate",
@@ -34,16 +35,21 @@ __all__ = [
     "SupplementState",
     "address_keys",
     "heritage_key",
+    "is_heritage_link",
     "match_heritage",
     "match_supplement",
     "region_of",
     "regions_in_text",
     "summarize_matches",
+    "without_past_forecast",
 ]
 
 SUPPLEMENT_MATCH_RULE: Final = "place-supplement-v1"
 SAME_PLACE_RADIUS_M: Final = 300.0
 """근거가 맞는 후보가 여럿일 때 같은 장소로 보는 최대 거리(모든 쌍)."""
+WIDE_SITE_RADIUS_M: Final = 3_000.0
+"""성곽·마을처럼 넓은 유적의 최대 거리. 기관마다 대표점을 다르게 찍어 300m를 넘는다."""
+_WIDE_SITE_CATEGORY: Final = "0107"
 COORDINATE_RADIUS_M: Final = 150.0
 
 SupplementState = Literal["attached", "ambiguous", "unattached"]
@@ -78,6 +84,10 @@ class SupplementItem:
     """EPSG:5179 MultiPolygon GeoJSON(지정 경계만)."""
     is_ready: bool = True
     """아직 상세를 받지 않은 행은 ``False``다. 공개하지 않는다."""
+    aliases: tuple[str, ...] = ()
+    """다른 이름. 제 이름으로 못 찾고 시군구까지 같을 때만 쓴다."""
+    is_vanished: bool = False
+    """지금은 없는 곳(절터 등). 같은 이름의 지금 시설에 붙이지 않는다."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +100,8 @@ class SupplementCandidate:
     address: Mapping[str, Any] | None
     lon: float | None
     lat: float | None
+    providers: frozenset[str] = frozenset()
+    """이 장소를 실은 제공기관."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +225,23 @@ def _spread_m(candidates: Sequence[SupplementCandidate]) -> float | None:
     return worst
 
 
+def _is_wide_site(candidates: Sequence[SupplementCandidate], spread: float | None) -> bool:
+    """한 시군구에 하나뿐인 넓은 유적인가.
+
+    기관마다 한 곳씩만 실었고 모두 국가유산 분류이면 대표점이 멀어도 같은 유적이다. 한 기관이 같은
+    이름을 둘 실었으면 서로 다른 곳일 수 있어 아니다.
+    """
+    if spread is None or spread > WIDE_SITE_RADIUS_M:
+        return False
+    if not all(c.providers and c.category.startswith(_WIDE_SITE_CATEGORY) for c in candidates):
+        return False
+    regions = {_candidate_region(c.address) for c in candidates}
+    if len(regions) != 1 or None in next(iter(regions)):
+        return False
+    seen = [provider for c in candidates for provider in c.providers]
+    return len(seen) == len(set(seen))
+
+
 def _decide(
     candidates: Sequence[SupplementCandidate], *, method: str, by_name: int
 ) -> SupplementMatch:
@@ -225,7 +254,8 @@ def _decide(
         "accepted": len(chosen),
         "spread_m": None if spread is None else round(spread, 1),
     }
-    if len(chosen) > 1 and (spread is None or spread > SAME_PLACE_RADIUS_M):
+    apart = spread is None or spread > SAME_PLACE_RADIUS_M
+    if len(chosen) > 1 and apart and not _is_wide_site(chosen, spread):
         return SupplementMatch("ambiguous", (), "several_places", evidence)
     return SupplementMatch("attached", tuple(c.feature_id for c in chosen), method, evidence)
 
@@ -239,19 +269,47 @@ def _unattached(reason: str, *, by_name: int = 0) -> SupplementMatch:
     )
 
 
+_RUIN_NAME: Final = re.compile(r"(?:터|지|址|유적|유허)$")
+
+
 def match_supplement(
     item: SupplementItem,
     *,
     by_source_id: Sequence[SupplementCandidate],
     by_name: Sequence[SupplementCandidate],
     proofs: Sequence[MatchProof],
+    by_alias: Sequence[SupplementCandidate] = (),
 ) -> SupplementMatch:
-    """한 건을 붙일 장소를 정한다. ``proofs``에 적은 근거를 차례로 본다."""
+    """한 건을 붙일 장소를 정한다. ``proofs``에 적은 근거를 차례로 본다.
+
+    제 이름으로 먼저 맞춘다. 별칭은 제 이름으로 맞는 곳이 없고 시군구까지 같을 때만 쓴다 — 한라산의
+    별칭 영주산은 서귀포에 있는 다른 산의 이름이다.
+    """
     if "source_id" in proofs and item.source_id is not None and by_source_id:
         return _decide(by_source_id, method="source_id", by_name=len(by_source_id))
     others = [proof for proof in proofs if proof != "source_id"]
     if not others:
         return _unattached("source_id_not_found")
+    if item.is_vanished:
+        standing = [c for c in (*by_name, *by_alias) if not _RUIN_NAME.search(c.name.strip())]
+        by_name = [c for c in by_name if c not in standing]
+        by_alias = [c for c in by_alias if c not in standing]
+        if standing and not by_name and not by_alias:
+            return _unattached("vanished_site", by_name=len(standing))
+    matched = _match_by_name(item, by_name, others)
+    if matched.state == "unattached" and by_alias:
+        sido, sigungu = region_of(item.sido, item.sigungu)
+        if sigungu is None:
+            return _unattached("alias_without_sigungu", by_name=len(by_alias))
+        by_alias = [c for c in by_alias if _candidate_region(c.address) == (sido, sigungu)]
+        if by_alias:
+            return _decide(by_alias, method="alias", by_name=len(by_alias))
+    return matched
+
+
+def _match_by_name(
+    item: SupplementItem, by_name: Sequence[SupplementCandidate], others: Sequence[MatchProof]
+) -> SupplementMatch:
     if not by_name:
         return _unattached("no_same_name")
     usable = [name for name in item.names if name]
@@ -282,6 +340,21 @@ def match_supplement(
                 ]
         elif proof == "region":
             accepted = in_region
+            unknown = [c for c in by_name if _candidate_region(c.address)[1] is None]
+            if accepted and sigungu is None and any(c not in accepted for c in unknown):
+                # 시군구를 모르면 그 시도에 하나뿐일 때만 붙인다. 지역 모르는 곳이 있으면 알 수
+                # 없다.
+                return SupplementMatch(
+                    "ambiguous",
+                    (),
+                    "unknown_region",
+                    {
+                        "rule": SUPPLEMENT_MATCH_RULE,
+                        "method": proof,
+                        "candidates": len(by_name),
+                        "accepted": 0,
+                    },
+                )
         if accepted:
             return _decide(accepted, method=proof, by_name=len(by_name))
     if sido is None and "region" in others:
@@ -294,10 +367,7 @@ def match_supplement(
 
 NATIONAL_HERITAGE_KINDS: Final = frozenset({"11", "12", "13", "15", "16", "17", "18", "79", "80"})
 """번호가 전국에서 하나인 종목. 나머지는 시도마다 번호를 따로 매긴다."""
-
-#: 행정구역이 바뀌며 달라진 시도 코드. 목록은 새 코드, 경계 파일과 연계번호는 옛 코드를 쓴다.
-_CTCD_FAMILY: Final[Mapping[str, str]] = {"39": "50", "32": "51", "36": "52", "24": "52"}
-
+_LINK_READABLE_KINDS: Final = frozenset({"11", "12", "13", "15", "16"})
 
 @dataclass(frozen=True, slots=True)
 class HeritageKey:
@@ -305,47 +375,69 @@ class HeritageKey:
     asno: str
     ctcd: str
 
-    @property
-    def family(self) -> str:
-        return _CTCD_FAMILY.get(self.ctcd, self.ctcd)
+
+def is_heritage_link(value: str) -> bool:
+    """포털 연계번호(13자리, ``ccbaCpno``)인가."""
+    return re.fullmatch(r"\d{13}", value) is not None
 
 
 def heritage_key(value: str | None) -> HeritageKey | None:
     """국가유산 번호를 (종목, 지정번호, 시도)로 읽는다.
 
     - ``13-0001170000000-11`` — 목록의 자연키
-    - ``13000117000000011``(17자리) — 지정 경계 파일의 유산코드
-    - ``1331101170000``(13자리) — 포털 연계번호
+    - ``13000117000000011``(17자리) — 지정 경계 파일의 유산코드. 시도를 정하지 않은 유산은 끝이
+      ``ZZ``다
+    - ``1331101170000``(13자리) — 포털 연계번호. 국보·보물·사적·명승·천연기념물만 이렇게 읽는다.
+      나머지 종목은 번호에서 종목이나 시도를 알아낼 수 없어 저장한 연계번호로 맞춘다
     """
     text = (value or "").strip()
     parts = text.split("-")
     if len(parts) == 3 and all(parts):
         return HeritageKey(*parts)
-    if not text.isdigit():
-        return None
-    if len(text) == 17:
+    if re.fullmatch(r"\d{15}(?:\d\d|ZZ)", text):
         return HeritageKey(text[:2], text[2:15], text[15:])
-    if len(text) == 13:
-        return HeritageKey(text[0] + text[2], f"00{text[5:9]}000{text[9:]}", text[3:5])
+    if is_heritage_link(text) and (kdcd := text[0] + text[2]) in _LINK_READABLE_KINDS:
+        return HeritageKey(kdcd, f"00{text[5:9]}000{text[9:]}", text[3:5])
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class HeritageIndex:
+    """저장한 국가유산을 번호로 찾는 표."""
+
+    by_number: Mapping[tuple[str, str], Sequence[tuple[HeritageKey, SupplementCandidate]]]
+    by_link: Mapping[str, Sequence[SupplementCandidate]] = field(default_factory=dict)
+
+
 def match_heritage(
-    key: HeritageKey | None,
-    title: str,
-    index: Mapping[tuple[str, str], Sequence[tuple[HeritageKey, SupplementCandidate]]],
+    source_id: str | None, title: str, index: HeritageIndex
 ) -> list[SupplementCandidate]:
-    """같은 국가유산인 장소. 시도마다 번호를 매기는 종목은 시도나 이름까지 같아야 한다."""
+    """같은 국가유산인 장소.
+
+    저장한 연계번호가 있으면 그것으로 맞춘다. 시도마다 번호를 매기는 종목은 시도 코드가 똑같은 것을
+    먼저 고른다. 행정구역이 바뀌어 코드만 달라진 곳(강원, 대구로 옮긴 군위 등)이 있어, 똑같은 코드가
+    없으면 번호와 이름이 모두 같은 것을 고른다. 코드 계열이 같다고 같은 유산은 아니다 — 광주와
+    전남은 번호를 따로 매겼다.
+    """
+    if source_id is not None and (linked := index.by_link.get(source_id)):
+        return list(linked)
+    key = heritage_key(source_id)
     if key is None:
         return []
-    found = index.get((key.kdcd, key.asno), ())
+    found = index.by_number.get((key.kdcd, key.asno), ())
     if key.kdcd in NATIONAL_HERITAGE_KINDS:
         return [candidate for _, candidate in found]
-    exact = [candidate for other, candidate in found if other.family == key.family]
+    exact = [candidate for other, candidate in found if other.ctcd == key.ctcd]
     if exact:
         return exact
     name = normalize_place_name(title).core
     return [c for _, c in found if name and normalize_place_name(c.name).core == name]
+
+
+def without_past_forecast(payload: Mapping[str, Any], today: date) -> dict[str, Any] | None:
+    """예측에서 지난 날짜를 뺀 내용. 남은 날짜가 없으면 ``None``이다."""
+    left = [day for day in payload.get("forecast", ()) if day["date"] >= today.isoformat()]
+    return {**payload, "forecast": left} if left else None
 
 
 def summarize_matches(matches: Sequence[SupplementMatch]) -> dict[str, int]:

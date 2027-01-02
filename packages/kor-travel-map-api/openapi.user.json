@@ -2615,6 +2615,11 @@
             "title": "Feature Id",
             "type": "string"
           },
+          "is_truncated": {
+            "description": "``true``면 경계가 많아 일부만 냈다.",
+            "title": "Is Truncated",
+            "type": "boolean"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/PlaceBoundaryItem"
@@ -2637,6 +2642,19 @@
             ],
             "title": "Notice"
           },
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Map이 받은 시각. 원천은 기준일을 밝히지 않는다. 경계가 없으면 ``null``이다.",
+            "title": "Refreshed At"
+          },
           "source_name": {
             "title": "Source Name",
             "type": "string"
@@ -2652,6 +2670,8 @@
           "source_page",
           "license",
           "notice",
+          "refreshed_at",
+          "is_truncated",
           "items"
         ],
         "title": "PlaceBoundariesData",
@@ -2690,6 +2710,11 @@
             "title": "Geometry",
             "type": "object"
           },
+          "is_simplified": {
+            "description": "``true``면 점이 많아 약 5m 안에서 단순화한 모양이다.",
+            "title": "Is Simplified",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -2698,7 +2723,8 @@
         "required": [
           "title",
           "details",
-          "geometry"
+          "geometry",
+          "is_simplified"
         ],
         "title": "PlaceBoundaryItem",
         "type": "object"
@@ -2796,6 +2822,11 @@
             "title": "Is Forecast",
             "type": "boolean"
           },
+          "is_truncated": {
+            "description": "``true``면 건수나 크기가 많아 뒤를 잘랐다.",
+            "title": "Is Truncated",
+            "type": "boolean"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/PlaceSupplementItem"
@@ -2847,6 +2878,7 @@
           "license",
           "is_forecast",
           "refreshed_at",
+          "is_truncated",
           "items"
         ],
         "title": "PlaceSupplementGroup",
@@ -7606,7 +7638,7 @@
     },
     "/v1/features/{feature_id}/boundaries": {
       "get": {
-        "description": "참고용 경계다. 붙은 경계가 없으면 200과 빈 ``items``를 낸다.",
+        "description": "참고용 경계다. 붙은 경계가 없으면 200과 빈 ``items``를 낸다. 점이 많은 경계는 단순화한다.",
         "operationId": "get_feature_boundaries_v1_features__feature_id__boundaries_get",
         "parameters": [
           {

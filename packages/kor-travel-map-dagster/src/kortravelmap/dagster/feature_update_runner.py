@@ -62,6 +62,7 @@ from .assets import (
     run_feature_place_visitkorea_tourist_attractions,
     run_feature_route_tourapi_durunubi_courses,
 )
+from .heritage_extended import run_feature_place_krheritage_extended_heritages
 from .mcst_features import run_feature_place_mcst_culture
 from .mois_chunked_load import resolve_mois_load_plan
 from .mois_source_sync import ensure_mois_source_db_fresh
@@ -72,7 +73,9 @@ from .provider_fetchers import (
     fetch_khoa_beaches,
     fetch_knps_cultural_resources,
     fetch_kor_travel_concierge_youtube_features,
+    fetch_krheritage_designations,
     fetch_krheritage_events,
+    fetch_krheritage_extended_kinds,
     fetch_krheritage_items,
     fetch_mcst_culture_events,
     fetch_mcst_culture_records,
@@ -641,6 +644,18 @@ def _records(resource_key: str, fetch: Callable[[KorTravelMapSettings], object])
     return _factory
 
 
+def _local_heritage_resources(
+    settings: KorTravelMapSettings,
+    _scope: ProviderDatasetRefreshScope,
+) -> RunnerResources:
+    return RunnerResources(
+        {
+            "datagokr_local_heritages": fetch_standard_local_heritages(settings),
+            "krheritage_designations": fetch_krheritage_designations(settings),
+        }
+    )
+
+
 def _mois_resources(
     settings: KorTravelMapSettings,
     scope: ProviderDatasetRefreshScope,
@@ -724,6 +739,12 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
         asset_key="feature_place_krheritage_items",
     ),
     *_operation_specs(
+        "feature_place_krheritage_extended_heritages_job",
+        run=run_feature_place_krheritage_extended_heritages,
+        resources=_records("krheritage_extended_kinds", fetch_krheritage_extended_kinds),
+        asset_key="feature_place_krheritage_extended_heritages",
+    ),
+    *_operation_specs(
         "feature_event_krheritage_events_job",
         run=run_feature_event_krheritage_events,
         resources=_records("krheritage_events", fetch_krheritage_events),
@@ -776,7 +797,7 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
     *_operation_specs(
         "feature_place_standard_local_heritages_job",
         run=run_feature_place_standard_local_heritages,
-        resources=_records("datagokr_local_heritages", fetch_standard_local_heritages),
+        resources=_local_heritage_resources,
         asset_key="feature_place_standard_local_heritages",
     ),
     *_operation_specs(

@@ -339,6 +339,7 @@
             "BaseModel"
           ],
           "members": [
+            "file_reference_date",
             "model_config",
             "raw"
           ]
@@ -951,7 +952,7 @@
         }
       },
       "package": "datagokr",
-      "pinned_sha": "e4dcc5abf0a621806c9438a879e6c67e0fbb2021"
+      "pinned_sha": "e0ce75b91e124fbccddb5e3a7806797033f13d2c"
     },
     "python-khoa-api": {
       "classes": {
@@ -2551,7 +2552,7 @@
         }
       },
       "package": "krheritage",
-      "pinned_sha": "c2aed1d1eccb1e6a43d7af61403e4f6f950b4fed"
+      "pinned_sha": "9bac8d109e11ab37cd582d1274aff9674e71e460"
     },
     "python-mcst-api": {
       "classes": {
@@ -2893,7 +2894,7 @@
         }
       },
       "package": "mcst",
-      "pinned_sha": "d6c0cb37c0859ef1a83abf1ab31a1982bcc6ae14"
+      "pinned_sha": "62c48942669bc089bbfa622ad768db273611194c"
     },
     "python-mois-api": {
       "classes": {

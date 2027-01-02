@@ -2433,11 +2433,17 @@ class AsyncKorTravelMapClient:
             )
 
     async def refresh_place_supplements(
-        self, dataset_key: str, items: Sequence[SupplementItem], *, allow_shrink: bool = False
+        self,
+        dataset_key: str,
+        items: Sequence[SupplementItem],
+        *,
+        complete: bool = True,
+        allow_shrink: bool = False,
     ) -> SupplementRefreshResult:
         """보조 자료 하나의 목록 전량으로 장소와 다시 맞춰 그 자료의 행을 통째로 바꾼다.
 
-        ``feature.place_supplements``만 쓴다. 목록이 완전할 때만 부른다. 직전보다 크게 줄면
+        ``feature.place_supplements``만 쓴다. 목록을 다 받지 못했으면 ``complete=False``로 부른다 —
+        받은 행만 바꾼다. 직전보다 크게 줄면
         :class:`~kortravelmap.core.snapshot_shrink.SnapshotShrinkRefused`로 되감는다.
         """
         async with self._session_factory() as session, session.begin():
@@ -2445,6 +2451,7 @@ class AsyncKorTravelMapClient:
                 session,
                 dataset_key,
                 items,
+                complete=complete,
                 shrink_guard=None if allow_shrink else DEFAULT_SNAPSHOT_SHRINK_GUARD,
             )
 

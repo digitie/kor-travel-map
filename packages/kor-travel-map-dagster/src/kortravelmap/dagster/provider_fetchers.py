@@ -55,6 +55,8 @@ from kortravelmap.providers.knps import (
     DATASET_KEY_CULTURAL_RESOURCES as KNPS_CULTURAL_RESOURCES_DATASET_KEY,
 )
 from kortravelmap.providers.krheritage import (
+    DESIGNATED_HERITAGE_KINDS,
+    EXTENDED_HERITAGE_KINDS,
     HERITAGE_CLASSIFIED_KINDS,
     is_cancelled_heritage,
     is_visitable_heritage,
@@ -104,10 +106,13 @@ __all__ = [
     "fetch_seoul_open_data_bookstores",
     "fetch_knps_cultural_resources",
     "fetch_krheritage_events",
+    "fetch_krheritage_designations",
+    "fetch_krheritage_extended_kinds",
     "fetch_krheritage_items",
     "KRHERITAGE_DETAIL_FAILURE_MAX",
     "KrHeritageDetailOutage",
     "KrHeritageDetailUnavailable",
+    "krheritage_detail_failure_limit",
     "krheritage_detail_failures_mostly_transient",
     "fetch_mcst_culture_records",
     "fetch_mois_license_records",
@@ -377,13 +382,13 @@ async def fetch_krheritage_items(
     ``HeritageClient()``를 **keyless**로 열고 — 국가유산 search/detail은
     khs.go.kr OpenAPI라 service key가 필요 없다(provider transport는
     ``apis.data.go.kr`` URL에만 serviceKey를 주입) — settings
-    ``krheritage_kind_codes``(국보/보물/사적/명승/천연기념물 다음에 민속/등록/시도 지정/
-    문화유산자료/시도자연유산)의 종목코드별로 ``client.search.iter_all_details(
+    ``krheritage_kind_codes``(기본 ``"11,12,13,15,16"``: 국보/보물/사적/
+    명승/천연기념물)의 종목코드별로 ``client.search.iter_all_details(
     page_size=100, ccba_kdcd=...)``의 record(``HeritageDetail``, krtour
     ``KrHeritageItem`` Protocol 충족)를 lazily yield한다.
 
     detail이 **1건당 1 HTTP 콜**이므로 run당 상한
-    ``krheritage_max_items_per_run``(기본 20000)에서 끊는다
+    ``krheritage_max_items_per_run``(기본 5000)에서 끊는다
     (``mcst_max_items_per_dataset`` 가드 패턴). async generator, ``finally``에서
     ``await client.aclose()``.
     """
@@ -395,6 +400,11 @@ async def fetch_krheritage_items(
     kind_codes = [
         code.strip() for code in settings.krheritage_kind_codes.split(",") if code.strip()
     ]
+    if extended := sorted(set(kind_codes) & set(EXTENDED_HERITAGE_KINDS)):
+        raise ValueError(
+            f"종목 {', '.join(extended)}은 feature_place_krheritage_extended_heritages가 받는다. "
+            "KOR_TRAVEL_MAP_KRHERITAGE_KIND_CODES에서 뺀다."
+        )
     max_items = settings.krheritage_max_items_per_run
     with_images = settings.allow_unverified_heritage_images
     provider_transport = outbound_provider_transport(KRHERITAGE_CALL_TARGET)
@@ -405,7 +415,6 @@ async def fetch_krheritage_items(
         settings, expected_calls=max_items * (2 if with_images else 1)
     )
     seen = 0
-    not_visitable = 0
     failed: list[KrHeritageDetailUnavailable] = []
     try:
         for kind_code in kind_codes:
@@ -421,24 +430,11 @@ async def fetch_krheritage_items(
                             # 어떤 run 크기에서도 asset 상한을 넘었다 — 남은 상세(원천 전체
                             # 장애면 수천 건, 건마다 재시도까지)를 부를 이유가 없다.
                             raise KrHeritageDetailOutage(failed, attempted=seen + 1)
-                    if record is _KRHERITAGE_NOT_VISITABLE:
-                        # 상세를 1콜 썼으므로 상한에는 센다.
-                        not_visitable += 1
-                    else:
-                        yield record
+                    yield record
                     seen += 1
                     if seen >= max_items:
-                        _LOGGER.warning(
-                            "krheritage: run 상한 %d건에 닿아 종목 %s에서 멈췄다",
-                            max_items,
-                            kind_code,
-                        )
                         return
     finally:
-        if not_visitable:
-            _LOGGER.info(
-                "krheritage: 찾아갈 자리가 없는 유물·문서 %d건을 싣지 않았다", not_visitable
-            )
         try:
             await client.aclose()
         finally:
@@ -473,7 +469,8 @@ def krheritage_detail_failures_mostly_transient(
 class KrHeritageDetailOutage(Exception):
     """국가유산 상세가 원천 전체 장애 수준으로 실패해 fetch를 일찍 멈췄다.
 
-    누적 실패가 :data:`KRHERITAGE_DETAIL_FAILURE_MAX`를 넘으면 던진다 — 그때는 어떤 run 크기에서도
+    누적 실패가 :data:`KRHERITAGE_DETAIL_FAILURE_MAX`(종목별 수집은 그 종목의 상한)를
+    넘으면 던진다 — 그때는 어떤 run 크기에서도
     asset 상한을 넘었다. asset이 받아 상한 초과와 같은 분류의 :class:`dagster.Failure`로 바꾼다
     (일시 장애 과반 → 재시도, 그 밖 → 재시도 없음).
     """
@@ -483,12 +480,13 @@ class KrHeritageDetailOutage(Exception):
         failed: Sequence[KrHeritageDetailUnavailable],
         *,
         attempted: int,
+        limit: int = KRHERITAGE_DETAIL_FAILURE_MAX,
     ) -> None:
         self.failed: tuple[KrHeritageDetailUnavailable, ...] = tuple(failed)
         self.attempted = attempted
         super().__init__(
-            f"국가유산 상세 {attempted}건 중 {len(self.failed)}건 실패 — 절대 상한"
-            f" {KRHERITAGE_DETAIL_FAILURE_MAX}건을 넘어 fetch를 멈춘다"
+            f"국가유산 상세 {attempted}건 중 {len(self.failed)}건 실패 — 상한"
+            f" {limit}건을 넘어 fetch를 멈춘다"
         )
 
 
@@ -540,6 +538,9 @@ _KRHERITAGE_NOT_VISITABLE: Final = object()
 #: 국가유산 목록 요청 페이지 크기. provider ``search.list``의 기본값과 같다.
 _KRHERITAGE_PAGE_SIZE: Final[int] = 100
 
+#: 재시도 예산을 정할 때 쓰는 종목 하나의 상세 수. 가장 큰 종목이 4,000건 안팎이다.
+_KRHERITAGE_KIND_EXPECTED: Final[int] = 4_000
+
 
 async def _iter_krheritage_details(
     client: Any,
@@ -547,6 +548,7 @@ async def _iter_krheritage_details(
     kind_code: str,
     budget: upstream_retry.RetryBudget | None = None,
     with_images: bool = False,
+    on_total: Callable[[int], None] | None = None,
 ) -> AsyncGenerator[Any]:
     """국가유산 종목코드 하나의 상세(detail) record를 전부 yield한다.
 
@@ -594,6 +596,8 @@ async def _iter_krheritage_details(
             budget=call_budget,
             count_retries=True,
         )
+        if on_total is not None:
+            on_total(int(result.total))
         return ProviderPage(items=list(result.items), total_count=result.total)
 
     async for summary in aiter_paginated_items(
@@ -694,6 +698,108 @@ async def _iter_krheritage_details(
             kind_code,
             image_failures,
         )
+
+
+#: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 상한 비율. 절대 수는
+#: :data:`KRHERITAGE_DETAIL_FAILURE_MAX`.
+KRHERITAGE_DETAIL_FAILURE_RATIO: Final = 0.02
+
+
+def krheritage_detail_failure_limit(total: int) -> int:
+    """상세 실패로 이번 run에서 빼도 되는 장소 수 — ``min(50, floor(2% × 전체))``.
+
+    원천 형식 변경은 **모든** 상세를 실패시키므로 어느 상한이든 넘는다. 일시 장애·개별 기형
+    응답은 드물다 — 운영 run(상한 5,000, 실제 4,000건 안팎)에서 2%는 80건인데, 그만큼의 장소가
+    갱신되지 않는 것은 이미 사고라 절대 상한 50으로 묶는다. **50건 미만인 run(시험·수동 범위)은
+    상한이 0이다** — 상세 하나만 실패해도 멈춘다(의도: 작은 run은 일부를 빼고 성공할 이유가 없다).
+    """
+
+    return min(KRHERITAGE_DETAIL_FAILURE_MAX, int(total * KRHERITAGE_DETAIL_FAILURE_RATIO))
+
+
+@dataclass(frozen=True, slots=True)
+class KrHeritageKindRecords:
+    """종목 하나에서 받은 것."""
+
+    records: tuple[Any, ...]
+    failed: tuple[KrHeritageDetailUnavailable, ...]
+    not_visitable: int
+    """찾아갈 자리가 없어 싣지 않은 유물·문서 수."""
+
+
+@dataclass(frozen=True, slots=True)
+class KrHeritageKindSource:
+    """종목 하나. ``fetch``를 불러야 원천을 부른다 — 이미 실은 종목은 부르지 않고 넘긴다."""
+
+    kind_code: str
+    fetch: Callable[[], Awaitable[KrHeritageKindRecords]]
+
+
+def fetch_krheritage_extended_kinds(
+    settings: KorTravelMapSettings,
+) -> Iterator[KrHeritageKindSource]:
+    """민속·등록·시도 지정 일곱 종목. 종목마다 따로 받고 저장하도록 하나씩 낸다."""
+    for kind_code in EXTENDED_HERITAGE_KINDS:
+        yield KrHeritageKindSource(
+            kind_code=kind_code, fetch=partial(_fetch_krheritage_kind, settings, kind_code)
+        )
+
+
+async def _fetch_krheritage_kind(
+    settings: KorTravelMapSettings, kind_code: str
+) -> KrHeritageKindRecords:
+    """종목 하나를 끝까지 받는다. 상세 실패가 그 종목의 상한을 넘으면 거기서 멈춘다."""
+    krheritage = cast(Any, importlib.import_module("krheritage"))
+    with_images = settings.allow_unverified_heritage_images
+    provider_transport = outbound_provider_transport(KRHERITAGE_CALL_TARGET)
+    client = krheritage.HeritageClient(http_transport=provider_transport)
+    total = 0
+    seen: set[str] = set()
+    records: list[Any] = []
+    failed: list[KrHeritageDetailUnavailable] = []
+    not_visitable = 0
+
+    def _declare(count: int) -> None:
+        nonlocal total
+        total = count
+
+    try:
+        async with aclosing(
+            _iter_krheritage_details(
+                client,
+                kind_code=kind_code,
+                budget=provider_call_retry_budget(
+                    settings,
+                    expected_calls=_KRHERITAGE_KIND_EXPECTED * (2 if with_images else 1),
+                ),
+                with_images=with_images,
+                on_total=_declare,
+            )
+        ) as details:
+            async for record in details:
+                if record is _KRHERITAGE_NOT_VISITABLE:
+                    not_visitable += 1
+                elif isinstance(record, KrHeritageDetailUnavailable):
+                    failed.append(record)
+                    limit = krheritage_detail_failure_limit(total)
+                    if len(failed) > limit:
+                        raise KrHeritageDetailOutage(
+                            failed,
+                            attempted=len(records) + len(failed) + not_visitable,
+                            limit=limit,
+                        )
+                elif (key := record.key.natural_key) in seen:
+                    # 받는 사이 목록이 밀리면 같은 행이 두 쪽에 나온다. 빠진 행은 다음 달에 받는다.
+                    _LOGGER.warning("krheritage kdcd=%s: 같은 행이 다시 왔다 %s", kind_code, key)
+                else:
+                    seen.add(key)
+                    records.append(record)
+    finally:
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
+    return KrHeritageKindRecords(tuple(records), tuple(failed), not_visitable)
 
 
 def fetch_mois_license_records(
@@ -2596,6 +2702,44 @@ async def fetch_standard_local_heritages(settings: KorTravelMapSettings) -> Asyn
         yield {
             name: value for name, value in row.items() if name not in ("OWNER_NM", "INSTITUTION_NM")
         }
+
+
+async def fetch_krheritage_designations(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    """나라나 시도가 지정한 국가유산의 목록(이름·시군구·번호). 상세는 받지 않는다."""
+    krheritage = cast(Any, importlib.import_module("krheritage"))
+    provider_transport = outbound_provider_transport(KRHERITAGE_CALL_TARGET)
+    client = krheritage.HeritageClient(http_transport=provider_transport)
+    budget = provider_call_retry_budget(settings, expected_calls=200)
+
+    async def _page(kind_code: str, page_no: int) -> ProviderPage:
+        result = await provider_call_with_retry(
+            partial(
+                client.search.list,
+                page_size=_KRHERITAGE_PAGE_SIZE,
+                page=page_no,
+                ccba_kdcd=kind_code,
+            ),
+            label=f"krheritage designations kdcd={kind_code} p{page_no}",
+            budget=budget,
+            count_retries=True,
+        )
+        return ProviderPage(items=list(result.items), total_count=result.total)
+
+    try:
+        for kind_code in DESIGNATED_HERITAGE_KINDS:
+            async for summary in aiter_paginated_items(
+                partial(_page, kind_code),
+                num_of_rows=_KRHERITAGE_PAGE_SIZE,
+                label=f"krheritage designations kdcd={kind_code}",
+                warn=_LOGGER.warning,
+            ):
+                if (summary.model_extra or {}).get("ccbaCncl") != "Y":
+                    yield summary
+    finally:
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_mois_public_restrooms(settings: KorTravelMapSettings) -> AsyncIterator[Any]:

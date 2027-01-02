@@ -28,6 +28,7 @@ from kortravelmap.dagster.provider_fetchers import (
     fetch_knps_cultural_resources,
     fetch_kor_travel_concierge_youtube_features,
     fetch_krheritage_events,
+    fetch_krheritage_extended_kinds,
     fetch_krheritage_items,
     fetch_mois_license_records,
     fetch_standard_city_parks,
@@ -475,7 +476,12 @@ class _FakeHeritageSearchService:
     async def details(self, ccba_kdcd: str, ccba_asno: str, ccba_ctcd: str) -> object:
         return _FakeHeritageDetail(
             self._details_by_kind[ccba_kdcd][int(ccba_asno)],
-            key=SimpleNamespace(ccba_kdcd=ccba_kdcd, ccba_asno=ccba_asno, ccba_ctcd=ccba_ctcd),
+            key=SimpleNamespace(
+                ccba_kdcd=ccba_kdcd,
+                ccba_asno=ccba_asno,
+                ccba_ctcd=ccba_ctcd,
+                natural_key=f"{ccba_kdcd}-{ccba_asno}-{ccba_ctcd}",
+            ),
         )
 
     # 실물: ``krheritage/services/search.py``의 ``async def images``(0.1.2, 같은 위치인자 3개).
@@ -1517,11 +1523,10 @@ async def test_krheritage_items_fetch_stops_at_max_items_per_run(
     assert client.search.calls == [(100, "11")]
 
 
-async def test_krheritage_items_fetch_skips_movable_relics_of_added_kinds(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+async def test_krheritage_extended_kind_skips_movable_relics(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """찾아갈 자리가 없는 유물은 싣지 않고, 그 이미지도 부르지 않는다."""
-    caplog.set_level("INFO")
     fake = _install_fake_krheritage(
         monkeypatch,
         details_by_kind={
@@ -1531,13 +1536,18 @@ async def test_krheritage_items_fetch_skips_movable_relics_of_added_kinds(
             ]
         },
     )
-    settings = KorTravelMapSettings(krheritage_kind_codes="21")
+    kinds = fetch_krheritage_extended_kinds(KorTravelMapSettings())
+    found = await next(kind for kind in kinds if kind.kind_code == "21").fetch()
 
-    records = [record async for record in fetch_krheritage_items(settings)]
-
-    assert [record.name_ko for record in records] == ["가짜 객사"]
+    assert [record.name_ko for record in found.records] == ["가짜 객사"]
     assert fake.instances[0].search.image_calls == [("21", "0001", "11")]
-    assert "유물·문서 1건을 싣지 않았다" in caplog.text
+    assert found.not_visitable == 1
+
+
+async def test_krheritage_items_fetch_refuses_kinds_of_the_other_collection() -> None:
+    settings = KorTravelMapSettings(krheritage_kind_codes="11,21")
+    with pytest.raises(ValueError, match="feature_place_krheritage_extended_heritages"):
+        [record async for record in fetch_krheritage_items(settings)]
 
 
 async def test_krheritage_items_fetch_attaches_images_by_default(

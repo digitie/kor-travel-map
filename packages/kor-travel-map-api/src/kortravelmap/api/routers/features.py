@@ -2238,7 +2238,7 @@ async def get_feature(
     if row["kind"] == "place":
         # 보조 자료도 Feature 밖 표에서 바뀐다 — 붙은 자료가 있을 때만 ETag에 섞는다.
         supplements = await place_supplement_repo.list_place_supplements(
-            session, canonical_id, hidden=hidden_supplement_datasets()
+            session, canonical_id, today=kst_now().date(), hidden=hidden_supplement_datasets()
         )
         supplement_digest = place_supplement_repo.place_supplement_digest(supplements)
         if supplement_digest is not None:
@@ -2471,13 +2471,15 @@ async def get_feature_boundaries(
     session: Annotated[AsyncSession, Depends(get_public_read_snapshot_session)],
     feature_id: str,
 ) -> PlaceBoundariesResponse:
-    """참고용 경계다. 붙은 경계가 없으면 200과 빈 ``items``를 낸다."""
+    """참고용 경계다. 붙은 경계가 없으면 200과 빈 ``items``를 낸다. 점이 많은 경계는 단순화한다."""
     started_at = perf_counter()
     identity = await resolve_feature_ref_or_error(session, feature_id)
     await _public_feature_row_or_404(session, identity.feature_id, display_ref=feature_id)
-    rows = await place_supplement_repo.list_place_boundaries(session, identity.feature_id)
+    rows, is_truncated = await place_supplement_repo.list_place_boundaries(
+        session, identity.feature_id
+    )
     return PlaceBoundariesResponse(
-        data=boundary_data(identity.feature_uuid, rows),
+        data=boundary_data(identity.feature_uuid, rows, is_truncated=is_truncated),
         meta=make_meta(request, started_at=started_at),
     )
 

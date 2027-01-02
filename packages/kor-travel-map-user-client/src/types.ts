@@ -287,7 +287,7 @@ export interface paths {
         };
         /**
          * 장소에 붙은 국가유산 지정·보호구역 경계
-         * @description 참고용 경계다. 붙은 경계가 없으면 200과 빈 ``items``를 낸다.
+         * @description 참고용 경계다. 붙은 경계가 없으면 200과 빈 ``items``를 낸다. 점이 많은 경계는 단순화한다.
          */
         get: operations["get_feature_boundaries_v1_features__feature_id__boundaries_get"];
         put?: never;
@@ -1592,12 +1592,22 @@ export interface components {
         PlaceBoundariesData: {
             /** Feature Id */
             feature_id: string;
+            /**
+             * Is Truncated
+             * @description ``true``면 경계가 많아 일부만 냈다.
+             */
+            is_truncated: boolean;
             /** Items */
             items: components["schemas"]["PlaceBoundaryItem"][];
             /** License */
             license: string;
             /** Notice */
             notice: string | null;
+            /**
+             * Refreshed At
+             * @description Map이 받은 시각. 원천은 기준일을 밝히지 않는다. 경계가 없으면 ``null``이다.
+             */
+            refreshed_at: string | null;
             /** Source Name */
             source_name: string;
             /** Source Page */
@@ -1627,6 +1637,11 @@ export interface components {
             geometry: {
                 [key: string]: unknown;
             };
+            /**
+             * Is Simplified
+             * @description ``true``면 점이 많아 약 5m 안에서 단순화한 모양이다.
+             */
+            is_simplified: boolean;
             /** Title */
             title: string;
         };
@@ -1680,6 +1695,11 @@ export interface components {
              * @description ``true``면 실제 값이 아니라 예측이다. 그대로 밝힌다.
              */
             is_forecast: boolean;
+            /**
+             * Is Truncated
+             * @description ``true``면 건수나 크기가 많아 뒤를 잘랐다.
+             */
+            is_truncated: boolean;
             /** Items */
             items: components["schemas"]["PlaceSupplementItem"][];
             /** Label */

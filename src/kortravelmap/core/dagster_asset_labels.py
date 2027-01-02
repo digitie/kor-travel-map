@@ -6,6 +6,7 @@ from typing import Final
 
 DAGSTER_ASSET_KOREAN_LABELS: Final[dict[str, str]] = {
     "feature_place_krheritage_items": "국가유산",
+    "feature_place_krheritage_extended_heritages": "국가유산(민속·등록·시도 지정)",
     "feature_event_krheritage_events": "국가유산 행사",
     "feature_place_mois_licenses": "인허가 장소",
     "feature_place_knps_points": "국립공원 문화자원",

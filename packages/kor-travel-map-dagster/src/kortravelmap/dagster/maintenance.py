@@ -372,6 +372,20 @@ _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
         "max_distance_m": 1000,
         "match": "same_name",
     },
+    {
+        "left": {
+            "provider": "python-mcst-api",
+            "dataset_key": "mcst_media_famous_places_csv",
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "python-krheritage-api",
+            "dataset_key": "krheritage_extended_heritages",
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": 1000,
+        "match": "same_name",
+    },
     # TourAPI 축제(유일한 축제 원천, 449) ↔ 국가유산 행사(#1473). 2026-11-10 실측: 같은 기간·
     # 51~325 m의 "OO 국가유산야행" ↔ "OO 국가유산 야행" 4쌍(정선·함안·담양). 행사장 표기가 달라
     # 회차 비교가 unknown이라 자동 병합 없이 검토 큐에 오른다. master는 국가유산청(45 > 30).
@@ -490,6 +504,9 @@ _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
     # 이름만 다르게 적힌 같은 곳이 남는다.
     _standard_overlap(
         "datagokr_local_heritages", "python-krheritage-api", "krheritage_heritage_features"
+    ),
+    _standard_overlap(
+        "datagokr_local_heritages", "python-krheritage-api", "krheritage_extended_heritages"
     ),
     _standard_overlap(
         "datagokr_local_heritages", "python-visitkorea-api", "visitkorea_tourist_attractions"

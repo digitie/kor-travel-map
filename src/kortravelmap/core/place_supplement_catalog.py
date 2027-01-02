@@ -14,8 +14,11 @@ from kortravelmap.core.place_supplement import MatchProof
 
 __all__ = ["HERITAGE_IDENTITY", "SUPPLEMENT_DATASETS", "TOURAPI_IDENTITY", "SupplementDataset"]
 
-HERITAGE_IDENTITY: Final = ("python-krheritage-api", "krheritage_heritage_features")
-TOURAPI_IDENTITY: Final = ("python-visitkorea-api", "visitkorea_tourist_attractions")
+HERITAGE_IDENTITY: Final = (
+    "python-krheritage-api",
+    ("krheritage_heritage_features", "krheritage_extended_heritages"),
+)
+TOURAPI_IDENTITY: Final = ("python-visitkorea-api", ("visitkorea_tourist_attractions",))
 _TOURISM: Final = ("01", "0303")
 _OPEN_LICENSE: Final = "이용허락범위 제한 없음"
 
@@ -31,8 +34,8 @@ class SupplementDataset:
     source_page: str
     license: str
     proofs: tuple[MatchProof, ...]
-    identity: tuple[str, str] | None = None
-    """원천 번호로 붙일 때 찾는 장소의 (제공기관, 자료)."""
+    identity: tuple[str, tuple[str, ...]] | None = None
+    """원천 번호로 붙일 때 찾는 장소의 (제공기관, 자료들)."""
     categories: tuple[str, ...] = ()
     """이름으로 붙일 때 보는 장소 분류 앞자리. 비어 있으면 모두 본다."""
     notice: str | None = None
@@ -53,7 +56,10 @@ _DATASETS: Final = (
         license=_OPEN_LICENSE,
         proofs=("source_id",),
         identity=HERITAGE_IDENTITY,
-        notice="참고용 경계다. 법적 효력이 있는 경계는 국가유산청에서 확인한다.",
+        notice=(
+            "참고용 경계다. 법적 효력이 있는 경계는 국가유산청에서 확인한다. "
+            "원천이 기준일을 밝히지 않아 받은 날만 안다."
+        ),
     ),
     SupplementDataset(
         key="krheritage_palace_buildings",
@@ -64,6 +70,7 @@ _DATASETS: Final = (
         license="공공누리 제0유형(자유이용)",
         proofs=("region",),
         categories=_TOURISM,
+        notice="원천이 기준일을 밝히지 않아 받은 날만 안다.",
     ),
     SupplementDataset(
         key="datagokr_good_price_stores",
@@ -104,7 +111,10 @@ _DATASETS: Final = (
         license="공공데이터포털 표준데이터(제공기관마다 이용 조건 확인)",
         proofs=("region",),
         categories=("01", "05", "06"),
-        notice="운행일과 요금은 바뀔 수 있다. 타기 전에 운영 기관에 확인한다.",
+        notice=(
+            "운행일과 요금은 바뀔 수 있다. 기준일이 몇 해 지난 코스도 있다. 타기 전에 운영 기관에 "
+            "확인한다."
+        ),
     ),
     SupplementDataset(
         key="visitkorea_barrier_free",

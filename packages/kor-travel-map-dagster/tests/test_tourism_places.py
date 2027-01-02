@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 from dagster import Failure
 from kortravelmap.core.ids import make_payload_hash
+from kortravelmap.dto import Address
 from kortravelmap.providers.tourism_places import select_tourism_place_rows
 
 from kortravelmap.dagster import tourism_places
@@ -140,3 +141,83 @@ async def test_an_empty_list_is_a_failure(monkeypatch: pytest.MonkeyPatch) -> No
     run = _Run(monkeypatch, [])
     with pytest.raises(Failure, match="0행"):
         await run([])
+
+
+def _culture(
+    monkeypatch: pytest.MonkeyPatch, stored: dict[str, str], *, tags: dict[str, str] | None = None
+) -> tuple[Any, list[Any]]:
+    """(실행 context, 적재 호출 기록). ``stored``는 행사 번호 → 끝나는 날짜다."""
+    loads: list[Any] = []
+
+    async def load(context: Any, **kwargs: Any) -> str:
+        loads.append([b.source_record.source_entity_id for b in kwargs["bundles"]])
+        return "loaded"
+
+    async def reverse(_coord: Any) -> Address:
+        return Address(bjd_code="4711010100", sido_code="47", sigungu_code="47110")
+
+    async def transform(_context: Any, convert: Any, records: Any, **kwargs: Any) -> Any:
+        return await convert(records, **kwargs)
+
+    async def read(**_: Any) -> tuple[list[Any], int]:
+        rows = [
+            SimpleNamespace(source_entity_id=seq, withdrawn_at=None, raw_data={"endDate": end})
+            for seq, end in stored.items()
+        ]
+        return rows, len(rows)
+
+    monkeypatch.setattr(tourism_places, "_load", load)
+    monkeypatch.setattr(tourism_places, "_transform_reusing_geo", transform)
+    monkeypatch.setattr(tourism_places, "_reverse_geocoder", lambda _: reverse)
+    context = SimpleNamespace(
+        resources=SimpleNamespace(
+            mcst_culture_events=[
+                SimpleNamespace(
+                    seq=str(number),
+                    title=f"가상 전시 {number}",
+                    start_date=date(2027, 1, 1),
+                    end_date=date(2027, 2, 1),
+                    place="가상미술관",
+                    realm="미술",
+                    area="경북",
+                    sigungu="가상시",
+                    longitude=129.1,
+                    latitude=36.1,
+                    raw={"seq": str(number), "endDate": "20270201"},
+                )
+                for number in range(5)
+            ],
+            fetched_at=datetime(2027, 1, 2, tzinfo=UTC),
+            kor_travel_map_client=SimpleNamespace(read_current_source_records=read),
+        ),
+        run=SimpleNamespace(tags=tags or {}),
+        log=SimpleNamespace(info=lambda *_: None, warning=lambda *_: None),
+        add_output_metadata=lambda *_: None,
+    )
+    return context, loads
+
+
+async def test_culture_events_that_ended_do_not_count_as_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ended = {str(number): "20261231" for number in range(100, 200)}
+    running = {str(number): "20270201" for number in range(5)}
+    context, loads = _culture(monkeypatch, {**ended, **running})
+    assert await tourism_places.run_feature_event_mcst_culture_events(context) == "loaded"
+    assert len(loads) == 1
+
+
+async def test_culture_events_that_vanish_at_once_are_not_taken_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stored = {str(number): "20270201" for number in range(30)}
+    context, loads = _culture(monkeypatch, stored)
+    with pytest.raises(Failure, match="25건이 목록에서 빠졌다"):
+        await tourism_places.run_feature_event_mcst_culture_events(context)
+    assert loads == []
+
+
+async def test_local_heritages_need_a_full_list_of_designated_ones() -> None:
+    context = SimpleNamespace(resources=SimpleNamespace(krheritage_designations=[]))
+    with pytest.raises(Failure, match="지정 유산 목록이 0건"):
+        await tourism_places.run_feature_place_standard_local_heritages(cast(Any, context))

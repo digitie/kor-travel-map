@@ -386,7 +386,8 @@ POST /v1/features/batch                 # trip_card 5-state batch, cap≤200 (Se
 ```
 - **보조 자료**(2027-01-02): 상세의 `supplements`는 다른 기관의 자료를 자료별로 묶는다(이름, 출처 표기, 기준일,
   `details`). `details`의 모양은 자료마다 다르고 모르는 칸은 무시한다. 도형은 크기 때문에 상세에 싣지 않고
-  `/boundaries`로 따로 준다. 규칙은 [문화유산·관광 보강 자료](../etl/tourism-supplements.md).
+  `/boundaries`로 따로 준다. 많아서 뒤를 자르면 `is_truncated`, 점이 많아 단순하게 만든 경계는 `is_simplified`가
+  참이다. 규칙은 [문화유산·관광 보강 자료](../etl/tourism-supplements.md).
 - **containing-areas**(2026-11-27): 점(또는 feature 대표점 `coord`)을 **덮는**(`ST_Covers`, 경계 위
   포함) 공개 area를 작은 면 먼저 돌려준다. query `area_kind`(반복, `AreaKind` 값 — `national_park`·
   `protected_area`·`hazard_zone`…), `page_size`(1~50, 기본 20). item은 `feature_id`·`name`·`category`·

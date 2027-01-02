@@ -523,6 +523,8 @@ services:
       KOR_TRAVEL_MAP_NAVER_SEARCH_CLIENT_ID: ${KOR_TRAVEL_MAP_NAVER_SEARCH_CLIENT_ID:-${NAVER_SEARCH_CLIENT_ID:-}}
       KOR_TRAVEL_MAP_NAVER_SEARCH_CLIENT_SECRET: ${KOR_TRAVEL_MAP_NAVER_SEARCH_CLIENT_SECRET:-${NAVER_SEARCH_CLIENT_SECRET:-}}
       KOR_TRAVEL_MAP_GOOGLE_PLACES_API_KEY: ${KOR_TRAVEL_MAP_GOOGLE_PLACES_API_KEY:-${GOOGLE_PLACES_API_KEY:-}}
+      # 이용 조건을 확인할 때까지 꺼 둔다. api와 수집 쪽이 같은 값을 봐야 한다.
+      KOR_TRAVEL_MAP_SPOT100_ENABLED: ${KOR_TRAVEL_MAP_SPOT100_ENABLED:-false}
     # 호스트 공유 서비스(kor-travel-geo :12501, kor-travel-docker-manager RustFS :12101) 접근 경로.
     # Docker Desktop과 달리 docker-ce는 host.docker.internal을 기본 제공하지 않는다 (#372).
     extra_hosts:
@@ -719,6 +721,8 @@ services:
       KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY: ${KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY:-${DATA_GO_KR_SERVICE_KEY:-${DATAGOKR_API_KEY:-${PUBLIC_DATA_SERVICE_KEY:-${SERVICE_KEY:-}}}}}
       KOR_TRAVEL_MAP_SEOUL_OPEN_DATA_API_KEY: ${KOR_TRAVEL_MAP_SEOUL_OPEN_DATA_API_KEY:-${SEOUL_OPEN_DATA_API_KEY:-}}
       KOR_TRAVEL_MAP_ENCKC_API_KEY: ${KOR_TRAVEL_MAP_ENCKC_API_KEY:-}
+      # 이용 조건을 확인할 때까지 꺼 둔다. api와 수집 쪽이 같은 값을 봐야 한다.
+      KOR_TRAVEL_MAP_SPOT100_ENABLED: ${KOR_TRAVEL_MAP_SPOT100_ENABLED:-false}
       KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_BASE_URL: ${KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_BASE_URL:-http://host.docker.internal:12501}
       KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY: ${KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY:-}
       KOR_TRAVEL_MAP_REVERSE_GEOCODE_CACHE_ENABLED: ${KOR_TRAVEL_MAP_REVERSE_GEOCODE_CACHE_ENABLED:-false}
@@ -812,6 +816,8 @@ services:
       # 서울 책방(OA-21062) 하나가 쓴다 — 종전 odcloud 원천이 404로 사라졌다.
       KOR_TRAVEL_MAP_SEOUL_OPEN_DATA_API_KEY: ${KOR_TRAVEL_MAP_SEOUL_OPEN_DATA_API_KEY:-${SEOUL_OPEN_DATA_API_KEY:-}}
       KOR_TRAVEL_MAP_ENCKC_API_KEY: ${KOR_TRAVEL_MAP_ENCKC_API_KEY:-}
+      # 이용 조건을 확인할 때까지 꺼 둔다. api와 수집 쪽이 같은 값을 봐야 한다.
+      KOR_TRAVEL_MAP_SPOT100_ENABLED: ${KOR_TRAVEL_MAP_SPOT100_ENABLED:-false}
       # VWorld 키로 떨어지지 않는다 — 그건 kor-travel-geo가 **상류 VWorld로 나갈 때**
       # 쓰는 키이지 map이 geo에 인증할 소비자 키가 아니다. geo는 그 값을 401(E0401)로
       # 거절하는데, `preflight()`는 존재·길이만 보므로 리소스 초기화는 통과하고 첫
@@ -905,6 +911,8 @@ services:
       # 서울 책방(OA-21062) 하나가 쓴다 — 종전 odcloud 원천이 404로 사라졌다.
       KOR_TRAVEL_MAP_SEOUL_OPEN_DATA_API_KEY: ${KOR_TRAVEL_MAP_SEOUL_OPEN_DATA_API_KEY:-${SEOUL_OPEN_DATA_API_KEY:-}}
       KOR_TRAVEL_MAP_ENCKC_API_KEY: ${KOR_TRAVEL_MAP_ENCKC_API_KEY:-}
+      # 이용 조건을 확인할 때까지 꺼 둔다. api와 수집 쪽이 같은 값을 봐야 한다.
+      KOR_TRAVEL_MAP_SPOT100_ENABLED: ${KOR_TRAVEL_MAP_SPOT100_ENABLED:-false}
       # VWorld 키로 떨어지지 않는다 — 그건 kor-travel-geo가 **상류 VWorld로 나갈 때**
       # 쓰는 키이지 map이 geo에 인증할 소비자 키가 아니다. geo는 그 값을 401(E0401)로
       # 거절하는데, `preflight()`는 존재·길이만 보므로 리소스 초기화는 통과하고 첫

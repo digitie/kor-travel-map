@@ -40,14 +40,21 @@ class _Client:
         self.shrink = shrink
         self.stored = stored
         self.refreshed: list[tuple[str, int, bool]] = []
+        self.complete: list[bool] = []
         self.purged: list[str] = []
 
     async def refresh_place_supplements(
-        self, dataset_key: str, items: list[SupplementItem], *, allow_shrink: bool
+        self,
+        dataset_key: str,
+        items: list[SupplementItem],
+        *,
+        complete: bool,
+        allow_shrink: bool,
     ) -> SupplementRefreshResult:
         if self.shrink:
             raise SnapshotShrinkRefused("급감", previous=10, current=1)
         self.refreshed.append((dataset_key, len(items), allow_shrink))
+        self.complete.append(complete)
         return SupplementRefreshResult(
             items=len(items),
             deleted=0,
@@ -72,11 +79,15 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> Callable[[KorTravelMapSettings]
     return use
 
 
+def _batch(items: list[SupplementItem], **values: Any) -> fetchers.SupplementBatch:
+    return fetchers.SupplementBatch(items, **values)
+
+
 async def _run(client: _Client, dataset_key: str, outcome: Any) -> dict[str, Any]:
-    async def fetch(*_args: Any) -> list[SupplementItem]:
+    async def fetch(*_args: Any) -> fetchers.SupplementBatch:
         if isinstance(outcome, BaseException):
             raise outcome
-        return outcome
+        return outcome if isinstance(outcome, fetchers.SupplementBatch) else _batch(outcome)
 
     return await place_supplements.run_place_supplement(
         build_asset_context(resources={"kor_travel_map_client": client}), dataset_key, fetch
@@ -128,6 +139,18 @@ async def test_empty_list_and_sharp_drop_fail_without_retry(settings: Any) -> No
             await _run(client, "datagokr_century_stores", items)
         assert caught.value.allow_retries is False
         assert client.refreshed == []
+
+
+async def test_partial_batches_are_saved_before_the_run_ends(settings: Any) -> None:
+    client = _Client()
+    stopped = _batch([_ITEM], is_complete=False, stopped="하루 몫을 다 썼다")
+    metadata = await _run(client, "visitkorea_concentration", stopped)
+    assert (metadata["state"], client.complete) == ("일부", [False])
+    broken = _batch([_ITEM], skipped={"1": "오류"}, failure=ValueError("응답이 바뀌었다"))
+    with pytest.raises(Failure, match="저장했다") as caught:
+        await _run(client, "visitkorea_barrier_free", broken)
+    assert caught.value.allow_retries is False
+    assert len(client.refreshed) == 2
 
 
 class _Hub:
@@ -183,7 +206,7 @@ async def test_barrier_free_details_only_for_known_and_changed_places(hub: type[
         "barrierFreeDetail2": [{"parking": "1"}],
         "barrierFreeImage2": [],
     }
-    items = await fetchers.fetch_supplement_barrier_free(
+    batch = await fetchers.fetch_supplement_barrier_free(
         _SETTINGS,
         known_ids={"1", "2"},
         previous={"2": {"source_modified": "20261001000000"}},
@@ -191,7 +214,7 @@ async def test_barrier_free_details_only_for_known_and_changed_places(hub: type[
     assert [params for name, params, _ in hub.calls if name == "barrierFreeDetail2"] == [
         {"contentId": "1"}
     ]
-    assert {item.source_key: item.is_ready for item in items} == {
+    assert {item.source_key: item.is_ready for item in batch.items} == {
         "1": True,
         "2": False,  # 상세를 받았지만 보일 시설이 없다
         "3": False,
@@ -210,12 +233,75 @@ async def test_barrier_free_keeps_what_it_got_when_the_daily_budget_ends(hub: ty
         if not next(left):
             raise TourApiDailyBudgetExhausted("spent")
 
-    items = await fetchers.fetch_supplement_barrier_free(
+    batch = await fetchers.fetch_supplement_barrier_free(
         _SETTINGS, known_ids={"1", "2"}, previous={}, before_call=guard
     )
     # 사진을 받지 못한 둘째 곳은 다음 실행이 다시 받는다.
-    assert {item.source_key: item.is_ready for item in items} == {"1": True, "2": False}
+    assert {item.source_key: item.is_ready for item in batch.items} == {"1": True, "2": False}
+    assert batch.items[1].payload == {}
+    assert batch.stopped is not None
+    assert batch.failure is None
 
+
+async def _barrier_free(hub: type[_Hub], count: int, detail: Any) -> fetchers.SupplementBatch:
+    hub.rows = {
+        "barrierFreeList2": [_place(str(n)) for n in range(count)],
+        "barrierFreeDetail2": detail,
+        "barrierFreeImage2": [],
+    }
+    return await fetchers.fetch_supplement_barrier_free(
+        _SETTINGS, known_ids={str(n) for n in range(count)}, previous={}
+    )
+
+
+async def test_one_broken_place_is_skipped_and_asked_again(hub: type[_Hub]) -> None:
+    def detail(params: dict[str, Any]) -> list[dict[str, str]]:
+        return [{"parking": "Y" if params["contentId"] == "0" else "1"}]
+
+    batch = await _barrier_free(hub, 3, detail)
+    assert {item.source_key: item.is_ready for item in batch.items} == {
+        "0": False,
+        "1": True,
+        "2": True,
+    }
+    assert batch.items[0].payload == {}
+    assert list(batch.skipped) == ["0"]
+    assert batch.failure is None
+
+
+async def test_many_broken_places_stop_and_fail_after_saving(hub: type[_Hub]) -> None:
+    def detail(params: dict[str, Any]) -> list[dict[str, str]]:
+        return [{"parking": "1" if params["contentId"] == "0" else "Y"}]
+
+    batch = await _barrier_free(hub, 40, detail)
+    assert isinstance(batch.failure, fetchers.SupplementManySkipped)
+    assert len(batch.skipped) == fetchers.SKIPPED_MAX + 1
+    assert [item.source_key for item in batch.items if item.is_ready] == ["0"]
+
+
+async def test_details_without_any_facility_are_not_counted_as_received(hub: type[_Hub]) -> None:
+    batch = await _barrier_free(hub, 20, [{"parkingNew": "1"}])
+    assert isinstance(batch.failure, fetchers.SupplementManySkipped)
+    assert all(item.payload == {} for item in batch.items)
+
+
+async def test_places_without_photos_are_normal(hub: type[_Hub]) -> None:
+    def no_photo(_params: dict[str, Any]) -> list[dict[str, str]]:
+        raise _NoData
+
+    hub.rows = {
+        "barrierFreeList2": [_place("1", "")],
+        "barrierFreeDetail2": [{"parking": "1"}],
+        "barrierFreeImage2": no_photo,
+    }
+    batch = await fetchers.fetch_supplement_barrier_free(_SETTINGS, known_ids={"1"}, previous={})
+    assert batch.items[0].is_ready
+    # 수정 시각이 빈 곳도 한 번 받으면 다시 받지 않는다.
+    again = await fetchers.fetch_supplement_barrier_free(
+        _SETTINGS, known_ids={"1"}, previous={"1": batch.items[0].payload}
+    )
+    assert again.items[0].is_ready
+    assert [name for name, _, _ in hub.calls].count("barrierFreeDetail2") == 1
 
 async def test_concentration_reads_every_district_to_the_end(
     hub: type[_Hub], monkeypatch: pytest.MonkeyPatch
@@ -245,11 +331,42 @@ async def test_concentration_reads_every_district_to_the_end(
         ],
         "tatsCnctrRatedList": forecast,
     }
-    (item,) = await fetchers.fetch_supplement_concentration(_SETTINGS)
+    batch = await fetchers.fetch_supplement_concentration(_SETTINGS)
+    (item,) = batch.items
+    assert batch.is_complete
     assert len(item.payload["forecast"]) == 3
     assert [
         (params["signguCd"], page) for name, params, page in hub.calls if name.startswith("tats")
     ] == [("51130", 1), ("51130", 2), ("51150", 1)]
+
+
+async def test_rows_that_slide_between_pages_are_noticed(
+    hub: type[_Hub], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """받는 사이 목록이 밀리면 한 줄이 두 번 오고 다른 줄이 빠진다. 행 수는 그대로다."""
+    monkeypatch.setattr(fetchers, "_PAGE_SIZE", 2)
+    hub.rows = {"barrierFreeList2": [_place("1"), _place("2"), _place("2")]}
+    with pytest.raises(fetchers.SupplementSourceIncomplete, match="서로 다른 행 2건"):
+        await fetchers.fetch_supplement_barrier_free(_SETTINGS, known_ids=(), previous={})
+
+
+async def test_one_broken_district_keeps_the_others(hub: type[_Hub]) -> None:
+    def forecast(params: dict[str, Any]) -> list[dict[str, str]]:
+        row = {"baseYmd": "20270102", "signguCd": params["signguCd"], "cnctrRate": "50"}
+        broken = params["signguCd"] == "51130"
+        return [{**row, "areaNm": "강원특별자치도", "tAtsNm": "" if broken else "가나관광지"}]
+
+    hub.rows = {
+        "ldongCode2": [
+            {"lDongRegnCd": "51", "lDongSignguCd": "130"},
+            {"lDongRegnCd": "51", "lDongSignguCd": "150"},
+        ],
+        "tatsCnctrRatedList": forecast,
+    }
+    batch = await fetchers.fetch_supplement_concentration(_SETTINGS)
+    assert list(batch.skipped) == ["51130"]
+    assert len(batch.items) == 1
+    assert not batch.is_complete
 
 
 async def test_incomplete_list_raises(hub: type[_Hub], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -301,8 +418,11 @@ def _enckc(monkeypatch: pytest.MonkeyPatch, *, total: int) -> None:
 async def test_encyclopedia_reads_the_whole_list_or_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     _enckc(monkeypatch, total=2)
     with counting_upstream_requests():
-        items = await fetchers.fetch_supplement_encyclopedia(_SETTINGS)
-    assert [item.source_key for item in items] == ["E1", "E2"]
+        batch = await fetchers.fetch_supplement_encyclopedia(_SETTINGS)
+    assert [item.source_key for item in batch.items] == ["E1", "E2"]
+    assert batch.is_complete
+    # 덜 받은 목록은 받은 항목만 바꾸고 실패로 끝낸다.
     _enckc(monkeypatch, total=3)
-    with pytest.raises(fetchers.SupplementSourceIncomplete):
-        await fetchers.fetch_supplement_encyclopedia(_SETTINGS)
+    batch = await fetchers.fetch_supplement_encyclopedia(_SETTINGS)
+    assert not batch.is_complete
+    assert isinstance(batch.failure, fetchers.SupplementSourceIncomplete)

@@ -1514,6 +1514,12 @@ def test_default_pairs_leave_mcst_to_adr121_attach() -> None:
         ),
         (
             "python-mcst-api",
+            "mcst_media_famous_places_csv",
+            "python-krheritage-api",
+            "krheritage_extended_heritages",
+        ),
+        (
+            "python-mcst-api",
             "mcst_culture_events",
             "python-visitkorea-api",
             "visitkorea_festivals",
@@ -1547,7 +1553,8 @@ def test_existing_pairs_keep_their_call_shape() -> None:
     # 2026-12-22: 찾아가는 양조장 ↔ TourAPI 관광지·체험마을 두 쌍(300 m).
     # 2026-12-23: 숲·산 이관으로 KNPS 야영장·산림청이 낀 네 쌍을 뺐다.
     # 2027-01-02 14 → 21: 향토문화유산 셋, 온천 둘, 관광안내소 하나, 공연·전시 일정 하나.
-    assert sum(1 for options in client.pair_options if options) == 21
+    # 같은 날 21 → 23: 국가유산 추가 종목 ↔ 촬영지, ↔ 향토문화유산.
+    assert sum(1 for options in client.pair_options if options) == 23
 
 
 def test_configured_pair_dispatches_match_radius_and_route_overlap() -> None:

@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from dagster import AssetExecutionContext, build_asset_context
+from dagster import AssetExecutionContext, Failure, build_asset_context
 from kortravelmap.dagster import assets as dagster_assets
 from kortravelmap.dagster.assets import (
     run_feature_event_krheritage_events,
@@ -21,7 +21,14 @@ from kortravelmap.dagster.assets import (
 from kortravelmap.dagster.feature_operation_tracking import (
     FeatureOperationExecutionGuard,
 )
+from kortravelmap.dagster.heritage_extended import (
+    run_feature_place_krheritage_extended_heritages,
+)
 from kortravelmap.dagster.mois_chunked_load import resolve_mois_load_plan
+from kortravelmap.dagster.provider_fetchers import (
+    KrHeritageKindRecords,
+    KrHeritageKindSource,
+)
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +37,7 @@ from kortravelmap.dto import Address, Coordinate
 from kortravelmap.providers.feature_operation_registry import (
     FEATURE_OPERATION_HANDLERS,
 )
+from kortravelmap.providers.krheritage import EXTENDED_HERITAGE_KINDS
 from kortravelmap.settings import KorTravelMapSettings
 from tests.integration._db_cleanup import truncate_committed_test_rows
 from tests.integration._tourapi_festival import festival_item
@@ -411,3 +419,92 @@ def _address(
         sido_name=sido_name,
         sigungu_name=sigungu_name,
     )
+
+
+def _heritage(kind: str, name: str) -> _HeritageItem:
+    return _HeritageItem(
+        key=_HeritageKey(ccba_kdcd=kind, ccba_asno="0000010000000", ccba_ctcd="37"),
+        name_ko=name,
+        category="시험 종목",
+        longitude=Decimal("129.349"),
+        latitude=Decimal("35.795"),
+        location_text="경상북도 경주시 진현동",
+    )
+
+
+async def _heritage_rows(engine: Any) -> dict[str, tuple[Any, ...]]:
+    async with AsyncSession(engine) as session:
+        rows = await session.execute(
+            text(
+                "SELECT se.source_entity_id, pd.dataset_key, f.feature_id, f.name, "
+                "f.lifecycle_state, f.updated_at, se.withdrawn_at "
+                "FROM provider_sync.source_entities AS se "
+                "JOIN provider_sync.provider_datasets AS pd USING (provider_dataset_id) "
+                "JOIN provider_sync.source_links AS sl USING (source_entity_key) "
+                "JOIN feature.features AS f USING (feature_id) "
+                "WHERE pd.provider = 'python-krheritage-api'"
+            )
+        )
+        return {str(row[0]): tuple(row[1:]) for row in rows}
+
+
+async def test_two_heritage_collections_leave_each_other_alone(
+    map_client: AsyncKorTravelMapClient, migrated_engine: Any
+) -> None:
+    """한 종목의 실패가 다른 종목과 국보 쪽 수집을 깨지 않고, 다음 실행은 남은 종목만 받는다."""
+    base_key = "13-0000010000000-37"
+    await _run_asset(
+        run_feature_place_krheritage_items,
+        map_client,
+        krheritage_items=[_heritage("13", "가상 사적")],
+    )
+    base = (await _heritage_rows(migrated_engine))[base_key]
+
+    fetched: list[str] = []
+
+    def sources(broken: str | None) -> list[KrHeritageKindSource]:
+        def source(kind: str) -> KrHeritageKindSource:
+            async def fetch() -> KrHeritageKindRecords:
+                fetched.append(kind)
+                if kind == broken:
+                    raise ValueError("지어낸 오류")
+                return KrHeritageKindRecords((_heritage(kind, f"가상 유산 {kind}"),), (), 0)
+
+            return KrHeritageKindSource(kind, fetch)
+
+        return [source(kind) for kind in EXTENDED_HERITAGE_KINDS]
+
+    with pytest.raises(Failure, match="79"):
+        await _run_asset(
+            run_feature_place_krheritage_extended_heritages,
+            map_client,
+            krheritage_extended_kinds=sources("79"),
+        )
+    assert fetched == list(EXTENDED_HERITAGE_KINDS)
+    rows = await _heritage_rows(migrated_engine)
+    assert set(rows) == {base_key} | {
+        f"{kind}-0000010000000-37" for kind in EXTENDED_HERITAGE_KINDS if kind != "79"
+    }
+    assert rows[base_key] == base
+
+    fetched.clear()
+    await _run_asset(
+        run_feature_place_krheritage_extended_heritages,
+        map_client,
+        krheritage_extended_kinds=sources(None),
+    )
+    assert fetched == ["79"]
+    extended = await _heritage_rows(migrated_engine)
+    assert extended.pop(base_key) == base
+    assert {row[0] for row in extended.values()} == {"krheritage_extended_heritages"}
+    assert len(extended) == len(EXTENDED_HERITAGE_KINDS)
+
+    # 국보 쪽 수집을 다시 돌려도 추가 종목의 장소는 그대로다.
+    await _run_asset(
+        run_feature_place_krheritage_items,
+        map_client,
+        krheritage_items=[_heritage("13", "가상 사적 새 이름")],
+    )
+    after = await _heritage_rows(migrated_engine)
+    assert after.pop(base_key)[2] == "가상 사적 새 이름"
+    assert after == extended

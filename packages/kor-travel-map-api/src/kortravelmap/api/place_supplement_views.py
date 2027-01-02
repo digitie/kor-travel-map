@@ -50,6 +50,7 @@ class PlaceSupplementGroup(BaseModel):
     notice: str | None = Field(default=None, description="자료와 함께 보일 안내 문장.")
     is_forecast: bool = Field(description="``true``면 실제 값이 아니라 예측이다. 그대로 밝힌다.")
     refreshed_at: datetime = Field(description="Map이 받은 시각.")
+    is_truncated: bool = Field(description="``true``면 건수나 크기가 많아 뒤를 잘랐다.")
     items: list[PlaceSupplementItem]
 
 
@@ -61,6 +62,9 @@ class PlaceBoundaryItem(BaseModel):
     title: str
     details: dict[str, Any]
     geometry: dict[str, Any] = Field(description="GeoJSON MultiPolygon(EPSG:4326).")
+    is_simplified: bool = Field(
+        description="``true``면 점이 많아 약 5m 안에서 단순화한 모양이다."
+    )
 
 
 class PlaceBoundariesData(BaseModel):
@@ -73,6 +77,10 @@ class PlaceBoundariesData(BaseModel):
     source_page: str
     license: str
     notice: str | None
+    refreshed_at: datetime | None = Field(
+        description="Map이 받은 시각. 원천은 기준일을 밝히지 않는다. 경계가 없으면 ``null``이다."
+    )
+    is_truncated: bool = Field(description="``true``면 경계가 많아 일부만 냈다.")
     items: list[PlaceBoundaryItem]
 
 
@@ -114,6 +122,7 @@ def supplement_groups(rows: Sequence[PlaceSupplement]) -> list[PlaceSupplementGr
                 notice=dataset.notice,
                 is_forecast=dataset.is_forecast,
                 refreshed_at=max(row.refreshed_at for row in group),
+                is_truncated=any(row.is_truncated for row in group),
                 items=[
                     PlaceSupplementItem(
                         title=row.title,
@@ -128,7 +137,9 @@ def supplement_groups(rows: Sequence[PlaceSupplement]) -> list[PlaceSupplementGr
     return groups
 
 
-def boundary_data(feature_id: str, rows: Sequence[PlaceBoundary]) -> PlaceBoundariesData:
+def boundary_data(
+    feature_id: str, rows: Sequence[PlaceBoundary], *, is_truncated: bool
+) -> PlaceBoundariesData:
     dataset = SUPPLEMENT_DATASETS[BOUNDARY_DATASET]
     return PlaceBoundariesData(
         feature_id=feature_id,
@@ -136,9 +147,14 @@ def boundary_data(feature_id: str, rows: Sequence[PlaceBoundary]) -> PlaceBounda
         source_page=dataset.source_page,
         license=dataset.license,
         notice=dataset.notice,
+        refreshed_at=max((row.refreshed_at for row in rows), default=None),
+        is_truncated=is_truncated,
         items=[
             PlaceBoundaryItem(
-                title=row.title, details=dict(row.payload), geometry=dict(row.geometry)
+                title=row.title,
+                details=dict(row.payload),
+                geometry=dict(row.geometry),
+                is_simplified=row.is_simplified,
             )
             for row in rows
         ],

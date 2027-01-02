@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.types import Text
 
 from kortravelmap.core.place_supplement import (
+    HeritageIndex,
     HeritageKey,
     SupplementCandidate,
     SupplementItem,
@@ -30,6 +31,7 @@ from kortravelmap.core.place_supplement import (
     match_heritage,
     match_supplement,
     summarize_matches,
+    without_past_forecast,
 )
 from kortravelmap.core.place_supplement_catalog import (
     HERITAGE_IDENTITY,
@@ -85,7 +87,15 @@ places AS MATERIALIZED (
     ) AS k
     WHERE k.name_key IN (SELECT name_key FROM keys)
 )
-SELECT w.name AS wanted_name, p.feature_id, p.name, p.category, p.address, p.lon, p.lat
+SELECT w.name AS wanted_name, p.feature_id, p.name, p.category, p.address, p.lon, p.lat,
+       ARRAY(
+           SELECT DISTINCT pd.provider
+           FROM provider_sync.source_links AS sl
+           JOIN provider_sync.source_entities AS se ON se.source_entity_key = sl.source_entity_key
+           JOIN provider_sync.provider_datasets AS pd
+             ON pd.provider_dataset_id = se.provider_dataset_id
+           WHERE sl.feature_id = CAST(p.feature_id AS uuid) AND sl.source_role = 'primary'
+       ) AS providers
 FROM wanted AS w
 JOIN places AS p ON p.name_key = w.name_key
 """
@@ -94,12 +104,19 @@ JOIN places AS p ON p.name_key = w.name_key
 _IDENTITY_SQL: Final[str] = """
 SELECT se.source_entity_id, CAST(f.feature_id AS text) AS feature_id, f.name, f.category,
        CAST(NULL AS jsonb) AS address,
-       x_extension.ST_X(f.coord) AS lon, x_extension.ST_Y(f.coord) AS lat
+       x_extension.ST_X(f.coord) AS lon, x_extension.ST_Y(f.coord) AS lat,
+       (
+           SELECT sr.raw_data->>'link_number'
+           FROM provider_sync.source_entity_heads AS head
+           JOIN provider_sync.source_records AS sr
+             ON sr.source_record_key = head.current_source_record_key
+           WHERE head.source_entity_key = se.source_entity_key
+       ) AS link_number
 FROM provider_sync.provider_datasets AS pd
 JOIN provider_sync.source_entities AS se ON se.provider_dataset_id = pd.provider_dataset_id
 JOIN provider_sync.source_links AS sl ON sl.source_entity_key = se.source_entity_key
 JOIN feature.public_features AS f ON f.feature_id = sl.feature_id
-WHERE pd.provider = :provider AND pd.dataset_key = :dataset_key
+WHERE pd.provider = :provider AND pd.dataset_key = ANY (CAST(:dataset_keys AS text[]))
   AND se.withdrawn_at IS NULL
   AND sl.source_role <> 'duplicate_candidate'
 """
@@ -114,6 +131,7 @@ def _candidate(row: Mapping[str, Any]) -> SupplementCandidate:
         address=address if isinstance(address, Mapping) else None,
         lon=None if row["lon"] is None else float(row["lon"]),
         lat=None if row["lat"] is None else float(row["lat"]),
+        providers=frozenset(row.get("providers") or ()),
     )
 
 
@@ -143,24 +161,30 @@ async def _by_name(
 
 async def _by_identity(
     session: AsyncSession, dataset: SupplementDataset
-) -> dict[str, list[SupplementCandidate]]:
+) -> tuple[dict[str, list[SupplementCandidate]], dict[str, list[SupplementCandidate]]]:
+    """(원천 번호 → 장소, 국가유산 연계번호 → 장소)."""
     if dataset.identity is None:
-        return {}
-    provider, dataset_key = dataset.identity
+        return {}, {}
+    provider, dataset_keys = dataset.identity
     rows = (
         await session.execute(
-            text(_IDENTITY_SQL), {"provider": provider, "dataset_key": dataset_key}
+            text(_IDENTITY_SQL), {"provider": provider, "dataset_keys": list(dataset_keys)}
         )
     ).mappings()
     found: dict[str, list[SupplementCandidate]] = {}
+    links: dict[str, list[SupplementCandidate]] = {}
     for row in rows:
-        found.setdefault(str(row["source_entity_id"]), []).append(_candidate(dict(row)))
-    return found
+        candidate = _candidate(dict(row))
+        found.setdefault(str(row["source_entity_id"]), []).append(candidate)
+        if row["link_number"]:
+            links.setdefault(str(row["link_number"]), []).append(candidate)
+    return found, links
 
 
 async def tourapi_content_ids(session: AsyncSession) -> frozenset[str]:
     """공개 장소가 있는 TourAPI ``contentid`` — 이 안에 있는 곳만 상세를 받는다."""
-    return frozenset(await _by_identity(session, SUPPLEMENT_DATASETS["visitkorea_barrier_free"]))
+    found, _ = await _by_identity(session, SUPPLEMENT_DATASETS["visitkorea_barrier_free"])
+    return frozenset(found)
 
 
 async def _matches(
@@ -170,7 +194,7 @@ async def _matches(
         text("SELECT set_config('statement_timeout', :value, true)"),
         {"value": _CANDIDATE_STATEMENT_TIMEOUT},
     )
-    identity = await _by_identity(session, dataset)
+    identity, links = await _by_identity(session, dataset)
     heritage: dict[tuple[str, str], list[tuple[HeritageKey, SupplementCandidate]]] = {}
     if dataset.identity == HERITAGE_IDENTITY:
         for natural_key, candidates in identity.items():
@@ -180,26 +204,31 @@ async def _matches(
                     (key, candidate) for candidate in candidates
                 )
 
+    index = HeritageIndex(by_number=heritage, by_link=links)
+
     def source_candidates(item: SupplementItem) -> Sequence[SupplementCandidate]:
         if item.source_id is None:
             return ()
         if dataset.identity == HERITAGE_IDENTITY:
-            return match_heritage(heritage_key(item.source_id), item.title, heritage)
+            return match_heritage(item.source_id, item.title, index)
         return identity.get(item.source_id, ())
 
-    names = {name for item in items for name in item.names}
+    names = {name for item in items for name in (*item.names, *item.aliases)}
     by_name = (
         await _by_name(session, names, dataset.categories)
         if any(proof != "source_id" for proof in dataset.proofs)
         else {}
     )
+
+    def named(wanted: Sequence[str]) -> list[SupplementCandidate]:
+        return list({c.feature_id: c for name in wanted for c in by_name.get(name, ())}.values())
+
     return [
         match_supplement(
             item,
             by_source_id=source_candidates(item),
-            by_name=list(
-                {c.feature_id: c for name in item.names for c in by_name.get(name, ())}.values()
-            ),
+            by_name=named(item.names),
+            by_alias=named(item.aliases),
             proofs=dataset.proofs,
         )
         for item in items
@@ -273,9 +302,12 @@ async def refresh_place_supplements(
     dataset_key: str,
     items: Sequence[SupplementItem],
     *,
+    complete: bool = True,
     shrink_guard: SnapshotShrinkGuard | None = DEFAULT_SNAPSHOT_SHRINK_GUARD,
 ) -> SupplementRefreshResult:
     """원천 목록 전량으로 맞춰 이 자료의 행을 통째로 바꾼다(호출자 transaction 안).
+
+    ``complete=False``면 목록을 다 받지 못한 것이다. 받은 행만 바꾸고 나머지는 그대로 둔다.
 
     전체 수나 붙인 수가 직전보다 크게 줄면 :class:`~kortravelmap.core.snapshot_shrink.
     SnapshotShrinkRefused`로 멈춘다.
@@ -284,13 +316,15 @@ async def refresh_place_supplements(
     await _lock(session, dataset_key)
     matches = await _matches(session, dataset, items)
     counts = summarize_matches(matches)
-    if shrink_guard is not None:
+    if complete and shrink_guard is not None:
         previous = (
             (await session.execute(text(_COUNT_SQL), {"dataset_key": dataset_key})).mappings().one()
         )
         shrink_guard.check(previous=int(previous["total"]), current=len(items))
         shrink_guard.check(previous=int(previous["attached"]), current=counts["attached"])
-    deleted = await purge_place_supplements(session, dataset_key)
+    deleted = await purge_place_supplements(
+        session, dataset_key, source_keys=None if complete else [item.source_key for item in items]
+    )
     rows = [_row(item, match) for item, match in zip(items, matches, strict=True)]
     inserted = 0
     for start in range(0, len(rows), _INSERT_BATCH):
@@ -307,19 +341,23 @@ async def refresh_place_supplements(
     )
 
 
-async def purge_place_supplements(session: AsyncSession, dataset_key: str) -> int:
-    """이 자료의 행을 모두 지운다 → 지운 수."""
-    return len(
-        (
-            await session.execute(
-                text(
-                    "DELETE FROM feature.place_supplements "
-                    "WHERE dataset_key = :dataset_key RETURNING 1"
-                ),
-                {"dataset_key": dataset_key},
-            )
-        ).fetchall()
+async def purge_place_supplements(
+    session: AsyncSession, dataset_key: str, *, source_keys: Collection[str] | None = None
+) -> int:
+    """이 자료의 행을 지운다 → 지운 수. ``source_keys``를 주면 그 행만 지운다."""
+    statement = text(
+        "DELETE FROM feature.place_supplements WHERE dataset_key = :dataset_key "
+        "AND (CAST(:source_keys AS text[]) IS NULL "
+        "OR source_key = ANY (CAST(:source_keys AS text[]))) RETURNING 1"
+    ).bindparams(bindparam("source_keys", type_=ARRAY(Text())))
+    rows = await session.execute(
+        statement,
+        {
+            "dataset_key": dataset_key,
+            "source_keys": None if source_keys is None else sorted(source_keys),
+        },
     )
+    return len(rows.fetchall())
 
 
 async def read_supplement_payloads(
@@ -342,6 +380,17 @@ async def read_supplement_payloads(
 # ── 공개 읽기 ─────────────────────────────────────────────────────────────
 
 
+SUPPLEMENTS_PER_DATASET: Final = 200
+"""장소 한 곳에 자료 하나가 내는 최대 건수. 경복궁의 전각 해설이 가장 많아 100건 안팎이다."""
+SUPPLEMENTS_MAX_BYTES: Final = 256 * 1024
+"""장소 한 곳에 자료 하나가 내는 내용의 최대 크기(JSON 글자 수)."""
+BOUNDARIES_PER_PLACE: Final = 20
+BOUNDARY_MAX_POINTS: Final = 2_000
+"""점이 이보다 많은 경계는 화면에서 쓰게 단순화한다."""
+_BOUNDARY_TOLERANCE_DEGREES: Final = 0.00005
+"""단순화하며 움직일 수 있는 거리. 약 5m다."""
+
+
 @dataclass(frozen=True, slots=True)
 class PlaceSupplement:
     dataset_key: str
@@ -351,32 +400,69 @@ class PlaceSupplement:
     reference_date: date | None
     source_url: str | None
     refreshed_at: datetime
+    is_truncated: bool = False
+    """이 자료의 행이 상한을 넘어 뒤를 잘랐다."""
 
 
 async def list_place_supplements(
-    session: AsyncSession, feature_id: str, *, hidden: Collection[str] = ()
+    session: AsyncSession, feature_id: str, *, today: date, hidden: Collection[str] = ()
 ) -> list[PlaceSupplement]:
-    """장소 한 곳에 붙은 보조 자료. ``hidden``에 적은 자료는 읽지 않는다."""
+    """장소 한 곳에 붙은 보조 자료. ``hidden``에 적은 자료는 읽지 않는다.
+
+    자료마다 건수와 크기의 상한이 있다. 예측은 ``today``부터만 낸다.
+    """
     statement = text(
-        "SELECT dataset_key, source_key, title, payload, reference_date, source_url, refreshed_at "
-        "FROM feature.place_supplements "
-        "WHERE feature_ids @> ARRAY[CAST(:feature_id AS uuid)] AND is_ready "
-        "AND dataset_key <> ALL (CAST(:hidden AS text[])) "
-        "ORDER BY dataset_key, title, source_key"
+        """
+SELECT dataset_key, source_key, title, payload, reference_date, source_url, refreshed_at,
+       kept < total AS is_truncated
+FROM (
+    SELECT numbered.*,
+           count(*) FILTER (WHERE fits) OVER (PARTITION BY dataset_key) AS kept,
+           count(*) OVER (PARTITION BY dataset_key) AS total
+    FROM (
+        SELECT dataset_key, source_key, title, payload, reference_date, source_url, refreshed_at,
+               row_number() OVER w <= :max_rows
+                   AND sum(length(CAST(payload AS text))) OVER w <= :max_bytes AS fits
+        FROM feature.place_supplements
+        WHERE feature_ids @> ARRAY[CAST(:feature_id AS uuid)] AND is_ready
+          AND dataset_key <> ALL (CAST(:hidden AS text[]))
+        WINDOW w AS (PARTITION BY dataset_key ORDER BY title, source_key)
+    ) AS numbered
+) AS counted
+WHERE fits
+ORDER BY dataset_key, title, source_key
+"""
     ).bindparams(bindparam("hidden", type_=ARRAY(Text())))
-    rows = await session.execute(statement, {"feature_id": feature_id, "hidden": sorted(hidden)})
-    return [
-        PlaceSupplement(
-            dataset_key=str(row.dataset_key),
-            source_key=str(row.source_key),
-            title=str(row.title),
-            payload=dict(row.payload),
-            reference_date=row.reference_date,
-            source_url=row.source_url,
-            refreshed_at=row.refreshed_at,
+    rows = await session.execute(
+        statement,
+        {
+            "feature_id": feature_id,
+            "hidden": sorted(hidden),
+            "max_rows": SUPPLEMENTS_PER_DATASET,
+            "max_bytes": SUPPLEMENTS_MAX_BYTES,
+        },
+    )
+    found = []
+    for row in rows:
+        payload: dict[str, Any] | None = dict(row.payload)
+        dataset = SUPPLEMENT_DATASETS.get(str(row.dataset_key))
+        if payload is not None and dataset is not None and dataset.is_forecast:
+            payload = without_past_forecast(payload, today)
+        if payload is None:
+            continue
+        found.append(
+            PlaceSupplement(
+                dataset_key=str(row.dataset_key),
+                source_key=str(row.source_key),
+                title=str(row.title),
+                payload=payload,
+                reference_date=row.reference_date,
+                source_url=row.source_url,
+                refreshed_at=row.refreshed_at,
+                is_truncated=bool(row.is_truncated),
+            )
         )
-        for row in rows
-    ]
+    return found
 
 
 def place_supplement_digest(rows: Sequence[PlaceSupplement]) -> str | None:
@@ -400,24 +486,58 @@ class PlaceBoundary:
     title: str
     payload: Mapping[str, Any]
     geometry: Mapping[str, Any]
+    is_simplified: bool
+    refreshed_at: datetime
 
 
-async def list_place_boundaries(session: AsyncSession, feature_id: str) -> list[PlaceBoundary]:
-    """장소에 붙은 국가유산 지정·보호구역 경계(EPSG:4326 GeoJSON)."""
-    rows = await session.execute(
+async def list_place_boundaries(
+    session: AsyncSession, feature_id: str
+) -> tuple[list[PlaceBoundary], bool]:
+    """(장소에 붙은 국가유산 지정·보호구역 경계, 상한을 넘어 잘랐는가). EPSG:4326 GeoJSON이다.
+
+    점이 많은 경계는 단순화해 낸다. 저장한 도형은 원래 그대로다.
+    """
+    result = await session.execute(
         text(
-            "SELECT source_key, title, payload, "
-            "CAST(x_extension.ST_AsGeoJSON(geom, 6) AS jsonb) AS geometry "
-            "FROM feature.place_supplements "
-            "WHERE feature_ids @> ARRAY[CAST(:feature_id AS uuid)] AND is_ready "
-            "AND geom IS NOT NULL ORDER BY source_key"
+            """
+SELECT source_key, title, payload, is_simplified, refreshed_at,
+       CAST(x_extension.ST_AsGeoJSON(
+           CASE WHEN is_simplified
+                THEN x_extension.ST_Multi(
+                    x_extension.ST_SimplifyPreserveTopology(geom, :tolerance))
+                ELSE geom END, 6
+       ) AS jsonb) AS geometry
+FROM (
+    SELECT source_key, title, payload, geom, refreshed_at,
+           x_extension.ST_NPoints(geom) > :max_points AS is_simplified
+    FROM feature.place_supplements
+    WHERE feature_ids @> ARRAY[CAST(:feature_id AS uuid)] AND is_ready AND geom IS NOT NULL
+    ORDER BY source_key
+    LIMIT :limit
+) AS matched
+ORDER BY source_key
+"""
         ),
-        {"feature_id": feature_id},
+        {
+            "feature_id": feature_id,
+            "tolerance": _BOUNDARY_TOLERANCE_DEGREES,
+            "max_points": BOUNDARY_MAX_POINTS,
+            "limit": BOUNDARIES_PER_PLACE + 1,
+        },
     )
-    return [
-        PlaceBoundary(str(row.source_key), str(row.title), dict(row.payload), dict(row.geometry))
-        for row in rows
+    rows = result.all()
+    boundaries = [
+        PlaceBoundary(
+            source_key=str(row.source_key),
+            title=str(row.title),
+            payload=dict(row.payload),
+            geometry=dict(row.geometry),
+            is_simplified=bool(row.is_simplified),
+            refreshed_at=row.refreshed_at,
+        )
+        for row in rows[:BOUNDARIES_PER_PLACE]
     ]
+    return boundaries, len(rows) > BOUNDARIES_PER_PLACE
 
 
 # ── 관리 화면 ─────────────────────────────────────────────────────────────

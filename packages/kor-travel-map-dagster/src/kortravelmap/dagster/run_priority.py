@@ -69,6 +69,7 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "feature_place_visitkorea_tourist_attractions_job": BATCH_PRIORITY,  # 매일
     "feature_place_tourapi_gocamping_job": BATCH_PRIORITY,  # 매주
     "feature_place_krheritage_items_job": BATCH_PRIORITY,  # 매월
+    "feature_place_krheritage_extended_heritages_job": BATCH_PRIORITY,  # 매월
     "feature_event_krheritage_events_job": BATCH_PRIORITY,  # 매주
     "feature_place_mois_licenses_job": BATCH_PRIORITY,  # 매월 + 이어 달리기
     "feature_place_knps_points_job": BATCH_PRIORITY,  # 매월

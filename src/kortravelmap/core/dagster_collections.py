@@ -149,6 +149,16 @@ _SPECS: Final = (
         days=(28, 93),
     ),
     _collection(
+        "feature_place_krheritage_extended_heritages_monthly_schedule",
+        "국가유산(민속·등록·시도 지정)",
+        "10 8 11 * *",
+        "몇 시간 걸린다. 매일 04:20부터 07:30까지 도는 수집이 기다리지 않게 그 뒤에 시작한다.",
+        provides="민속·등록·시도 지정 문화유산의 위치와 설명",
+        source="국가유산청",
+        docs=TO_CONFIRM,
+        days=(28, 93),
+    ),
+    _collection(
         "feature_place_mois_licenses_monthly_schedule",
         "인허가 업소",
         "20 10 18 * *",
@@ -320,8 +330,9 @@ _SPECS: Final = (
     _collection(
         "feature_place_mois_public_restrooms_monthly_schedule",
         "공중화장실",
-        "10 3 25 * *",
-        "5만 곳이 넘어 몇 시간 걸린다. 뒤에 기다리는 수집이 없는 날이다.",
+        "10 8 25 * *",
+        "5만 곳이 넘어 오래 걸린다. 매일 04:20부터 07:30까지 도는 수집이 기다리지 않게 그 뒤에 "
+        "시작하고 한 번에 두 시간까지만 돈다.",
         provides="공중화장실의 위치, 개방 시간, 장애인용 시설",
         source="행정안전부",
         update="매일",
@@ -584,6 +595,7 @@ CATALOG: Final = CollectionCatalog(
         for name, schedules in {
             "docs_url": (
                 "feature_event_krheritage_events_monthly_schedule",
+                "feature_place_krheritage_extended_heritages_monthly_schedule",
                 "feature_place_krheritage_items_monthly_schedule",
             ),
             "source_update": (
@@ -592,6 +604,7 @@ CATALOG: Final = CollectionCatalog(
                 "feature_place_standard_tourist_information_centers_monthly_schedule",
                 "feature_event_mcst_culture_events_weekly_schedule",
                 "feature_event_krheritage_events_monthly_schedule",
+                "feature_place_krheritage_extended_heritages_monthly_schedule",
                 "feature_place_krheritage_items_monthly_schedule",
                 "place_supplement_krheritage_boundaries_monthly_schedule",
                 "place_supplement_krheritage_palace_buildings_monthly_schedule",
@@ -604,6 +617,7 @@ CATALOG: Final = CollectionCatalog(
                 "feature_event_mcst_culture_events_weekly_schedule",
                 "feature_event_krheritage_events_monthly_schedule",
                 "feature_place_kor_travel_concierge_youtube_monthly_schedule",
+                "feature_place_krheritage_extended_heritages_monthly_schedule",
                 "feature_place_krheritage_items_monthly_schedule",
                 "feature_place_mcst_culture_monthly_schedule",
                 "feature_place_standard_museums_monthly_schedule",

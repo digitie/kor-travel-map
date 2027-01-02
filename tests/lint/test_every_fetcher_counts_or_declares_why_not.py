@@ -94,7 +94,9 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_khoa_beaches",
         "fetch_knps_cultural_resources",
         "fetch_kor_travel_concierge_youtube_features",
+        "fetch_krheritage_designations",
         "fetch_krheritage_events",
+        "fetch_krheritage_extended_kinds",
         "fetch_krheritage_items",
         "fetch_mcst_culture_records",
         "fetch_mois_license_records",
@@ -170,7 +172,11 @@ _EXCLUDED_FROM_EVALUATION: dict[str, str] = {}
 #: 우주 유도를 접두사로 넓히면(`_fetch_` 등) 콜백·헬퍼까지 딸려 온다. 그것들을
 #: 계측하라고 요구하면 **이중 계수**가 난다 — 부르는 쪽이 이미 세고 있기 때문이다.
 #: 그래서 빼되, 빼는 이유를 적는다. 목록에 이름을 올리는 일 자체가 결정의 기록이다.
-_NOT_AN_ENTRYPOINT: dict[str, str] = {}
+_NOT_AN_ENTRYPOINT: dict[str, str] = {
+    "_fetch_krheritage_kind": (
+        "fetch_krheritage_extended_kinds가 종목마다 부르는 몸통이다. 목록과 상세를 안에서 센다."
+    ),
+}
 
 #: 진입점 후보를 훑을 때 쓰는 이름 접두사.
 #:
@@ -230,7 +236,8 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: Map #1707 — 수집기 10개 제거. 남은 진입점 전수를 대조한다.
 #: 장소 보조 자료 10종 — SDK 전송이 요청마다 센다.
 #: 관광안내소·온천·향토유산·공중화장실·공연전시 5종 — 같은 전송을 쓴다.
-_EXPECTED_FULLY_COUNTED: int = 42
+#: 2027-01-02 42 → 44: 국가유산 추가 종목과 지정 유산 목록 — 목록은 쪽마다, 상세는 건마다 센다.
+_EXPECTED_FULLY_COUNTED: int = 44
 
 
 def _module_trees() -> dict[str, ast.Module]:

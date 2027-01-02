@@ -106,6 +106,7 @@ Dagster asset으로 연결한다. provider API 호출은 resource가 record iter
 | asset 이름 | resource key | dataset_key | group |
 |-----------|--------------|-------------|-------|
 | `feature_place_krheritage_items` | `krheritage_items` | `krheritage_heritage_features` | `features_place` |
+| `feature_place_krheritage_extended_heritages` | `krheritage_extended_kinds` | `krheritage_extended_heritages` | `features_place` |
 | `feature_event_krheritage_events` | `krheritage_events` | `krheritage_event_list` | `features_event` |
 | `feature_place_mois_licenses` | `mois_license_records` | `mois_license_features_bulk` 기본 | `features_place` |
 | `feature_place_knps_points` | `knps_cultural_resources` | `knps_cultural_resources` | `features_place` |
@@ -259,6 +260,7 @@ kor-travel-map Dagster의 asset/job 이름 **명명 가이드라인**이다. 실
 | `feature_place_mois_licenses` | `mois_license_features_bulk` | `features_place` |
 | `feature_place_khoa_beaches` | `khoa_beaches` | `features_place` |
 | `feature_place_krheritage_items` | `krheritage_heritage_features` | `features_place` |
+| `feature_place_krheritage_extended_heritages` | `krheritage_extended_heritages` | `features_place` |
 | `feature_area_krheritage_gis_spca` (forward-looking) | `krheritage_gis_spca` | `features_area` |
 | `feature_event_krheritage_events` | `krheritage_event_list` | `features_event` |
 | `feature_dedup_review` | (운영) | `features_quality` |
@@ -536,6 +538,7 @@ standalone·격리 live 환경에서 daemon을 띄우면 기본 RUNNING schedule
 |----------|-----------|------|------|
 | `feature_event_visitkorea_festivals_daily_schedule` | `feature_event_visitkorea_festivals_job` | `35 4 * * *` | TourAPI 축제·행사 매일(유일한 축제 원천, 2026-11-10 — 표준데이터 축제·보강 job 퇴역) |
 | `feature_place_krheritage_items_monthly_schedule` | `feature_place_krheritage_items_job` | `25 2 7 * *` | 국가유산 item 월 1회 |
+| `feature_place_krheritage_extended_heritages_monthly_schedule` | `feature_place_krheritage_extended_heritages_job` | `10 8 11 * *` | 국가유산 추가 7종목 월 1회 |
 | `feature_event_krheritage_events_monthly_schedule` | `feature_event_krheritage_events_job` | `5 4 * * 3` | 국가유산 행사 주 1회(수). 이름은 그대로 둔다 |
 | `feature_place_mois_licenses_monthly_schedule` | `feature_place_mois_licenses_job` | `20 10 18 * *` | MOIS 재개형 적재 월 1회 시작(활성 run과 합침, ADR-108) |
 | `feature_place_knps_points_cultural_resources_monthly_schedule` | `feature_place_knps_points_job` | `49 3 3 * *` | 국립공원 문화자원 월 1회 |

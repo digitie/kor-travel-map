@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from kortravelmap.core.place_supplement import (
+    HeritageIndex,
     SupplementCandidate,
     SupplementItem,
     address_keys,
@@ -17,6 +18,7 @@ from kortravelmap.core.place_supplement import (
     match_supplement,
     regions_in_text,
     summarize_matches,
+    without_past_forecast,
 )
 from kortravelmap.core.place_supplement_catalog import (
     HERITAGE_IDENTITY,
@@ -27,6 +29,8 @@ from kortravelmap.providers import krheritage, visitkorea_attractions
 from kortravelmap.providers.place_supplements import (
     barrier_free_hotel_items,
     barrier_free_items,
+    barrier_free_payload,
+    century_store_items,
     city_tour_items,
     concentration_items,
     encyclopedia_items,
@@ -48,9 +52,16 @@ def _place(
     lon: float | None = 127.0,
     lat: float | None = 37.0,
     category: str = "01000000",
+    providers: tuple[str, ...] = (),
 ) -> SupplementCandidate:
     return SupplementCandidate(
-        feature_id, name, category, {"road": road} if road else None, lon, lat
+        feature_id,
+        name,
+        category,
+        {"road": road} if road else None,
+        lon,
+        lat,
+        frozenset(providers),
     )
 
 
@@ -61,10 +72,13 @@ def _item(**values: Any) -> SupplementItem:
 
 
 def test_identity_sources_match_the_loaders() -> None:
-    assert HERITAGE_IDENTITY == (krheritage.PROVIDER_NAME, krheritage.DATASET_KEY_HERITAGE)
+    assert HERITAGE_IDENTITY == (
+        krheritage.PROVIDER_NAME,
+        (krheritage.DATASET_KEY_HERITAGE, krheritage.DATASET_KEY_EXTENDED_HERITAGE),
+    )
     assert TOURAPI_IDENTITY == (
         "python-visitkorea-api",
-        visitkorea_attractions.DATASET_KEY_VISITKOREA_ATTRACTIONS,
+        (visitkorea_attractions.DATASET_KEY_VISITKOREA_ATTRACTIONS,),
     )
 
 
@@ -147,37 +161,117 @@ def test_region_text_ignores_kings_and_refuses_two_provinces() -> None:
     assert regions_in_text("신라 때의 절.") == (None, None)
 
 
+def test_alias_needs_the_same_district() -> None:
+    """한라산의 별칭 영주산은 서귀포에 있는 다른 산의 이름이다."""
+    oreum = _place("o", "영주산", "제주특별자치도 서귀포시 표선면 가로 1")
+    hallasan = _place("h", "한라산", "제주특별자치도 제주시 나로 1")
+    item = _item(names=("한라산",), aliases=("영주산",), sido="제주")
+    match = match_supplement(
+        item, by_source_id=(), by_name=[hallasan], by_alias=[oreum], proofs=("region",)
+    )
+    assert match.feature_ids == ("h",)
+    match = match_supplement(
+        item, by_source_id=(), by_name=(), by_alias=[oreum], proofs=("region",)
+    )
+    assert (match.state, match.reason) == ("unattached", "alias_without_sigungu")
+    inside = _item(names=("큰산",), aliases=("영주산",), sido="제주", sigungu="서귀포")
+    match = match_supplement(
+        inside, by_source_id=(), by_name=(), by_alias=[oreum], proofs=("region",)
+    )
+    assert (match.feature_ids, match.reason) == (("o",), "alias")
+
+
+def test_unknown_district_needs_one_place_in_the_province() -> None:
+    item = _item(sido="경상북도")
+    one = _place("a", "이름", "경상북도 경주시 가로 1")
+    unknown = _place("b", "이름", None)
+    match = match_supplement(item, by_source_id=(), by_name=[one], proofs=("region",))
+    assert match.feature_ids == ("a",)
+    match = match_supplement(item, by_source_id=(), by_name=[one, unknown], proofs=("region",))
+    assert (match.state, match.reason) == ("ambiguous", "unknown_region")
+
+
+def test_a_vanished_temple_is_not_the_one_standing_now() -> None:
+    now = _place("n", "가나사", "경상북도 경주시 가로 1")
+    site = _place("s", "가나사터", "경상북도 경주시 나로 1")
+    item = _item(names=("가나사",), sido="경상북도", sigungu="경주시", is_vanished=True)
+    match = match_supplement(item, by_source_id=(), by_name=[now], proofs=("region",))
+    assert (match.state, match.reason) == ("unattached", "vanished_site")
+    match = match_supplement(item, by_source_id=(), by_name=[now, site], proofs=("region",))
+    assert match.feature_ids == ("s",)
+
+
+def test_a_wide_site_may_have_distant_points() -> None:
+    """수원 화성처럼 넓은 유적은 기관마다 대표점이 300m 넘게 떨어진다."""
+    item = _item(names=("수원 화성",), sido="경기도", sigungu="수원시")
+    road = "경기도 수원시 팔달구 가로 1"
+
+    def site(key: str, lat: float, provider: str, category: str = "01070100") -> Any:
+        return _place(key, "수원 화성", road, lat=lat, category=category, providers=(provider,))
+
+    def decide(*places: SupplementCandidate) -> Any:
+        return match_supplement(item, by_source_id=(), by_name=places, proofs=("region",))
+
+    assert decide(site("a", 37.28, "가"), site("b", 37.29, "나")).feature_ids == ("a", "b")
+    # 한 기관이 둘을 실었으면 다른 곳일 수 있다.
+    assert decide(site("a", 37.28, "가"), site("b", 37.29, "가")).state == "ambiguous"
+    assert decide(site("a", 37.28, "가"), site("b", 37.35, "나")).state == "ambiguous"
+    shop = site("b", 37.29, "나", "02000000")
+    assert decide(site("a", 37.28, "가"), shop).state == "ambiguous"
+
+
 def test_heritage_numbers_in_three_shapes_are_one_key() -> None:
     catalog = heritage_key("13-0001170000000-11")
     assert heritage_key("13000117000000011") == catalog
     assert heritage_key("1331101170000") == catalog
-    sub_number = heritage_key("16-0002010000100-50")
-    linked = heritage_key("1663902010100")
-    assert sub_number is not None
-    assert linked is not None
-    assert (linked.kdcd, linked.asno, linked.family) == (
-        sub_number.kdcd,
-        sub_number.asno,
-        sub_number.family,
-    )
+    assert heritage_key("1663902010100") == heritage_key("16-0002010000100-39")
+    nowhere = heritage_key("160002170000000ZZ")
+    assert nowhere is not None
+    assert (nowhere.kdcd, nowhere.asno, nowhere.ctcd) == ("16", "0002170000000", "ZZ")
+    # 나머지 종목의 연계번호는 종목을 읽을 수 없다.
+    assert heritage_key("4411100010000") is None
     assert heritage_key("x") is None
     assert heritage_key(None) is None
 
 
-def test_local_heritage_needs_the_same_province_or_name() -> None:
-    seoul = _place("s", "가나사", None)
-    jeju = _place("j", "다라사", None)
-    index = {
-        ("21", "0000010000000"): [
-            (heritage_key("21-0000010000000-11"), seoul),
-            (heritage_key("21-0000010000000-50"), jeju),
-        ]
-    }
-    old_jeju = heritage_key("21-0000010000000-39")
-    assert match_heritage(old_jeju, "다른 이름", index) == [jeju]  # type: ignore[arg-type]
-    moved = heritage_key("21-0000010000000-25")
-    assert match_heritage(moved, "가나사", index) == [seoul]  # type: ignore[arg-type]
-    assert match_heritage(moved, "없는 이름", index) == []  # type: ignore[arg-type]
+def _heritage_index(*places: tuple[str, str, str], **links: Any) -> HeritageIndex:
+    by_number: dict[Any, list[Any]] = {}
+    for natural_key, feature_id, name in places:
+        key = heritage_key(natural_key)
+        assert key is not None
+        by_number.setdefault((key.kdcd, key.asno), []).append((key, _place(feature_id, name, None)))
+    return HeritageIndex(by_number=by_number, **links)
+
+
+def _heritage_ids(source_id: str, title: str, index: HeritageIndex) -> list[str]:
+    return [place.feature_id for place in match_heritage(source_id, title, index)]
+
+
+def test_local_heritage_prefers_the_exact_province_code() -> None:
+    """광주(24)와 전남(36)은 같은 전남광주통합특별시라도 번호를 따로 매겼다."""
+    index = _heritage_index(
+        ("21-0000010000000-24", "gwangju", "가나사"), ("21-0000010000000-36", "jeonnam", "다라사")
+    )
+    assert _heritage_ids("21000001000000024", "가나사", index) == ["gwangju"]
+    assert _heritage_ids("21000001000000036", "다라사", index) == ["jeonnam"]
+    only_jeonnam = _heritage_index(("21-0000010000000-36", "jeonnam", "다라사"))
+    assert _heritage_ids("21000001000000024", "가나사", only_jeonnam) == []
+    # 강원은 32와 51이 섞여 있다. 코드가 다르면 이름까지 같아야 한다.
+    gangwon = _heritage_index(("21-0000020000000-51", "gangwon", "마바사"))
+    assert _heritage_ids("21000002000000032", "마바사", gangwon) == ["gangwon"]
+    assert _heritage_ids("21000002000000032", "사아사", gangwon) == []
+
+
+def test_national_heritage_ignores_the_province_code() -> None:
+    index = _heritage_index(("16-0002170000000-32", "goral", "산양"))
+    assert _heritage_ids("160002170000000ZZ", "산양", index) == ["goral"]
+
+
+def test_registered_heritage_uses_the_stored_link_number() -> None:
+    place = _place("bridge", "가나철교", None)
+    index = HeritageIndex(by_number={}, by_link={"4423700040600": [place]})
+    assert _heritage_ids("4423700040600", "가나철교", index) == ["bridge"]
+    assert _heritage_ids("4423700040601", "가나철교", index) == []
 
 
 def test_boundaries_collect_parts_per_zone() -> None:
@@ -191,11 +285,40 @@ def test_boundaries_collect_parts_per_zone() -> None:
         },
         geometry=SimpleNamespace(type="MultiPolygon", coordinates=[square]),
     )
-    (item,) = heritage_boundary_items([row, row])
+    (item,), skipped = heritage_boundary_items([row, row])
+    assert skipped == {}
     assert item.source_key == "13000117000000011:국가지정유산보호구역"
     assert item.payload["is_buffer"] is True
     assert item.geometry is not None
     assert len(item.geometry["coordinates"]) == 2
+
+
+def _boundary(number: int, **values: Any) -> SimpleNamespace:
+    ring = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]
+    return SimpleNamespace(
+        **{
+            "properties": {
+                "유산코드": f"13{number:07d}00000011",
+                "layer": "국가지정유산",
+                "국가유산명": f"가나궁 {number}",
+                "종목명": "사적",
+            },
+            "geometry": SimpleNamespace(type="MultiPolygon", coordinates=[[ring]]),
+            **values,
+        }
+    )
+
+
+def test_one_bad_boundary_row_does_not_lose_the_rest() -> None:
+    rows = [_boundary(number) for number in range(200)]
+    bad = _boundary(900, geometry=None)
+    unknown = _boundary(901)
+    unknown.properties["유산코드"] = "모름"
+    items, skipped = heritage_boundary_items([*rows, bad, unknown])
+    assert len(items) == 200
+    assert sum(skipped.values()) == 2
+    with pytest.raises(ValueError, match="경계"):
+        heritage_boundary_items([*rows[:10], bad, unknown])
 
 
 def test_palace_buildings_point_at_their_palace() -> None:
@@ -226,11 +349,20 @@ def test_public_file_rows() -> None:
         "메뉴2": "",
         "가격2": "",
     }
-    (store,) = good_price_store_items([row, row])
+    (store,) = good_price_store_items([row, row], reference_date=date(2026, 9, 30))
+    assert store.reference_date == date(2026, 9, 30)
     assert store.payload == {
         "business_type": "한식",
         "menus": [{"name": "국수", "price_krw": 4000}],
     }
+    for wrong in ("0", "7"):
+        (store,) = good_price_store_items([{**row, "가격1": wrong}], reference_date=None)
+        assert store.payload["menus"] == [{"name": "국수"}]
+    (century,) = century_store_items(
+        [{"업체명": "가나상회", "업체주소": "부산광역시 서구 가나로 1", "연락처": ""}],
+        reference_date=date(2026, 8, 20),
+    )
+    assert century.reference_date == date(2026, 8, 20)
     (hotel,) = barrier_free_hotel_items(
         [
             {
@@ -263,6 +395,15 @@ def test_city_tours_use_the_first_stop_and_hide_stopped_courses() -> None:
     assert running.is_ready
     assert not stopped.is_ready
     assert running.source_url is None
+    conditional = city_tour_items(
+        [
+            {**base, "CITY_TOUR_COURSE": f"코스 {text}", "OPER_HHMM": text}
+            for text in ("매주 토(5인 미만 미운영)", "7~8월 운영중단")
+        ]
+    )
+    assert [item.is_ready for item in conditional] == [True, True]
+    (old,) = city_tour_items([{**base, "REFERENCE_DATE": "2020-05-01"}])
+    assert old.reference_date == date(2020, 5, 1)
 
 
 def test_barrier_free_keeps_previous_details_and_drops_unlicensed_images() -> None:
@@ -283,7 +424,8 @@ def test_barrier_free_keeps_previous_details_and_drops_unlicensed_images() -> No
         {"originimgurl": "https://example.invalid/b.jpg", "cpyrhtDivCd": ""},
     ]
     previous = {"2": {"facilities": [{"code": "parking"}], "source_modified": "20261001000000"}}
-    first, second, third = barrier_free_items(rows, {"1": detail}, {"1": images}, previous)
+    received = {"1": barrier_free_payload(rows[0], detail, images)}
+    first, second, third = barrier_free_items(rows, received, previous)
     facilities = {value["code"]: value for value in first.payload["facilities"]}
     assert facilities["parking"] == {
         "code": "parking",
@@ -298,6 +440,22 @@ def test_barrier_free_keeps_previous_details_and_drops_unlicensed_images() -> No
     assert second.is_ready
     assert not third.is_ready
     assert third.payload == {}
+
+
+def test_barrier_free_refuses_values_it_does_not_know() -> None:
+    row = {"contentid": "1", "title": "가", "modifiedtime": ""}
+    with pytest.raises(ValueError, match="parking"):
+        barrier_free_payload(row, {"parking": "Y"}, [])
+    payload = barrier_free_payload(row, {"parking": "1"}, [])
+    assert payload["source_modified"] == ""
+
+
+def test_past_forecast_days_are_hidden() -> None:
+    payload = {"forecast": [{"date": "2027-01-02", "rate": 1}, {"date": "2027-01-03", "rate": 2}]}
+    left = without_past_forecast(payload, date(2027, 1, 3))
+    assert left is not None
+    assert [day["date"] for day in left["forecast"]] == ["2027-01-03"]
+    assert without_past_forecast(payload, date(2027, 1, 4)) is None
 
 
 def test_concentration_groups_thirty_days_with_the_first_day_as_reference() -> None:
@@ -367,7 +525,9 @@ def _article(**values: Any) -> SimpleNamespace:
 
 def test_encyclopedia_strips_only_its_own_region_and_never_keeps_the_body() -> None:
     (item,) = encyclopedia_items([_article()])
-    assert item.names == ("가나 다라사", "다라사", "다라사(多羅寺)")
+    assert item.names == ("가나 다라사", "다라사")
+    assert item.aliases == ("다라사(多羅寺)",)
+    assert not item.is_vanished
     assert (item.sido, item.sigungu) == ("경북", "가나")
     assert item.payload["citation"] == "가나 다라사, 『한국민족문화대백과사전』"
     assert "body" not in item.payload
@@ -375,6 +535,8 @@ def test_encyclopedia_strips_only_its_own_region_and_never_keeps_the_body() -> N
     (other,) = encyclopedia_items([_article(definition="전라남도 사아군에 있는 절.")])
     assert "다라사" not in other.names
     assert encyclopedia_items([_article(primary_type="작품/불상")]) == []
+    (gone,) = encyclopedia_items([_article(definition="경상북도 가나시에 있었던 절터.")])
+    assert gone.is_vanished
 
 
 def test_encyclopedia_uses_the_heritage_link_number_when_present() -> None:
@@ -382,5 +544,5 @@ def test_encyclopedia_uses_the_heritage_link_number_when_present() -> None:
     (item,) = encyclopedia_items(
         [_article(primary_type="작품/불상", article_attributes=[attribute])]
     )
-    assert item.source_id == "13-0001170000000-11"
+    assert item.source_id == "1331101170000"
     assert item.names == ()

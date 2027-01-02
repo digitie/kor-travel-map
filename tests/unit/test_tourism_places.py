@@ -9,6 +9,7 @@ from typing import Any
 from kortravelmap.dto import Address, Coordinate, FeatureQualityState
 from kortravelmap.providers.culture_events import culture_events_to_bundles
 from kortravelmap.providers.tourism_places import (
+    DesignatedHeritages,
     select_tourism_place_rows,
     tourism_places_to_bundles,
 )
@@ -73,6 +74,64 @@ def test_local_heritage_skips_what_is_intangible_movable_or_designated_elsewhere
     }
 
 
+def _designated(name: str, sigungu: str, number: int, link: str = "") -> Any:
+    return SimpleNamespace(
+        name_ko=name,
+        sigungu=sigungu,
+        key=SimpleNamespace(ccba_asno=f"{number:06d}0000000"),
+        model_extra={"ccbaCpno": link},
+    )
+
+
+def test_local_heritage_skips_what_the_heritage_service_already_lists() -> None:
+    designated = DesignatedHeritages(
+        [
+            _designated("가상 가상성", "가상시", 118),
+            _designated("가상 하늘리 은행나무", "가상시", 76),
+            _designated("다른 이름", "먼군", 5, link="1333701180000"),
+        ]
+    )
+    rows = [
+        _heritage(),
+        _heritage(RELICS_NM="가상성", APPN_NO="5"),
+        _heritage(RELICS_NM="은행나무", APPN_NO="제76호"),
+        _heritage(
+            RELICS_NM="링크 걸린 곳", PIC_INFO="https://example.invalid/?ccbaCpno=1333701180000"
+        ),
+        # 이름만 같고 시군구가 다르다.
+        _heritage(RELICS_NM="가상성", APPN_NO="5", RDNMADR="경상북도 먼군 먼로 1"),
+        # 번호만 같다.
+        _heritage(RELICS_NM="효열비", APPN_NO="제76호"),
+    ]
+    selection = select_tourism_place_rows("datagokr_local_heritages", rows, designated=designated)
+    assert [(row.name, row.road) for row, _ in selection.rows] == [
+        ("가상 효자각", "경상북도 가상시 가상로 1"),
+        ("가상성", "경상북도 먼군 먼로 1"),
+        ("효열비", "경상북도 가상시 가상로 1"),
+    ]
+    assert selection.excluded_kinds == {"국가유산청 목록에 있는 지정 유산": 3}
+
+
+def test_movable_relics_are_skipped_but_sites_named_after_relics_stay() -> None:
+    rows = [
+        _heritage(RELICS_NM=name, RELICS_SE=section)
+        for name, section in (
+            ("가상 일기", "일기류"),
+            ("가상 유물 일괄", "보물급"),
+            ("가상 불상 및 복장유물", "불상"),
+            ("가상 삼층석탑 및 유물 일괄", "절터"),
+            ("가상 선사유적지", "유물포함층"),
+            ("가상 태봉", "유물"),
+        )
+    ]
+    selection = select_tourism_place_rows("datagokr_local_heritages", rows)
+    assert [row.name for row, _ in selection.rows] == [
+        "가상 삼층석탑 및 유물 일괄",
+        "가상 선사유적지",
+        "가상 태봉",
+    ]
+
+
 def test_a_point_shared_by_different_addresses_is_marked_coarse() -> None:
     rows = [
         _heritage(RELICS_NM=f"가상 비석 {n}", RDNMADR=f"경상북도 가상시 가상로 {n}")
@@ -100,7 +159,7 @@ async def test_information_center_name_hours_and_languages() -> None:
             "JP_GUIDANCE_YN": "N",
             "SUMMER_OPER_OPEN_HHMM": "09:00",
             "SUMMER_OPER_CLOSE_HHMM": "18:00",
-            "GUIDANCE_PHONE_NUMBER": "000-0000-0000",
+            "GUIDANCE_PHONE_NUMBER": "010-1234-5678",
         },
     )
     assert bundle.feature.name == "가상군 관광 안내소"
@@ -109,6 +168,7 @@ async def test_information_center_name_hours_and_languages() -> None:
     assert info["summer_hours"] == "09:00~18:00"
     assert "winter_hours" not in info
     assert not bundle.feature.detail.phones
+    assert "010-1234" not in bundle.model_dump_json()
 
 
 async def test_hot_spring_keeps_its_declared_values() -> None:
@@ -125,6 +185,15 @@ async def test_hot_spring_keeps_its_declared_values() -> None:
     )
     assert bundle.feature.detail.facility_info["temperature_celsius"] == "42.5"
     assert bundle.feature.category == "04010100"
+
+
+def test_hot_spring_zones_are_not_facilities() -> None:
+    rows = [
+        {"HTSP_NM": name, "LCTN_LOTNO_ADDR": "경상북도 가상시 가상동 1"}
+        for name in ("가상온천", "가상 보호지구", "가상온천보호구역", "가상온천지구", "가상(해제)")
+    ]
+    selection = select_tourism_place_rows("datagokr_hot_springs", rows)
+    assert [row.name for row, _ in selection.rows] == ["가상온천"]
 
 
 def _restroom(**values: str) -> dict[str, str]:
@@ -156,7 +225,9 @@ async def test_restroom_is_located_by_address_and_stays_hidden_when_not_found() 
     [bundle] = await _bundles("mois_public_restrooms", _restroom(), address_geocoder=found)
     assert bundle.feature.name == "가상공원 화장실"
     assert bundle.feature.coord is not None
-    assert bundle.feature.detail.facility_info["accessible_toilets"] == 3
+    info = bundle.feature.detail.facility_info
+    assert info["accessible_toilets"] == 3
+    assert info["location_source"] == "address"
     assert "데이터갱신시점" not in bundle.source_record.raw_data
     [unfound] = await _bundles("mois_public_restrooms", _restroom(), address_geocoder=missing)
     assert unfound.feature.coord is None
@@ -171,6 +242,26 @@ async def test_private_restroom_hides_its_manager_and_closed_ones_are_skipped() 
     )
     assert "홍길동" not in bundle.model_dump_json()
     assert not bundle.feature.detail.phones
+
+
+def test_restroom_without_any_count_is_unknown_rather_than_zero() -> None:
+    zero = {"여성용-장애인용대변기수": "0", "남성용-장애인용대변기수": "0"}
+    selection = select_tourism_place_rows("mois_public_restrooms", [_restroom(**zero)])
+    assert not [name for name in selection.rows[0][0].info if name.endswith("_toilets")]
+
+
+def test_closed_restrooms_are_skipped_but_scheduled_closing_is_not() -> None:
+    def kept(**values: str) -> bool:
+        return bool(select_tourism_place_rows("mois_public_restrooms", [_restroom(**values)]).rows)
+
+    for hours in ("미개방", "임시폐쇄", "이용중단(23.10.31~)", "공사중", "현재 미개방"):
+        assert not kept(개방시간상세=hours), hours
+    for name in ("가상공원(폐쇄)", "가상공원 (공사중)", "가상주차장(철거완료)"):
+        assert not kept(화장실명=name), name
+    assert not kept(개방시간="미개방")
+    for hours in ("동절기 폐쇄", "09:00~18:00, 주말 미개방", "상시(12~2월 폐쇄)", "월요일 미개방"):
+        assert kept(개방시간상세=hours), hours
+    assert kept(화장실명="가상전력공사 중부지사")
 
 
 def test_company_named_restrooms_are_real_places() -> None:

@@ -116,7 +116,7 @@ def _patch_detail(
         return {}
 
     async def _supplements(
-        _session: Any, _feature_id: str, *, hidden: Collection[str]
+        _session: Any, _feature_id: str, *, today: date, hidden: Collection[str]
     ) -> list[PlaceSupplement]:
         calls.append(hidden)
         return rows
@@ -142,6 +142,7 @@ def test_detail_groups_supplements_with_source_and_forecast_notice(
     assert group["dataset_key"] == "visitkorea_concentration"
     assert group["source_name"] == "한국관광공사"
     assert group["is_forecast"] is True
+    assert group["is_truncated"] is False
     assert "예측" in group["notice"]
     assert group["items"] == [
         {
@@ -182,15 +183,24 @@ def test_boundaries_return_geojson_with_the_reference_notice(
     _patch_detail(monkeypatch, [])
     geometry = {"type": "MultiPolygon", "coordinates": []}
 
-    async def _boundaries(_session: Any, _feature_id: str) -> list[PlaceBoundary]:
-        return [PlaceBoundary("k", "가나궁", {"is_buffer": True}, geometry)]
+    async def _boundaries(
+        _session: Any, _feature_id: str
+    ) -> tuple[list[PlaceBoundary], bool]:
+        return [PlaceBoundary("k", "가나궁", {"is_buffer": True}, geometry, True, _NOW)], True
 
     monkeypatch.setattr(features.place_supplement_repo, "list_place_boundaries", _boundaries)
     data = client.get("/v1/features/f1/boundaries").json()["data"]
     assert data["source_name"] == "국가유산청"
     assert "참고용" in data["notice"]
+    assert data["is_truncated"] is True
+    assert data["refreshed_at"].startswith("2027-01-02T")
     assert data["items"] == [
-        {"title": "가나궁", "details": {"is_buffer": True}, "geometry": geometry}
+        {
+            "title": "가나궁",
+            "details": {"is_buffer": True},
+            "geometry": geometry,
+            "is_simplified": True,
+        }
     ]
 
 

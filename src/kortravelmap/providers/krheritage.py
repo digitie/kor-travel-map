@@ -111,6 +111,9 @@ __all__ = [
     "DATASET_KEY_HERITAGE",
     "DATASET_KEY_EVENT",
     "EVENT_SOURCE_ENTITY_TYPE",
+    "DATASET_KEY_EXTENDED_HERITAGE",
+    "DESIGNATED_HERITAGE_KINDS",
+    "EXTENDED_HERITAGE_KINDS",
     "HERITAGE_CLASSIFIED_KINDS",
     "HERITAGE_MARKER_COLOR",
     "HERITAGE_NAME_NORMALIZER_REVISION",
@@ -121,6 +124,8 @@ PROVIDER_NAME: Final[str] = "python-krheritage-api"
 """canonical provider name (ADR-024)."""
 
 DATASET_KEY_HERITAGE: Final[str] = "krheritage_heritage_features"
+DATASET_KEY_EXTENDED_HERITAGE: Final[str] = "krheritage_extended_heritages"
+"""민속·등록·시도 지정 종목. 먼저 받던 종목과 job·은퇴 범위·실패가 섞이지 않게 나눈다."""
 DATASET_KEY_EVENT: Final[str] = "krheritage_event_list"
 
 _HERITAGE_ENTITY_TYPE: Final[str] = "heritage"
@@ -166,12 +171,23 @@ _KDCD_NATURAL_HERITAGE: Final[frozenset[str]] = frozenset(
 _KDCD_NATURAL_LANDSCAPE: Final[frozenset[str]] = frozenset(
     {_KDCD_NATURAL_MONUMENT, _KDCD_LOCAL_NATURAL}
 )
-# 2027-01-02에 더한 종목: 국가민속 18 / 국가등록 79 / 시도유형 21 / 시도기념물 23 /
-# 시도민속 24 / 문화유산자료 31 / 시도자연유산 55. 책·그림·불상처럼 찾아갈 자리가 없는 것이
-# 많아 상세의 유형분류로 거른다. 먼저 받던 종목은 저장된 장소가 바뀌지 않게 거르지 않는다.
-HERITAGE_CLASSIFIED_KINDS: Final[frozenset[str]] = frozenset(
-    {"18", "79", "21", "23", "24", "31", _KDCD_LOCAL_NATURAL}
-)
+EXTENDED_HERITAGE_KINDS: Final[Mapping[str, str]] = {
+    "18": "국가민속문화유산",
+    "79": "국가등록유산",
+    "21": "시도유형문화유산",
+    "23": "시도기념물",
+    "24": "시도민속문화유산",
+    "31": "문화유산자료",
+    _KDCD_LOCAL_NATURAL: "시도자연유산",
+}
+"""따로 된 자료(:data:`DATASET_KEY_EXTENDED_HERITAGE`)로 받는 종목과 이름. 받는 순서이기도 하다.
+
+책·그림·불상처럼 찾아갈 자리가 없는 것이 많아 상세의 유형분류로 거른다. 먼저 받던 종목은 저장된
+장소가 바뀌지 않게 거르지 않는다.
+"""
+HERITAGE_CLASSIFIED_KINDS: Final[frozenset[str]] = frozenset(EXTENDED_HERITAGE_KINDS)
+DESIGNATED_HERITAGE_KINDS: Final = ("11", "12", "13", "15", "16", *EXTENDED_HERITAGE_KINDS)
+"""자리가 있는 지정 유산의 종목 전체. 무형유산(17·22 등)은 뺀다."""
 # 상세 유형분류 4단계(대·중·소·세)의 원천 필드 이름.
 _CLASSIFICATION_FIELDS: Final[tuple[str, ...]] = (
     "gcodeName",
@@ -834,6 +850,8 @@ async def _heritage_item_to_bundle(
         raw_data["geom_wkt"] = raw_boundary_wkt
     if kdcd in HERITAGE_CLASSIFIED_KINDS:
         raw_data["classification"] = list(_classification(item))
+        # 다른 기관의 글이 이 유산을 가리킬 때 쓰는 번호다. 종목·지정번호로 만들어 낼 수 없다.
+        raw_data["link_number"] = (getattr(item, "model_extra", None) or {}).get("ccbaCpno")
 
     coord: Coordinate | None
     if area_geometry is not None and kind is FeatureKind.AREA:
@@ -861,10 +879,15 @@ async def _heritage_item_to_bundle(
     address = _merge_address(geo, location_text)
     bjd_code = address.bjd_code
 
+    dataset_key = (
+        DATASET_KEY_EXTENDED_HERITAGE
+        if kdcd in HERITAGE_CLASSIFIED_KINDS
+        else DATASET_KEY_HERITAGE
+    )
     payload_hash = make_payload_hash(raw_data)
     source_record_key = make_source_record_key(
         provider=PROVIDER_NAME,
-        dataset_key=DATASET_KEY_HERITAGE,
+        dataset_key=dataset_key,
         source_entity_type=_HERITAGE_ENTITY_TYPE,
         source_entity_id=natural_key,
         raw_payload_hash=payload_hash,
@@ -873,7 +896,7 @@ async def _heritage_item_to_bundle(
         bjd_code=bjd_code,
         kind=kind.value,
         category=category,
-        source_type=f"{PROVIDER_NAME}:{DATASET_KEY_HERITAGE}",
+        source_type=f"{PROVIDER_NAME}:{dataset_key}",
         source_natural_key=natural_key,
     )
 
@@ -921,7 +944,7 @@ async def _heritage_item_to_bundle(
     )
     source_record = SourceRecord(
         provider=normalize_provider_name(PROVIDER_NAME),
-        dataset_key=DATASET_KEY_HERITAGE,
+        dataset_key=dataset_key,
         source_entity_type=_HERITAGE_ENTITY_TYPE,
         source_entity_id=natural_key,
         raw_payload_hash=payload_hash,
@@ -939,7 +962,7 @@ async def _heritage_item_to_bundle(
     file_sources = _image_file_sources(
         feature_id=feature_id,
         source_record_key=source_record_key,
-        dataset_key=DATASET_KEY_HERITAGE,
+        dataset_key=dataset_key,
         image_url=getattr(item, "image_url", None),
         alt_text=name,
     )

@@ -26,6 +26,7 @@ from .file_registry_scan import (
     FILE_REGISTRY_SCAN_SCHEDULES,
 )
 from .geo_release_sensor import kor_travel_geo_release_sensor
+from .heritage_extended import feature_place_krheritage_extended_heritages
 from .maintenance import MAINTENANCE_JOBS, MAINTENANCE_SCHEDULES
 from .manual_provider_dedup import (
     MANUAL_PROVIDER_DEDUP_JOBS,
@@ -72,6 +73,8 @@ REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
     "fetched_at",
     "strict_address",
     "krheritage_items",
+    "krheritage_extended_kinds",
+    "krheritage_designations",
     "krheritage_events",
     "mois_license_records",
     "mois_dataset_key",
@@ -179,6 +182,7 @@ defs = Definitions(
     assets=[
         *FEATURE_LOAD_ASSETS,
         *MCST_FEATURE_ASSETS,
+        feature_place_krheritage_extended_heritages,
         *TOURISM_FEATURE_ASSETS,
         *TOURAPI_PHOTO_GALLERY_ASSETS,
         *PLACE_SUPPLEMENT_ASSETS,
