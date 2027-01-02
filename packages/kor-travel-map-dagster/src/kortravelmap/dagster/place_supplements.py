@@ -101,6 +101,7 @@ async def _concentration(
 ) -> fetchers.SupplementBatch:
     return await fetchers.fetch_supplement_concentration(
         settings,
+        previous=await client.read_supplement_payloads("visitkorea_concentration"),
         before_call=tourapi_list_call_guard(
             context, "concentration", daily=TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET
         ),

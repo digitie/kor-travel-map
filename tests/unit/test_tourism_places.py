@@ -75,9 +75,15 @@ def test_local_heritage_skips_what_is_intangible_movable_or_designated_elsewhere
 
 
 def _designated(
-    name: str, sigungu: str, number: int, link: str = "", at: tuple[float, float] = (0, 0)
+    name: str,
+    sigungu: str,
+    number: int,
+    link: str = "",
+    at: tuple[float, float] = (0, 0),
+    region: str = "경북",
 ) -> Any:
     return SimpleNamespace(
+        region=region,
         longitude=at[0],
         latitude=at[1],
         name_ko=name,
@@ -135,6 +141,27 @@ def test_common_names_far_apart_are_different_places() -> None:
     selection = select_tourism_place_rows("datagokr_local_heritages", rows, designated=designated)
     assert [(row.name, row.legal) for row, _ in selection.rows] == [
         ("영모각", "경상북도 가상시 산리 1")
+    ]
+
+
+def test_districts_of_one_name_in_two_provinces_are_different() -> None:
+    """강원 고성군과 경남 고성군, 여러 시도의 중구."""
+    designated = DesignatedHeritages(
+        [
+            _designated("가상 은행나무", "고성군", 7, region="강원"),
+            _designated("가상정", "중구", 8, region="대구"),
+        ]
+    )
+    rows = [
+        _heritage(RELICS_NM="은행나무", APPN_NO="7", RDNMADR="강원특별자치도 고성군 가로 1"),
+        _heritage(RELICS_NM="은행나무", APPN_NO="7", RDNMADR="경상남도 고성군 가로 1"),
+        _heritage(RELICS_NM="가상정", APPN_NO="", RDNMADR="대구광역시 중구 가로 1"),
+        _heritage(RELICS_NM="가상정", APPN_NO="", RDNMADR="부산광역시 중구 가로 1"),
+    ]
+    selection = select_tourism_place_rows("datagokr_local_heritages", rows, designated=designated)
+    assert [row.road for row, _ in selection.rows] == [
+        "경상남도 고성군 가로 1",
+        "부산광역시 중구 가로 1",
     ]
 
 

@@ -32,7 +32,7 @@ from hashlib import blake2b
 from typing import Any, Final, cast
 from zoneinfo import ZoneInfo
 
-from kortravelmap.core.place_supplement import SupplementItem
+from kortravelmap.core.place_supplement import SupplementItem, without_past_forecast
 from kortravelmap.infra.outbound_http import (
     DATAGOKR_CALL_TARGET,
     ENCKC_CALL_TARGET,
@@ -156,10 +156,10 @@ class _Progress:
                 self.stopped = "오류가 잇달아 난다"
                 break
             if self._outages >= OUTAGE_STREAK:
-                self._stop_for_outage("원천이 잠시 답하지 않는다")
+                self._stop("원천이 잠시 답하지 않는다", self._last_error)
                 break
             if time.monotonic() > self._deadline:
-                self._stop_for_outage("받을 시간이 다 됐다")
+                self._stop("받을 시간이 다 됐다")
                 break
             yield value
         if self.failure is None and len(self.skipped) > SKIPPED_MAX:
@@ -167,10 +167,10 @@ class _Progress:
                 f"{len(self.skipped)}곳을 받지 못했다. 첫 오류: {next(iter(self.skipped.items()))}"
             )
 
-    def _stop_for_outage(self, reason: str) -> None:
+    def _stop(self, reason: str, cause: Exception | None = None) -> None:
         self.stopped = reason
         if self._outage_fails or not self.received:
-            self.failure = self._last_error or SupplementSourceIncomplete(reason)
+            self.failure = cause or SupplementSourceIncomplete(reason)
 
     def succeeded(self) -> None:
         self.received += 1
@@ -464,9 +464,10 @@ async def fetch_supplement_barrier_free(
                     )
                     for operation in ("barrierFreeDetail2", "barrierFreeImage2")
                 ]
-                received[content_id] = barrier_free_payload(
-                    row, detail[0] if detail else {}, images
-                )
+                if not detail:
+                    # 목록에 있는 곳의 상세가 비었다. 받은 것으로 적으면 다시 받지 않는다.
+                    raise SupplementSourceIncomplete("상세가 비었다")
+                received[content_id] = barrier_free_payload(row, detail[0], images)
             except Exception as exc:  # noqa: BLE001 — 까닭에 따라 멈추거나 건너뛴다
                 progress.failed(content_id, exc)
             else:
@@ -490,13 +491,24 @@ async def fetch_supplement_barrier_free(
 async def fetch_supplement_concentration(
     settings: KorTravelMapSettings,
     *,
+    previous: Mapping[str, Mapping[str, Any]],
     before_call: BeforeCall | None = None,
     today: date | None = None,
 ) -> SupplementBatch:
-    """시군구마다 앞으로 30일의 집중률 예측을 받는다. 원천 장애로 멈추면 저장한 뒤 실패로 끝낸다."""
+    """시군구마다 앞으로 30일의 집중률 예측을 받는다. 원천 장애로 멈추면 저장한 뒤 실패로 끝낸다.
+
+    예측이 없는 시군구도 있다. 다만 ``previous``에 아직 지나지 않은 예측이 있는데 빈 목록이 오면 못
+    받은 것으로 본다.
+    """
     TourApiHubClient = cast(Any, importlib.import_module("visitkorea")).TourApiHubClient
 
     items: list[SupplementItem] = []
+    day = today or datetime.now(_KST).date()
+    had_forecast = {
+        key.partition(":")[0]
+        for key, payload in previous.items()
+        if without_past_forecast(payload, day) is not None
+    }
     progress = _Progress(outage_fails=True)
     budget = provider_call_retry_budget(settings, expected_calls=300)
     async with (
@@ -536,6 +548,8 @@ async def fetch_supplement_concentration(
                     budget=budget,
                     before_call=before_call,
                 )
+                if not rows and sigungu in had_forecast:
+                    raise SupplementSourceIncomplete("예측이 있던 시군구의 목록이 비었다")
                 items.extend(concentration_items(rows))
             except Exception as exc:  # noqa: BLE001 — 까닭에 따라 멈추거나 건너뛴다
                 progress.failed(sigungu, exc)
@@ -567,14 +581,14 @@ async def fetch_supplement_encyclopedia(settings: KorTravelMapSettings) -> Suppl
     articles: dict[str, Any] = {}
     progress = _Progress()
     declared = 0
-    last_page = _ENCYCLOPEDIA_MAX_PAGES
+    last_page: int | None = None
     budget = provider_call_retry_budget(settings, expected_calls=_ENCYCLOPEDIA_MAX_PAGES)
     async with (
         _travel_transport(ENCKC_CALL_TARGET) as logged,
         EnckcClient(key.get_secret_value(), timeout=60, max_rps=2, http_transport=logged) as client,
     ):
         for page_no in progress.walk(range(1, _ENCYCLOPEDIA_MAX_PAGES + 1)):
-            if page_no > last_page:
+            if last_page is not None and page_no > last_page:
                 break
             try:
                 page = await provider_call_with_retry(
@@ -589,11 +603,14 @@ async def fetch_supplement_encyclopedia(settings: KorTravelMapSettings) -> Suppl
                     raise
                 progress.failed(f"{page_no}쪽", exc)
                 continue
-            progress.succeeded()
-            declared, last_page = page.total_count, page.total_page
-            articles.update((article.eid, article) for article in page.items)
             if not page.items:
-                break
+                # 본문이 빈 응답을 라이브러리는 "총 0건"으로 돌려준다. 끝이 아니라 못 받은 쪽이다.
+                progress.failed(f"{page_no}쪽", SupplementSourceIncomplete("쪽이 비었다"))
+                continue
+            progress.succeeded()
+            declared = max(declared, page.total_count)
+            last_page = max(last_page or 0, page.total_page)
+            articles.update((article.eid, article) for article in page.items)
     failure = progress.failure
     if failure is None and (not articles or len(articles) < declared):
         failure = SupplementSourceIncomplete(

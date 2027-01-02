@@ -71,6 +71,8 @@ __all__ = [
 _RUN_CAP_SECONDS: Final = 21_600
 _START_KINDS_WITHIN_SECONDS: Final = 7_200
 """실행을 시작하고 이 시간이 지나면 새 종목을 시작하지 않는다."""
+_CANCELLED_ALWAYS: Final = 3
+"""한 종목에서 이만큼까지는 비율과 상관없이 내린다. 저장된 곳이 몇 없으면 한 곳도 비율을 넘는다."""
 _ROUND: Final = timedelta(days=20)
 """이 안에 실은 종목은 이번 차례에 이미 받은 것으로 본다. 월 1회 일정보다 짧다."""
 
@@ -111,16 +113,17 @@ async def _retire_cancelled(
     if not gone:
         return 0
     label = EXTENDED_HERITAGE_KINDS[kind_code]
-    refuse_unsafe_retirement(
-        check_snapshot_retirement(
-            dict.fromkeys(of_kind),
-            of_kind - gone,
-            (),
-            max_absent_ratio=KorTravelMapSettings().standard_retire_max_absent_ratio,
-        ),
-        label=f"{label}({kind_code}) 지정 해제",
-        env_name=_STANDARD_RETIRE_RATIO_ENV,
-    )
+    if len(gone) > _CANCELLED_ALWAYS:
+        refuse_unsafe_retirement(
+            check_snapshot_retirement(
+                dict.fromkeys(of_kind),
+                of_kind - gone,
+                (),
+                max_absent_ratio=KorTravelMapSettings().standard_retire_max_absent_ratio,
+            ),
+            label=f"{label}({kind_code}) 지정 해제",
+            env_name=_STANDARD_RETIRE_RATIO_ENV,
+        )
     retired = await client.retire_features_by_source(
         provider=PROVIDER_NAME,
         dataset_key=DATASET_KEY_EXTENDED_HERITAGE,

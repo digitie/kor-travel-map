@@ -23,9 +23,8 @@ from typing import Any, Final
 from kortravelmap.category import PlaceCategoryCode
 from kortravelmap.core.curation_address import parse_address_hint
 from kortravelmap.core.ids import make_payload_hash
-from kortravelmap.core.place_supplement import WIDE_SITE_RADIUS_M
+from kortravelmap.core.place_supplement import WIDE_SITE_RADIUS_M, region_of
 from kortravelmap.core.theme_attach import haversine_m, normalize_place_name
-from kortravelmap.core.venue_match import sigungu_root
 from kortravelmap.dto import FeatureBundle
 from kortravelmap.geocoding import AddressGeocoder, AddressResolver, ReverseGeocoder
 from kortravelmap.providers.standard_data import (
@@ -267,29 +266,29 @@ class DesignatedHeritages:
 
     def __init__(self, summaries: Iterable[Any]) -> None:
         self._links: set[str] = set()
-        self._names: dict[str, dict[str, list[_Point | None]]] = {}
-        self._numbers: dict[tuple[int, str], list[str]] = {}
+        self._names: dict[str, dict[_Region, list[_Point | None]]] = {}
+        self._numbers: dict[tuple[int, _Region], list[str]] = {}
         self.size = 0
         for item in summaries:
-            sigungu = sigungu_root(_text(item.sigungu))
+            region = _region(_text(item.region), _text(item.sigungu))
             name = _text(item.name_ko) or ""
             self.size += 1
             if link := (getattr(item, "model_extra", None) or {}).get("ccbaCpno"):
                 self._links.add(str(link))
-            if sigungu is None or not name:
+            if region is None or not name:
                 continue
             point = _point(getattr(item, "longitude", None), getattr(item, "latitude", None))
             bare = name.partition(" ")[2]
             for each in filter(None, (name, bare)):
                 places = self._names.setdefault(normalize_place_name(each).core, {})
-                places.setdefault(sigungu, []).append(point)
+                places.setdefault(region, []).append(point)
             number = int((item.key.ccba_asno or "0")[:6])
-            self._numbers.setdefault((number, sigungu), []).extend(
+            self._numbers.setdefault((number, region), []).extend(
                 filter(None, (_letters(name), _letters(bare)))
             )
 
     def __contains__(self, row: object) -> bool:
-        """포털 연계번호가 목록에 있거나, 시군구가 같고 이름이나 지정번호가 맞는 행인가.
+        """포털 연계번호가 목록에 있거나, 시도와 시군구가 같고 이름이나 지정번호가 맞는 행인가.
 
         여러 시군구에 있는 이름(영모재·추원재)은 한 시군구에서도 겹친다. 그런 이름은 둘 다 좌표가
         있으면 거리도 본다. 하나뿐인 이름은 좌표가 어긋나도 같은 곳이다 — 박물관에 옮긴 유물이나
@@ -307,21 +306,30 @@ class DesignatedHeritages:
         number = re.search(r"\d+", str(row.get("APPN_NO") or ""))
         for column in ("RDNMADR", "LNMADR", "INSTT_NM"):
             hint = parse_address_hint(_text(row.get(column)) or "")
-            sigungu = sigungu_root(hint.sigungu) if hint is not None else None
-            if sigungu is None:
+            region = _region(hint.sido, hint.sigungu) if hint is not None else None
+            if region is None:
                 continue
-            if any(len(places) == 1 or _is_near(here, there) for there in places.get(sigungu, ())):
+            if any(len(places) == 1 or _is_near(here, there) for there in places.get(region, ())):
                 return True
             # 번호가 같으면 "은행나무"와 "영월 하송리 은행나무"처럼 한쪽이 다른
             # 쪽을 담기만 해도 같다.
             if number is not None and len(letters) >= 3:
-                for other in self._numbers.get((int(number[0]), sigungu), ()):
+                for other in self._numbers.get((int(number[0]), region), ()):
                     if letters in other or (len(other) >= 3 and other in letters):
                         return True
         return False
 
 
+_Region = tuple[str, str | None]
 _Point = tuple[float, float]
+
+
+def _region(sido: str | None, sigungu: str | None) -> _Region | None:
+    """(시도 계열, 시군구). 고성군·중구처럼 여러 시도에 있는 시군구가 있어 함께 본다."""
+    family, root = region_of(sido, sigungu)
+    if family is None or (root is None and family != "세종"):
+        return None
+    return family, root
 
 
 def _point(longitude: Any, latitude: Any) -> _Point | None:

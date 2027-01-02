@@ -562,7 +562,7 @@ async def test_cancelled_heritages_are_retired_one_by_one(
     assert retired(second) == {"55-0000030000000-37"}
     assert second[base_key] == first[base_key]
 
-    # 저장된 열한 곳 가운데 두 곳이 한꺼번에 해제되면 멈춘다.
+    # 저장된 열한 곳 가운데 네 곳이 한꺼번에 해제되면 멈춘다. 세 곳까지는 비율과 상관없이 내린다.
     with pytest.raises(Failure, match="55"):
-        await load(sources({3, 7, 8}))
+        await load(sources({3, 7, 8, 9, 10}))
     assert retired(await _heritage_rows(migrated_engine)) == {"55-0000030000000-37"}

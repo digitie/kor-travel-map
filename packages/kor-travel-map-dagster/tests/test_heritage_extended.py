@@ -16,6 +16,8 @@ from kortravelmap.dagster import heritage_extended
 from kortravelmap.dagster.provider_fetchers import (
     KrHeritageDetailOutage,
     KrHeritageKindRecords,
+    KrHeritagePageMissing,
+    fetch_krheritage_designations,
     fetch_krheritage_extended_kinds,
 )
 
@@ -35,6 +37,7 @@ def _install(
     total: int,
     broken: Collection[int] = (),
     cancelled: Collection[int] = (),
+    blank: int | None = None,
 ) -> list[str]:
     asked: list[str] = []
 
@@ -49,11 +52,14 @@ def _install(
             longitude=127.0,
             latitude=37.0,
             ccbaCncl="Y" if index in cancelled else "N",
+            model_extra={},
         )
 
     class Search:
         async def list(self, *, page_size: int, page: int, ccba_kdcd: str) -> Any:
             asked.append(ccba_kdcd)
+            if page == blank:
+                return SimpleNamespace(items=[], total=0)
             start = (page - 1) * page_size
             items = [row(ccba_kdcd, i) for i in range(start, min(start + page_size, total))]
             return SimpleNamespace(items=items, total=total)
@@ -105,6 +111,18 @@ async def test_cancelled_designations_are_reported_without_asking_for_details(
     found = await _sources()["24"].fetch()
     assert found.cancelled == {"24-0003-11", "24-0004-11"}
     assert len(found.records) == 98
+
+
+@pytest.mark.parametrize("blank", [1, 2, 3])
+async def test_blank_page_fails_the_kind_instead_of_ending_it(
+    monkeypatch: pytest.MonkeyPatch, blank: int
+) -> None:
+    """빈 쪽을 끝으로 보면 덜 받은 종목이 받은 종목으로 적힌다."""
+    _install(monkeypatch, total=250, blank=blank)
+    with pytest.raises(KrHeritagePageMissing, match=f"{blank}쪽"):
+        await _sources()["24"].fetch()
+    with pytest.raises(KrHeritagePageMissing, match=f"{blank}쪽"):
+        [row async for row in fetch_krheritage_designations(KorTravelMapSettings())]
 
 
 def _stored(kind: str, *, days: int) -> Any:
