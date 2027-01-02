@@ -249,7 +249,8 @@ def test_handler_registry_is_key_to_handler_only() -> None:
     # 여행 콘텐츠 장소 6종과 산행 코스 1종 추가.
     # 2026-12-21 40 → 34: 교통 장소 6종은 Transport에서만 적재한다(migration 482).
     # 2026-12-23 숲·산 작업 10종은 forest에서만 적재한다(migration 487).
-    assert len(FEATURE_OPERATION_HANDLERS) == 24
+    # 2027-01-02 24 → 29: 관광안내소·온천·향토문화유산·공중화장실·공연전시(migration 493).
+    assert len(FEATURE_OPERATION_HANDLERS) == 29
     assert not any(key.startswith("feature_place_transport_") for key in FEATURE_OPERATION_HANDLERS)
     assert feature_operation_handler_keys() == frozenset(FEATURE_OPERATION_HANDLERS)
     binding = resolve_feature_operation_handler("feature_place_knps_points_job")

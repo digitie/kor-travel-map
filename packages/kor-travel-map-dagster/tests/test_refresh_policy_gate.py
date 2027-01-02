@@ -42,6 +42,7 @@ from kortravelmap.dagster.refresh_policy_gate import (
     skip_run,
 )
 from kortravelmap.dagster.resources import PROVIDER_RECORD_RESOURCE_DEFINITIONS
+from kortravelmap.dagster.tourism_places import TOURISM_FEATURE_ASSETS
 
 _MUSEUMS = "feature_place_standard_museums"
 _FILE_DATA = "feature_place_datagokr_file_data"
@@ -156,7 +157,7 @@ def test_one_disabled_asset_stops_a_mixed_selection() -> None:
 def test_asset_job_without_a_selection_covers_every_asset(nothing: frozenset[Any] | None) -> None:
     run = _run(asset_selection=nothing)
     assert _disabled(run) == ("datagokr_museums", _BOOKSTORES_KEY)
-    assert len(run_operation_groups(run, None)) == len(_ASSETS) == 21
+    assert len(run_operation_groups(run, None)) == len(_ASSETS) == 26
     checks_only = _run(asset_selection=nothing, asset_check_selection={"check"})
     assert run_operation_groups(checks_only, None) == ()
 
@@ -201,7 +202,7 @@ def _definitions(states: dict[str, dict[str, bool]], names: set[str], **job: Any
     return Definitions(
         assets=[
             item
-            for item in (*FEATURE_LOAD_ASSETS, *MCST_FEATURE_ASSETS)
+            for item in (*FEATURE_LOAD_ASSETS, *MCST_FEATURE_ASSETS, *TOURISM_FEATURE_ASSETS)
             if names & {key.to_user_string() for key in item.keys}
         ],
         resources={
