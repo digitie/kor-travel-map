@@ -105,10 +105,13 @@ __all__ = [
     "HERITAGE_EVENT_PROGRAM_KEY_PREFIX",
     "classify_heritage_kind",
     "resolve_heritage_category",
+    "is_cancelled_heritage",
+    "is_visitable_heritage",
     "PROVIDER_NAME",
     "DATASET_KEY_HERITAGE",
     "DATASET_KEY_EVENT",
     "EVENT_SOURCE_ENTITY_TYPE",
+    "HERITAGE_CLASSIFIED_KINDS",
     "HERITAGE_MARKER_COLOR",
     "HERITAGE_NAME_NORMALIZER_REVISION",
 ]
@@ -154,10 +157,31 @@ _WATERFALL_CAVE_CATEGORY: Final[str] = "01020400"  # 폭포·동굴
 _KDCD_HISTORIC_SITE: Final[str] = "13"  # 사적
 _KDCD_SCENIC_SITE: Final[str] = "15"  # 명승
 _KDCD_NATURAL_MONUMENT: Final[str] = "16"  # 천연기념물
-# 자연유산법의 자연유산은 명승과 천연기념물이다.
+_KDCD_LOCAL_NATURAL: Final[str] = "55"  # 시도자연유산
+# 자연유산법의 자연유산은 명승과 천연기념물, 시도자연유산이다.
 _KDCD_NATURAL_HERITAGE: Final[frozenset[str]] = frozenset(
-    {_KDCD_SCENIC_SITE, _KDCD_NATURAL_MONUMENT}
+    {_KDCD_SCENIC_SITE, _KDCD_NATURAL_MONUMENT, _KDCD_LOCAL_NATURAL}
 )
+# 이름으로 폭포·동굴을 가린 뒤 자연경관 대분류로 보내는 종목.
+_KDCD_NATURAL_LANDSCAPE: Final[frozenset[str]] = frozenset(
+    {_KDCD_NATURAL_MONUMENT, _KDCD_LOCAL_NATURAL}
+)
+# 2027-01-02에 더한 종목: 국가민속 18 / 국가등록 79 / 시도유형 21 / 시도기념물 23 /
+# 시도민속 24 / 문화유산자료 31 / 시도자연유산 55. 책·그림·불상처럼 찾아갈 자리가 없는 것이
+# 많아 상세의 유형분류로 거른다. 먼저 받던 종목은 저장된 장소가 바뀌지 않게 거르지 않는다.
+HERITAGE_CLASSIFIED_KINDS: Final[frozenset[str]] = frozenset(
+    {"18", "79", "21", "23", "24", "31", _KDCD_LOCAL_NATURAL}
+)
+# 상세 유형분류 4단계(대·중·소·세)의 원천 필드 이름.
+_CLASSIFICATION_FIELDS: Final[tuple[str, ...]] = (
+    "gcodeName",
+    "bcodeName",
+    "mcodeName",
+    "scodeName",
+)
+_MOVABLE_GROUPS: Final[frozenset[str]] = frozenset({"유물", "기록유산"})
+# 대분류가 유물·기록유산이어도 바깥에 서 있는 것: 석불, 비석, 석장승.
+_OUTDOOR_SUBGROUPS: Final[frozenset[str]] = frozenset({"석조", "금석각류", "민간신앙조각"})
 # 국가무형유산 / 시도무형유산 / 이북5도 무형유산
 _KDCD_INTANGIBLE: Final[frozenset[str]] = frozenset({"17", "22", "80"})
 # GIS 경계가 있으면 area로 만드는 종목.
@@ -351,6 +375,36 @@ class KrHeritageEvent(Protocol):
 # -- 분류 helper --------------------------------------------------------------
 
 
+def _classification(item: object) -> tuple[str, str, str, str]:
+    """상세 유형분류 (대, 중, 소, 세). 없는 단계는 빈 문자열."""
+    values = [_text_attr(item, name) or "" for name in _CLASSIFICATION_FIELDS]
+    return values[0], values[1], values[2], values[3]
+
+
+def is_cancelled_heritage(item: KrHeritageItem) -> bool:
+    """새로 더한 종목에서 지정이 해제된 행인가(``ccbaCncl`` = ``Y``, 목록·상세 공통)."""
+    kdcd = (item.key.ccba_kdcd or "").strip()
+    return kdcd in HERITAGE_CLASSIFIED_KINDS and _text_attr(item, "ccbaCncl") == "Y"
+
+
+def is_visitable_heritage(item: KrHeritageItem) -> bool:
+    """찾아갈 수 있는 국가유산인가 — 상세의 유형분류로 판단한다.
+
+    새로 더한 종목만 본다. 등록문화유산의 동산과, 대분류가 유물·기록유산인 것은 뺀다. 석불·비석·
+    석장승은 대분류가 유물·기록유산이어도 자리에 서 있으므로 원천 좌표가 있으면 남긴다. 분류가
+    비어 있으면 거를 근거가 없어 남긴다.
+    """
+    if (item.key.ccba_kdcd or "").strip() not in HERITAGE_CLASSIFIED_KINDS:
+        return True
+    group, _middle, minor, _detail = _classification(item)
+    if minor.startswith("동산"):
+        return False
+    if group not in _MOVABLE_GROUPS:
+        return True
+    outdoors = minor in _OUTDOOR_SUBGROUPS or "마애" in (item.name_ko or "")
+    return outdoors and _coord_from(item.longitude, item.latitude) is not None
+
+
 def _text_attr(item: object, *names: str) -> str | None:
     """optional provider 확장 필드에서 비어 있지 않은 문자열을 읽는다."""
     for name in names:
@@ -448,7 +502,8 @@ def resolve_heritage_category(item: KrHeritageItem) -> str:
     """유산 유형 → category 코드 (docs/etl/krheritage-feature-etl.md §4-pre).
 
     자연유산(명승·천연기념물) 가운데 폭포와 동굴은 이름으로 가려 ``01020400``으로 보낸다.
-    그 밖의 천연기념물은 나무·서식지·지질이라 자연경관 대분류다. 나머지는
+    그 밖의 천연기념물·시도자연유산은 나무·서식지·지질이라 자연경관 대분류다. 새로 더한 종목은
+    상세 유형분류의 자연유산·주거건축을 먼저 본다. 나머지는
     명칭(``name_ko``)/유형 텍스트(``category``=ccmaName)의 키워드를 우선 보고,
     없으면 종목코드로 fallback.
     """
@@ -457,8 +512,14 @@ def resolve_heritage_category(item: KrHeritageItem) -> str:
         normalize_korean_text(item.name_ko) or ""
     ):
         return _WATERFALL_CAVE_CATEGORY
-    if kdcd == _KDCD_NATURAL_MONUMENT:
+    if kdcd in _KDCD_NATURAL_LANDSCAPE:
         return _NATURAL_LANDSCAPE_CATEGORY
+    if kdcd in HERITAGE_CLASSIFIED_KINDS:
+        group, middle, minor, _detail = _classification(item)
+        if group == "자연유산":
+            return _NATURAL_LANDSCAPE_CATEGORY
+        if (middle, minor) == ("주거생활", "주거건축"):
+            return "01070400"  # TOURISM_HERITAGE_HANOK_FOLK_VILLAGE
     text = f"{item.name_ko or ''} {item.category or ''}"
     if any(token in text for token in ("사찰", "전통사찰", "사지")):
         return "01070100"  # TOURISM_HERITAGE_TEMPLE
@@ -771,6 +832,8 @@ async def _heritage_item_to_bundle(
         raw_data["images"] = _heritage_image_raw(item)
     if raw_boundary_wkt is not None:
         raw_data["geom_wkt"] = raw_boundary_wkt
+    if kdcd in HERITAGE_CLASSIFIED_KINDS:
+        raw_data["classification"] = list(_classification(item))
 
     coord: Coordinate | None
     if area_geometry is not None and kind is FeatureKind.AREA:

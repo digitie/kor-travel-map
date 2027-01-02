@@ -650,15 +650,16 @@ class KorTravelMapSettings(BaseSettings):
         return value
 
     krheritage_kind_codes: str = Field(
-        default="11,12,13,15,16",
+        default="11,12,13,15,16,18,79,21,23,24,31,55",
         description=(
             "국가유산 items live fetch 대상 종목코드(ccbaKdcd) comma 목록(#380). "
-            "기본 11 국보/12 보물/13 사적/15 명승/16 천연기념물. "
+            "기본 11 국보/12 보물/13 사적/15 명승/16 천연기념물/18 국가민속/79 국가등록/"
+            "21 시도유형/23 시도기념물/24 시도민속/31 문화유산자료/55 시도자연유산. "
             "env ``KOR_TRAVEL_MAP_KRHERITAGE_KIND_CODES``."
         ),
     )
     krheritage_max_items_per_run: int = Field(
-        default=5000,
+        default=20000,
         ge=1,
         le=100000,
         description=(

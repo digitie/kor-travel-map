@@ -33,7 +33,9 @@ from kortravelmap.providers.krheritage import (
     heritage_event_program_key,
     heritage_events_to_bundles,
     heritage_items_to_bundles,
+    is_cancelled_heritage,
     is_legacy_heritage_event_key,
+    is_visitable_heritage,
     resolve_heritage_category,
 )
 
@@ -71,6 +73,10 @@ class _Item:
     image_url: str | None = None
     geom_wkt: str | None = None
     boundary_source: str | None = None
+    gcodeName: str | None = None  # noqa: N815 — 원천 필드 이름 그대로
+    bcodeName: str | None = None  # noqa: N815
+    mcodeName: str | None = None  # noqa: N815
+    ccbaCncl: str | None = None  # noqa: N815
 
 
 def _item(
@@ -146,6 +152,64 @@ def test_resolve_heritage_category(
     )
 
 
+@pytest.mark.parametrize(
+    ("kdcd", "groups", "name_ko", "expected"),
+    [
+        ("18", ("유적건조물", "주거생활", "주거건축"), "가짜 종가", "01070400"),
+        ("23", ("자연유산", "천연기념물", "생물과학기념물"), "가짜 느티나무", "01020000"),
+        ("55", ("자연유산", "", ""), "가짜 은행나무", "01020000"),
+        ("55", ("자연유산", "", ""), "가짜 용소폭포", "01020400"),
+        # 먼저 받던 종목은 분류를 보지 않는다 — 저장된 장소가 바뀌지 않는다.
+        ("12", ("유적건조물", "주거생활", "주거건축"), "가짜 별당", "01070000"),
+    ],
+)
+def test_added_kinds_use_detail_classification(
+    kdcd: str, groups: tuple[str, str, str], name_ko: str, expected: str
+) -> None:
+    gcode, bcode, mcode = groups
+    item = _item(kdcd=kdcd, name_ko=name_ko, gcodeName=gcode, bcodeName=bcode, mcodeName=mcode)
+    assert resolve_heritage_category(item) == expected
+
+
+_AT = {"longitude": 127.0, "latitude": 36.0}
+
+
+@pytest.mark.parametrize(
+    ("kdcd", "fields", "expected"),
+    [
+        ("21", {"gcodeName": "유적건조물", "mcodeName": "관아"}, True),
+        ("21", {"gcodeName": "기록유산", "mcodeName": "필사본", **_AT}, False),
+        ("21", {"gcodeName": "유물", "mcodeName": "목조", **_AT}, False),
+        ("21", {"gcodeName": "유물", "mcodeName": "석조", **_AT}, True),  # 석불
+        ("21", {"gcodeName": "유물", "mcodeName": "석조"}, False),  # 좌표 없음
+        ("31", {"gcodeName": "기록유산", "mcodeName": "금석각류", **_AT}, True),  # 비석
+        ("18", {"gcodeName": "유물", "mcodeName": "민간신앙조각", **_AT}, True),  # 석장승
+        ("79", {"gcodeName": "등록문화유산", "mcodeName": "동산(미술품)", **_AT}, False),
+        ("79", {"gcodeName": "등록문화유산", "mcodeName": "산업시설"}, True),
+        ("24", {}, True),  # 분류가 비면 거르지 않는다
+        ("12", {"gcodeName": "유물", "mcodeName": "목조"}, True),  # 먼저 받던 종목
+    ],
+)
+def test_visitable_heritage_filter(kdcd: str, fields: dict[str, Any], expected: bool) -> None:
+    assert is_visitable_heritage(_item(kdcd=kdcd, name_ko="시험 유산", **fields)) is expected
+
+
+def test_cancelled_rows_are_dropped_only_for_added_kinds() -> None:
+    assert is_cancelled_heritage(_item(kdcd="21", ccbaCncl="Y"))
+    assert not is_cancelled_heritage(_item(kdcd="21", ccbaCncl="N"))
+    assert not is_cancelled_heritage(_item(kdcd="12", ccbaCncl="Y"))
+
+
+async def test_classification_is_recorded_only_for_added_kinds() -> None:
+    items = [
+        _item(kdcd="21", name_ko="가짜 객사", gcodeName="유적건조물", mcodeName="관아"),
+        _item(kdcd="12", name_ko="가짜 대웅전", gcodeName="유적건조물"),
+    ]
+    added, existing = await heritage_items_to_bundles(items, fetched_at=_FETCHED)
+    assert added.source_record.raw_data["classification"] == ["유적건조물", "", "관아", ""]
+    assert "classification" not in existing.source_record.raw_data
+
+
 # -- place 변환 ---------------------------------------------------------------
 
 
@@ -213,6 +277,7 @@ async def test_natural_monument_place_kind() -> None:
         ("16", "natural_heritage"),
         ("17", "intangible_heritage_venue"),
         ("22", "intangible_heritage_venue"),
+        ("55", "natural_heritage"),  # 시도자연유산
         ("80", "intangible_heritage_venue"),
         ("31", "heritage_site"),  # 문화유산자료 — 무형유산이 아니다
     ],

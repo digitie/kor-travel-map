@@ -53,6 +53,11 @@ from kortravelmap.infra.provider_credentials import effective_credential
 from kortravelmap.providers.knps import (
     DATASET_KEY_CULTURAL_RESOURCES as KNPS_CULTURAL_RESOURCES_DATASET_KEY,
 )
+from kortravelmap.providers.krheritage import (
+    HERITAGE_CLASSIFIED_KINDS,
+    is_cancelled_heritage,
+    is_visitable_heritage,
+)
 from kortravelmap.providers.tourapi_durunubi import DurunubiCourseRecord
 from kortravelmap.providers.visitkorea import festival_window_start
 from kortravelmap.providers.visitkorea_attractions import (
@@ -366,13 +371,13 @@ async def fetch_krheritage_items(
     ``HeritageClient()``를 **keyless**로 열고 — 국가유산 search/detail은
     khs.go.kr OpenAPI라 service key가 필요 없다(provider transport는
     ``apis.data.go.kr`` URL에만 serviceKey를 주입) — settings
-    ``krheritage_kind_codes``(기본 ``"11,12,13,15,16"``: 국보/보물/사적/
-    명승/천연기념물)의 종목코드별로 ``client.search.iter_all_details(
+    ``krheritage_kind_codes``(국보/보물/사적/명승/천연기념물 다음에 민속/등록/시도 지정/
+    문화유산자료/시도자연유산)의 종목코드별로 ``client.search.iter_all_details(
     page_size=100, ccba_kdcd=...)``의 record(``HeritageDetail``, krtour
     ``KrHeritageItem`` Protocol 충족)를 lazily yield한다.
 
     detail이 **1건당 1 HTTP 콜**이므로 run당 상한
-    ``krheritage_max_items_per_run``(기본 5000)에서 끊는다
+    ``krheritage_max_items_per_run``(기본 20000)에서 끊는다
     (``mcst_max_items_per_dataset`` 가드 패턴). async generator, ``finally``에서
     ``await client.aclose()``.
     """
@@ -394,6 +399,7 @@ async def fetch_krheritage_items(
         settings, expected_calls=max_items * (2 if with_images else 1)
     )
     seen = 0
+    not_visitable = 0
     failed: list[KrHeritageDetailUnavailable] = []
     try:
         for kind_code in kind_codes:
@@ -409,11 +415,24 @@ async def fetch_krheritage_items(
                             # 어떤 run 크기에서도 asset 상한을 넘었다 — 남은 상세(원천 전체
                             # 장애면 수천 건, 건마다 재시도까지)를 부를 이유가 없다.
                             raise KrHeritageDetailOutage(failed, attempted=seen + 1)
-                    yield record
+                    if record is _KRHERITAGE_NOT_VISITABLE:
+                        # 상세를 1콜 썼으므로 상한에는 센다.
+                        not_visitable += 1
+                    else:
+                        yield record
                     seen += 1
                     if seen >= max_items:
+                        _LOGGER.warning(
+                            "krheritage: run 상한 %d건에 닿아 종목 %s에서 멈췄다",
+                            max_items,
+                            kind_code,
+                        )
                         return
     finally:
+        if not_visitable:
+            _LOGGER.info(
+                "krheritage: 찾아갈 자리가 없는 유물·문서 %d건을 싣지 않았다", not_visitable
+            )
         try:
             await client.aclose()
         finally:
@@ -509,6 +528,9 @@ def _is_krheritage_detail_failure(exc: BaseException) -> bool:
     return is_transient_upstream_failure(exc)
 
 
+#: 상세를 받아 보니 찾아갈 자리가 없는 유물·문서라 싣지 않는 행의 표식.
+_KRHERITAGE_NOT_VISITABLE: Final = object()
+
 #: 국가유산 목록 요청 페이지 크기. provider ``search.list``의 기본값과 같다.
 _KRHERITAGE_PAGE_SIZE: Final[int] = 100
 
@@ -552,6 +574,7 @@ async def _iter_krheritage_details(
 
     call_budget = budget if budget is not None else upstream_retry.RetryBudget()
     image_failures = 0
+    cancelled = 0
 
     async def _page(page_no: int) -> ProviderPage:
         result = await provider_call_with_retry(
@@ -583,6 +606,9 @@ async def _iter_krheritage_details(
                 key.ccba_ctcd,
                 summary.name_ko,
             )
+            continue
+        if is_cancelled_heritage(summary):
+            cancelled += 1
             continue
         # detail은 record당 정확히 1 HTTP다(이 파일 위쪽 docstring과
         # `krheritage_max_items_per_run`이 같은 사실에 기대고 있다). 목록
@@ -623,6 +649,9 @@ async def _iter_krheritage_details(
                 transient=is_transient_upstream_failure(exc),
             )
             continue
+        if kind_code in HERITAGE_CLASSIFIED_KINDS and not is_visitable_heritage(detail):
+            yield _KRHERITAGE_NOT_VISITABLE
+            continue
         if with_images:
             # `images`도 record당 정확히 1 HTTP다(provider `SearchService.images`).
             note_upstream_request()
@@ -650,6 +679,8 @@ async def _iter_krheritage_details(
                 images = ()
             detail = detail.model_copy(update={"images": tuple(images)})
         yield detail
+    if cancelled:
+        _LOGGER.info("krheritage kdcd=%s: 지정이 해제된 %d건을 건너뛰었다", kind_code, cancelled)
     if image_failures:
         _LOGGER.warning(
             "krheritage kdcd=%s: 이미지 목록 실패 %d건 — 그 장소들은 이번 적재에서 이미지 없이 "

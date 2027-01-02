@@ -89,11 +89,28 @@ def _classify_heritage_kind(item) -> FeatureKind:
     return FeatureKind.PLACE                  # default
 ```
 
+### 4.1 받는 종목과 거르는 기준
+
+기본 종목(`krheritage_kind_codes`)은 국보 11, 보물 12, 사적 13, 명승 15, 천연기념물 16에 국가민속 18,
+국가등록 79, 시도유형 21, 시도기념물 23, 시도민속 24, 문화유산자료 31, 시도자연유산 55를 더한 것이다.
+run 상한(`krheritage_max_items_per_run`)은 20000이다.
+
+뒤의 일곱 종목은 책·그림·불상처럼 찾아갈 자리가 없는 것이 많아 다음을 싣지 않는다.
+
+- 지정이 해제된 행(목록의 `ccbaCncl`이 `Y`). 상세도 부르지 않는다.
+- 상세 유형분류의 소분류(`mcodeName`)가 `동산`으로 시작하는 등록문화유산.
+- 대분류(`gcodeName`)가 `유물`·`기록유산`인 것. 석불·비석·석장승과 이름에 `마애`가 든 것은 원천 좌표가
+  있으면 싣는다.
+
+싣지 않은 수는 run 로그에 남는다. 이미지는 거른 뒤에만 받는다. 앞의 다섯 종목은 저장된 장소가 사라지거나
+바뀌지 않게 거르지 않는다. 뒤의 일곱 종목은 분류의 자연유산을 자연경관(`01020000`), 주거건축을
+한옥·민속마을(`01070400`)로 보낸다.
+
 ## 5. 상세 매핑
 
 ### 5.1 place (`PlaceDetail`)
 
-- `place_kind` ∈ `heritage_site` / `natural_heritage`(명승 15·천연기념물 16) /
+- `place_kind` ∈ `heritage_site` / `natural_heritage`(명승 15·천연기념물 16·시도자연유산 55) /
   `intangible_heritage_venue`(무형유산 17·22·80)
 - 종목코드는 국가유산청 목록 응답의 `ccmaName`을 따른다. 15는 명승, 16은 천연기념물, 31은 문화유산자료다.
   두 코드를 바꿔 읽어 적재한 행은 다음 정기 수집에서 분류와 `place_kind`를 고친다. Feature 번호는 그대로다.
