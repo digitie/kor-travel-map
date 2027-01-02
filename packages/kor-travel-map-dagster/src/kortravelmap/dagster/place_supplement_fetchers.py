@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
+import importlib
 from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from kortravelmap.core.place_supplement import SupplementItem
 from kortravelmap.infra.outbound_http import (
@@ -70,7 +71,7 @@ class SupplementSourceIncomplete(RuntimeError):
 async def fetch_supplement_heritage_boundaries(
     settings: KorTravelMapSettings,
 ) -> list[SupplementItem]:
-    from krheritage import HeritageClient
+    HeritageClient = cast(Any, importlib.import_module("krheritage")).HeritageClient
 
     async with (
         _travel_transport(KRHERITAGE_CALL_TARGET) as logged,
@@ -82,7 +83,7 @@ async def fetch_supplement_heritage_boundaries(
 async def fetch_supplement_palace_buildings(
     settings: KorTravelMapSettings,
 ) -> list[SupplementItem]:
-    from krheritage import HeritageClient
+    HeritageClient = cast(Any, importlib.import_module("krheritage")).HeritageClient
 
     buildings: list[Any] = []
     async with (
@@ -98,7 +99,7 @@ async def fetch_supplement_palace_buildings(
 
 
 async def _file_rows(slug: str) -> list[Mapping[str, Any]]:
-    from datagokr import DataGoKrClient
+    DataGoKrClient = cast(Any, importlib.import_module("datagokr")).DataGoKrClient
 
     async with (
         _travel_transport(DATAGOKR_CALL_TARGET) as logged,
@@ -126,7 +127,7 @@ async def fetch_supplement_barrier_free_hotels(
 
 
 async def fetch_supplement_city_tours(settings: KorTravelMapSettings) -> list[SupplementItem]:
-    from datagokr import DataGoKrClient
+    DataGoKrClient = cast(Any, importlib.import_module("datagokr")).DataGoKrClient
 
     async with (
         _travel_transport(DATAGOKR_CALL_TARGET) as logged,
@@ -148,7 +149,7 @@ async def _tour_rows(
     before_call: BeforeCall | None,
 ) -> list[dict[str, Any]]:
     """목록 하나를 끝까지 받는다. 선언한 수와 받은 수가 다르면 멈춘다."""
-    from visitkorea import TourApiNoDataError
+    TourApiNoDataError = cast(Any, importlib.import_module("visitkorea")).TourApiNoDataError
 
     rows: list[dict[str, Any]] = []
     for page_no in range(1, _MAX_PAGES + 1):
@@ -184,7 +185,7 @@ async def fetch_supplement_barrier_free(
 
     하루 몫이나 한 번의 몫을 다 쓰면 거기서 멈추고 받은 만큼만 더한다. 목록은 늘 끝까지 받는다.
     """
-    from visitkorea import TourApiHubClient
+    TourApiHubClient = cast(Any, importlib.import_module("visitkorea")).TourApiHubClient
 
     details: dict[str, Mapping[str, Any]] = {}
     images: dict[str, Sequence[Mapping[str, Any]]] = {}
@@ -226,7 +227,7 @@ async def fetch_supplement_concentration(
     settings: KorTravelMapSettings, *, before_call: BeforeCall | None = None
 ) -> list[SupplementItem]:
     """시군구마다 앞으로 30일의 집중률 예측을 받는다."""
-    from visitkorea import TourApiHubClient
+    TourApiHubClient = cast(Any, importlib.import_module("visitkorea")).TourApiHubClient
 
     items: list[SupplementItem] = []
     async with (
@@ -262,7 +263,7 @@ async def fetch_supplement_concentration(
 
 async def fetch_supplement_encyclopedia(settings: KorTravelMapSettings) -> list[SupplementItem]:
     """민족문화대백과 목록 전체. 장소마다 검색하지 않고 한 번에 받아 앱에서 맞춘다."""
-    from enckc import EnckcClient
+    EnckcClient = cast(Any, importlib.import_module("enckc")).EnckcClient
 
     key = effective_credential(settings, "enckc_api_key")
     if key is None:
@@ -285,7 +286,7 @@ async def fetch_supplement_encyclopedia(settings: KorTravelMapSettings) -> list[
 
 
 async def fetch_supplement_spot100(settings: KorTravelMapSettings) -> list[SupplementItem]:
-    from visitkorea import fetch_spot100_places
+    fetch_spot100_places = cast(Any, importlib.import_module("visitkorea")).fetch_spot100_places
 
     async with _travel_transport(VISITKOREA_CALL_TARGET) as logged:
         return spot100_items(await fetch_spot100_places(http_transport=logged))

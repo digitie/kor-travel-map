@@ -2545,7 +2545,7 @@ def _travel_transport(target: str) -> _TravelTransport:
 
 
 async def fetch_datagokr_river_museums(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
-    from datagokr import DataGoKrClient
+    DataGoKrClient = cast(Any, importlib.import_module("datagokr")).DataGoKrClient
 
     async with (
         _travel_transport(DATAGOKR_CALL_TARGET) as logged,
@@ -2556,7 +2556,7 @@ async def fetch_datagokr_river_museums(settings: KorTravelMapSettings) -> AsyncI
 
 
 async def fetch_datagokr_visiting_breweries(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
-    from datagokr import DataGoKrClient
+    DataGoKrClient = cast(Any, importlib.import_module("datagokr")).DataGoKrClient
 
     async with (
         _travel_transport(DATAGOKR_CALL_TARGET) as logged,
@@ -2568,7 +2568,7 @@ async def fetch_datagokr_visiting_breweries(settings: KorTravelMapSettings) -> A
 
 async def _standard_tourism_rows(key: str) -> AsyncIterator[Any]:
     """표준데이터 공개 파일의 원천 행. 키가 필요 없다."""
-    from datagokr import DataGoKrClient
+    DataGoKrClient = cast(Any, importlib.import_module("datagokr")).DataGoKrClient
 
     async with (
         _travel_transport(DATAGOKR_CALL_TARGET) as logged,
@@ -2600,7 +2600,7 @@ async def fetch_standard_local_heritages(settings: KorTravelMapSettings) -> Asyn
 
 async def fetch_mois_public_restrooms(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
     """공중화장실 공개 파일. 키가 필요 없다."""
-    from mois import LocalDataFileClient
+    LocalDataFileClient = cast(Any, importlib.import_module("mois")).LocalDataFileClient
 
     async with (
         _travel_transport(MOIS_CALL_TARGET) as logged,
@@ -2612,7 +2612,7 @@ async def fetch_mois_public_restrooms(settings: KorTravelMapSettings) -> AsyncIt
 
 async def fetch_mcst_culture_events(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
     """한 달 전부터 반년 뒤까지의 공연·전시. 실제 응답은 아직 확인하지 못했다(활용신청 전)."""
-    from mcst.culture_info import CultureInfoClient
+    CultureInfoClient = cast(Any, importlib.import_module("mcst.culture_info")).CultureInfoClient
 
     secret = effective_credential(settings, "data_go_kr_service_key")
     if secret is None:
