@@ -549,6 +549,7 @@ async def _iter_krheritage_details(
     budget: upstream_retry.RetryBudget | None = None,
     with_images: bool = False,
     on_total: Callable[[int], None] | None = None,
+    on_cancelled: Callable[[str], None] | None = None,
 ) -> AsyncGenerator[Any]:
     """국가유산 종목코드 하나의 상세(detail) record를 전부 yield한다.
 
@@ -619,6 +620,8 @@ async def _iter_krheritage_details(
             continue
         if is_cancelled_heritage(summary):
             cancelled += 1
+            if on_cancelled is not None:
+                on_cancelled(key.natural_key)
             continue
         # detail은 record당 정확히 1 HTTP다(이 파일 위쪽 docstring과
         # `krheritage_max_items_per_run`이 같은 사실에 기대고 있다). 목록
@@ -725,6 +728,8 @@ class KrHeritageKindRecords:
     failed: tuple[KrHeritageDetailUnavailable, ...]
     not_visitable: int
     """찾아갈 자리가 없어 싣지 않은 유물·문서 수."""
+    cancelled: frozenset[str] = frozenset()
+    """목록에서 지정이 해제되었다고 밝힌 유산의 적재 자연키."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -757,6 +762,7 @@ async def _fetch_krheritage_kind(
     seen: set[str] = set()
     records: list[Any] = []
     failed: list[KrHeritageDetailUnavailable] = []
+    cancelled: set[str] = set()
     not_visitable = 0
 
     def _declare(count: int) -> None:
@@ -774,6 +780,7 @@ async def _fetch_krheritage_kind(
                 ),
                 with_images=with_images,
                 on_total=_declare,
+                on_cancelled=cancelled.add,
             )
         ) as details:
             async for record in details:
@@ -799,7 +806,9 @@ async def _fetch_krheritage_kind(
             await client.aclose()
         finally:
             await aclose_outbound_transport(provider_transport)
-    return KrHeritageKindRecords(tuple(records), tuple(failed), not_visitable)
+    return KrHeritageKindRecords(
+        tuple(records), tuple(failed), not_visitable, frozenset(cancelled) - seen
+    )
 
 
 def fetch_mois_license_records(

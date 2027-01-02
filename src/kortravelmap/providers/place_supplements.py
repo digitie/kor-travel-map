@@ -411,7 +411,11 @@ def barrier_free_items(
 
 
 def concentration_items(rows: Iterable[Mapping[str, Any]]) -> list[SupplementItem]:
-    """집중률 행(장소×날짜) → 장소마다 한 건. 첫 예측일을 기준일로 둔다."""
+    """집중률 행(장소×날짜) → 장소마다 한 건. 첫 예측일을 기준일로 둔다.
+
+    한 시군구에 이름이 같은 관광지가 둘이면 같은 날이 두 번 온다. 원천에 둘을 가를 값이 없어 예측을
+    비우고 ``is_shared_name``으로 남긴다.
+    """
     groups: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
     for row in rows:
         code, name = _text(row.get("signguCd")), _text(row.get("tAtsNm"))
@@ -427,15 +431,19 @@ def concentration_items(rows: Iterable[Mapping[str, Any]]) -> list[SupplementIte
                 forecast[day] = float(rate)
         if not forecast:
             continue
+        is_shared = len({_text(row.get("baseYmd")) for row in members}) < len(members)
         items.append(
             SupplementItem(
                 source_key=f"{code}:{name}",
                 title=name,
-                payload={
+                payload={}
+                if is_shared
+                else {
                     "forecast": [
                         {"date": day.isoformat(), "rate": forecast[day]} for day in sorted(forecast)
                     ]
                 },
+                is_shared_name=is_shared,
                 names=(name,),
                 sido=_text(members[0].get("areaNm")),
                 sigungu=_text(members[0].get("signguNm")),

@@ -421,9 +421,9 @@ def _address(
     )
 
 
-def _heritage(kind: str, name: str) -> _HeritageItem:
+def _heritage(kind: str, name: str, number: int = 1) -> _HeritageItem:
     return _HeritageItem(
-        key=_HeritageKey(ccba_kdcd=kind, ccba_asno="0000010000000", ccba_ctcd="37"),
+        key=_HeritageKey(ccba_kdcd=kind, ccba_asno=f"{number:06d}0000000", ccba_ctcd="37"),
         name_ko=name,
         category="시험 종목",
         longitude=Decimal("129.349"),
@@ -462,12 +462,14 @@ async def test_two_heritage_collections_leave_each_other_alone(
 
     fetched: list[str] = []
 
-    def sources(broken: str | None) -> list[KrHeritageKindSource]:
+    def sources(
+        broken: str | None, error: type[Exception] = ValueError
+    ) -> list[KrHeritageKindSource]:
         def source(kind: str) -> KrHeritageKindSource:
             async def fetch() -> KrHeritageKindRecords:
                 fetched.append(kind)
                 if kind == broken:
-                    raise ValueError("지어낸 오류")
+                    raise error("지어낸 오류")
                 return KrHeritageKindRecords((_heritage(kind, f"가상 유산 {kind}"),), (), 0)
 
             return KrHeritageKindSource(kind, fetch)
@@ -478,7 +480,7 @@ async def test_two_heritage_collections_leave_each_other_alone(
         await _run_asset(
             run_feature_place_krheritage_extended_heritages,
             map_client,
-            krheritage_extended_kinds=sources("79"),
+            krheritage_extended_kinds=sources("79", TimeoutError),
         )
     assert fetched == list(EXTENDED_HERITAGE_KINDS)
     rows = await _heritage_rows(migrated_engine)
@@ -508,3 +510,59 @@ async def test_two_heritage_collections_leave_each_other_alone(
     after = await _heritage_rows(migrated_engine)
     assert after.pop(base_key)[2] == "가상 사적 새 이름"
     assert after == extended
+
+
+async def test_cancelled_heritages_are_retired_one_by_one(
+    map_client: AsyncKorTravelMapClient, migrated_engine: Any
+) -> None:
+    """목록이 해제라고 밝힌 장소만 내린다. 한꺼번에 많으면 그 종목은 건드리지 않는다."""
+    base_key = "13-0000010000000-37"
+    await _run_asset(
+        run_feature_place_krheritage_items,
+        map_client,
+        krheritage_items=[_heritage("13", "가상 사적")],
+    )
+
+    def sources(cancelled: set[int], missing: set[int] = frozenset()) -> list[Any]:  # type: ignore[assignment]
+        def source(kind: str) -> KrHeritageKindSource:
+            async def fetch() -> KrHeritageKindRecords:
+                gone = cancelled if kind == "55" else set()
+                return KrHeritageKindRecords(
+                    tuple(
+                        _heritage(kind, f"가상 유산 {kind}-{number}", number)
+                        for number in range(1, 13)
+                        if number not in gone | missing
+                    ),
+                    (),
+                    0,
+                    frozenset({base_key} | {f"{kind}-{n:06d}0000000-37" for n in gone}),
+                )
+
+            return KrHeritageKindSource(kind, fetch)
+
+        return [source(kind) for kind in EXTENDED_HERITAGE_KINDS]
+
+    async def load(found: list[Any]) -> dict[str, tuple[Any, ...]]:
+        await _run_asset(
+            run_feature_place_krheritage_extended_heritages,
+            map_client,
+            krheritage_extended_kinds=found,
+        )
+        return await _heritage_rows(migrated_engine)
+
+    def retired(rows: dict[str, tuple[Any, ...]]) -> set[str]:
+        return {key for key, row in rows.items() if row[3] != "active"}
+
+    first = await load(sources(set()))
+    assert len(first) == 1 + 12 * len(EXTENDED_HERITAGE_KINDS)
+    assert retired(first) == set()
+
+    # 3번은 해제되었고, 5번은 말없이 빠졌다.
+    second = await load(sources({3}, {5}))
+    assert retired(second) == {"55-0000030000000-37"}
+    assert second[base_key] == first[base_key]
+
+    # 저장된 열한 곳 가운데 두 곳이 한꺼번에 해제되면 멈춘다.
+    with pytest.raises(Failure, match="55"):
+        await load(sources({3, 7, 8}))
+    assert retired(await _heritage_rows(migrated_engine)) == {"55-0000030000000-37"}

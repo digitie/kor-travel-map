@@ -74,8 +74,12 @@ def test_local_heritage_skips_what_is_intangible_movable_or_designated_elsewhere
     }
 
 
-def _designated(name: str, sigungu: str, number: int, link: str = "") -> Any:
+def _designated(
+    name: str, sigungu: str, number: int, link: str = "", at: tuple[float, float] = (0, 0)
+) -> Any:
     return SimpleNamespace(
+        longitude=at[0],
+        latitude=at[1],
         name_ko=name,
         sigungu=sigungu,
         key=SimpleNamespace(ccba_asno=f"{number:06d}0000000"),
@@ -110,6 +114,28 @@ def test_local_heritage_skips_what_the_heritage_service_already_lists() -> None:
         ("효열비", "경상북도 가상시 가상로 1"),
     ]
     assert selection.excluded_kinds == {"국가유산청 목록에 있는 지정 유산": 3}
+
+
+def test_common_names_far_apart_are_different_places() -> None:
+    """재실 이름은 한 시군구에서도 겹친다. 하나뿐인 이름은 점이 멀어도 같은 곳이다."""
+    designated = DesignatedHeritages(
+        [
+            _designated("가상 영모각", "가상시", 1, at=(129.3, 36.1)),
+            _designated("먼 영모각", "먼군", 2, at=(128.0, 36.0)),
+            _designated("모름 영모각", "모름군", 3),
+            _designated("가상 하늘산성", "가상시", 4, at=(129.3, 36.1)),
+        ]
+    )
+    rows = [
+        _heritage(RELICS_NM="영모각", APPN_NO="", LNMADR="경상북도 가상시 산리 1"),
+        _heritage(RELICS_NM="영모각", APPN_NO="", LONGITUDE="129.301"),
+        _heritage(RELICS_NM="영모각", APPN_NO="", RDNMADR="경상북도 모름군 모름로 1"),
+        _heritage(RELICS_NM="하늘산성", APPN_NO=""),
+    ]
+    selection = select_tourism_place_rows("datagokr_local_heritages", rows, designated=designated)
+    assert [(row.name, row.legal) for row, _ in selection.rows] == [
+        ("영모각", "경상북도 가상시 산리 1")
+    ]
 
 
 def test_movable_relics_are_skipped_but_sites_named_after_relics_stay() -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 from typing import Any
@@ -546,3 +547,10 @@ def test_encyclopedia_uses_the_heritage_link_number_when_present() -> None:
     )
     assert item.source_id == "1331101170000"
     assert item.names == ()
+
+
+def test_a_name_shared_by_two_places_in_the_source_is_ambiguous() -> None:
+    place = _place("a", "가나공원", "강원특별자치도 원주시 가로 1")
+    item = replace(_item(names=("가나공원",), sido="강원", sigungu="원주"), is_shared_name=True)
+    match = match_supplement(item, by_source_id=(), by_name=[place], proofs=("region",))
+    assert (match.state, match.reason) == ("ambiguous", "same_name_in_source")

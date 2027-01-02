@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -29,7 +30,11 @@ _DriftError.__module__ = "krheritage.exceptions"
 
 
 def _install(
-    monkeypatch: pytest.MonkeyPatch, *, total: int, broken: set[int] = frozenset()  # type: ignore[assignment]
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    total: int,
+    broken: Collection[int] = (),
+    cancelled: Collection[int] = (),
 ) -> list[str]:
     asked: list[str] = []
 
@@ -38,7 +43,13 @@ def _install(
         key = SimpleNamespace(
             ccba_kdcd=kind, ccba_asno=number, ccba_ctcd="11", natural_key=f"{kind}-{number}-11"
         )
-        return SimpleNamespace(key=key, name_ko=f"가상 {index}", longitude=127.0, latitude=37.0)
+        return SimpleNamespace(
+            key=key,
+            name_ko=f"가상 {index}",
+            longitude=127.0,
+            latitude=37.0,
+            ccbaCncl="Y" if index in cancelled else "N",
+        )
 
     class Search:
         async def list(self, *, page_size: int, page: int, ccba_kdcd: str) -> Any:
@@ -85,6 +96,15 @@ async def test_failure_limit_follows_the_size_of_the_kind(monkeypatch: pytest.Mo
     with pytest.raises(KrHeritageDetailOutage) as caught:
         await _sources()["24"].fetch()
     assert len(caught.value.failed) == 3
+
+
+async def test_cancelled_designations_are_reported_without_asking_for_details(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install(monkeypatch, total=100, cancelled={3, 4})
+    found = await _sources()["24"].fetch()
+    assert found.cancelled == {"24-0003-11", "24-0004-11"}
+    assert len(found.records) == 98
 
 
 def _stored(kind: str, *, days: int) -> Any:

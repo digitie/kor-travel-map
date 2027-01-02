@@ -88,6 +88,8 @@ class SupplementItem:
     """다른 이름. 제 이름으로 못 찾고 시군구까지 같을 때만 쓴다."""
     is_vanished: bool = False
     """지금은 없는 곳(절터 등). 같은 이름의 지금 시설에 붙이지 않는다."""
+    is_shared_name: bool = False
+    """원천의 한 시군구에 이름이 같은 곳이 둘 이상이다. 어느 곳인지 몰라 붙이지 않는다."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,6 +287,10 @@ def match_supplement(
     제 이름으로 먼저 맞춘다. 별칭은 제 이름으로 맞는 곳이 없고 시군구까지 같을 때만 쓴다 — 한라산의
     별칭 영주산은 서귀포에 있는 다른 산의 이름이다.
     """
+    if item.is_shared_name:
+        return SupplementMatch(
+            "ambiguous", (), "same_name_in_source", {"rule": SUPPLEMENT_MATCH_RULE}
+        )
     if "source_id" in proofs and item.source_id is not None and by_source_id:
         return _decide(by_source_id, method="source_id", by_name=len(by_source_id))
     others = [proof for proof in proofs if proof != "source_id"]

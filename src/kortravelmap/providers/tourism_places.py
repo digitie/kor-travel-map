@@ -23,7 +23,8 @@ from typing import Any, Final
 from kortravelmap.category import PlaceCategoryCode
 from kortravelmap.core.curation_address import parse_address_hint
 from kortravelmap.core.ids import make_payload_hash
-from kortravelmap.core.theme_attach import normalize_place_name
+from kortravelmap.core.place_supplement import WIDE_SITE_RADIUS_M
+from kortravelmap.core.theme_attach import haversine_m, normalize_place_name
 from kortravelmap.core.venue_match import sigungu_root
 from kortravelmap.dto import FeatureBundle
 from kortravelmap.geocoding import AddressGeocoder, AddressResolver, ReverseGeocoder
@@ -266,7 +267,7 @@ class DesignatedHeritages:
 
     def __init__(self, summaries: Iterable[Any]) -> None:
         self._links: set[str] = set()
-        self._names: set[tuple[str, str]] = set()
+        self._names: dict[str, dict[str, list[_Point | None]]] = {}
         self._numbers: dict[tuple[int, str], list[str]] = {}
         self.size = 0
         for item in summaries:
@@ -277,16 +278,23 @@ class DesignatedHeritages:
                 self._links.add(str(link))
             if sigungu is None or not name:
                 continue
+            point = _point(getattr(item, "longitude", None), getattr(item, "latitude", None))
             bare = name.partition(" ")[2]
             for each in filter(None, (name, bare)):
-                self._names.add((normalize_place_name(each).core, sigungu))
+                places = self._names.setdefault(normalize_place_name(each).core, {})
+                places.setdefault(sigungu, []).append(point)
             number = int((item.key.ccba_asno or "0")[:6])
             self._numbers.setdefault((number, sigungu), []).extend(
                 filter(None, (_letters(name), _letters(bare)))
             )
 
     def __contains__(self, row: object) -> bool:
-        """포털 연계번호가 목록에 있거나, 시군구가 같고 이름이나 지정번호가 맞는 행인가."""
+        """포털 연계번호가 목록에 있거나, 시군구가 같고 이름이나 지정번호가 맞는 행인가.
+
+        여러 시군구에 있는 이름(영모재·추원재)은 한 시군구에서도 겹친다. 그런 이름은 둘 다 좌표가
+        있으면 거리도 본다. 하나뿐인 이름은 좌표가 어긋나도 같은 곳이다 — 박물관에 옮긴 유물이나
+        산성처럼 기관마다 점이 멀다.
+        """
         if not isinstance(row, Mapping):
             return False
         link = re.search(r"ccbaCpno=(\d{13})", str(row.get("PIC_INFO") or ""))
@@ -294,13 +302,15 @@ class DesignatedHeritages:
             return True
         name = _text(row.get("RELICS_NM")) or ""
         letters = _letters(name)
+        here = _point(row.get("LONGITUDE"), row.get("LATITUDE"))
+        places = self._names.get(normalize_place_name(name).core, {})
         number = re.search(r"\d+", str(row.get("APPN_NO") or ""))
         for column in ("RDNMADR", "LNMADR", "INSTT_NM"):
             hint = parse_address_hint(_text(row.get(column)) or "")
             sigungu = sigungu_root(hint.sigungu) if hint is not None else None
             if sigungu is None:
                 continue
-            if (normalize_place_name(name).core, sigungu) in self._names:
+            if any(len(places) == 1 or _is_near(here, there) for there in places.get(sigungu, ())):
                 return True
             # 번호가 같으면 "은행나무"와 "영월 하송리 은행나무"처럼 한쪽이 다른
             # 쪽을 담기만 해도 같다.
@@ -309,6 +319,21 @@ class DesignatedHeritages:
                     if letters in other or (len(other) >= 3 and other in letters):
                         return True
         return False
+
+
+_Point = tuple[float, float]
+
+
+def _point(longitude: Any, latitude: Any) -> _Point | None:
+    """좌표. 비었거나 국내가 아니면 없는 것으로 본다(목록은 모르는 좌표를 0으로 적는다)."""
+    lon, lat = _number(longitude), _number(latitude)
+    if lon is None or lat is None or _coordinate_or_none(lon, lat) is None:
+        return None
+    return lon, lat
+
+
+def _is_near(one: _Point | None, other: _Point | None) -> bool:
+    return one is None or other is None or haversine_m(*one, *other) <= WIDE_SITE_RADIUS_M
 
 
 def _letters(name: str) -> str:

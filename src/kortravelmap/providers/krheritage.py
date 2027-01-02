@@ -117,6 +117,7 @@ __all__ = [
     "HERITAGE_CLASSIFIED_KINDS",
     "HERITAGE_MARKER_COLOR",
     "HERITAGE_NAME_NORMALIZER_REVISION",
+    "HERITAGE_SOURCE_ENTITY_TYPE",
 ]
 
 
@@ -129,6 +130,7 @@ DATASET_KEY_EXTENDED_HERITAGE: Final[str] = "krheritage_extended_heritages"
 DATASET_KEY_EVENT: Final[str] = "krheritage_event_list"
 
 _HERITAGE_ENTITY_TYPE: Final[str] = "heritage"
+HERITAGE_SOURCE_ENTITY_TYPE: Final[str] = _HERITAGE_ENTITY_TYPE
 _EVENT_ENTITY_TYPE: Final[str] = "heritage_event"
 EVENT_SOURCE_ENTITY_TYPE: Final[str] = _EVENT_ENTITY_TYPE
 """행사 ``SourceRecord.source_entity_type`` — 적재 asset의 retire 범위 지정에 쓴다."""
@@ -172,15 +174,17 @@ _KDCD_NATURAL_LANDSCAPE: Final[frozenset[str]] = frozenset(
     {_KDCD_NATURAL_MONUMENT, _KDCD_LOCAL_NATURAL}
 )
 EXTENDED_HERITAGE_KINDS: Final[Mapping[str, str]] = {
-    "18": "국가민속문화유산",
-    "79": "국가등록유산",
-    "21": "시도유형문화유산",
-    "23": "시도기념물",
-    "24": "시도민속문화유산",
-    "31": "문화유산자료",
     _KDCD_LOCAL_NATURAL: "시도자연유산",
+    "18": "국가민속문화유산",
+    "24": "시도민속문화유산",
+    "79": "국가등록유산",
+    "23": "시도기념물",
+    "31": "문화유산자료",
+    "21": "시도유형문화유산",
 }
-"""따로 된 자료(:data:`DATASET_KEY_EXTENDED_HERITAGE`)로 받는 종목과 이름. 받는 순서이기도 하다.
+"""따로 된 자료(:data:`DATASET_KEY_EXTENDED_HERITAGE`)로 받는 종목과 이름.
+
+받는 순서이기도 하다. 작은 종목이 앞이라 시간 안에 많은 종목을 끝낸다.
 
 책·그림·불상처럼 찾아갈 자리가 없는 것이 많아 상세의 유형분류로 거른다. 먼저 받던 종목은 저장된
 장소가 바뀌지 않게 거르지 않는다.

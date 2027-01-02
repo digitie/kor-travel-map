@@ -4,7 +4,8 @@
 범위를 모두 나눈다. 1만 2천여 건이라 종목마다 받고 바로 저장한다.
 
 - 한 종목의 실패는 그 종목만 막는다. 나머지 종목을 저장한 뒤 실행을 실패로 끝낸다.
-- 원천이나 지오코더가 잠시 답하지 않으면 남은 종목도 같으므로 거기서 멈춘다.
+- 나중에 지정이 해제된 유산은 목록이 해제라고 밝힌 것만 내린다. 목록을 끝까지 받은 종목에서만 한다.
+- 일시 오류도 그 종목만 건너뛴다. 세 종목이 잇달아 그러면 남은 종목도 같으므로 거기서 멈춘다.
 - 다시 실행하면 최근에 실은 종목을 건너뛰고 남은 종목부터 받는다. 모두 실었으면 처음부터
   다시 받는다.
 """
@@ -17,6 +18,7 @@ from kortravelmap.dto.geo_dataset import GeoApplied
 from kortravelmap.providers.krheritage import (
     DATASET_KEY_EXTENDED_HERITAGE,
     EXTENDED_HERITAGE_KINDS,
+    HERITAGE_SOURCE_ENTITY_TYPE,
     PROVIDER_NAME,
     heritage_items_to_bundles,
 )
@@ -26,6 +28,7 @@ from dagster import AssetExecutionContext, Failure, asset
 
 from .assets import (
     _COMMON_RESOURCE_KEYS,
+    _STANDARD_RETIRE_RATIO_ENV,
     FEATURE_LOAD_RETRY_POLICY,
     GEO_HEAVY_POOL,
     _address_geocoder,
@@ -42,6 +45,7 @@ from .assets import (
 from .etl import DagsterFeatureLoadResult, _add_output_metadata
 from .feature_operation_tracking import run_tracked_feature_asset
 from .mcst_features import _retryable_load_failure
+from .place_supplement_fetchers import OUTAGE_STREAK
 from .provider_fetchers import (
     KrHeritageDetailOutage,
     KrHeritageDetailUnavailable,
@@ -50,6 +54,7 @@ from .provider_fetchers import (
 )
 from .quota_exhaustion import quota_exhaustion_cause
 from .run_deadline import run_deadline
+from .standard_snapshot_guards import check_snapshot_retirement, refuse_unsafe_retirement
 from .upstream_transient import is_transient_upstream_failure
 
 if TYPE_CHECKING:
@@ -93,16 +98,56 @@ def _is_temporary(exc: Exception) -> bool:
     return is_transient_upstream_failure(exc) or _retryable_load_failure(exc)
 
 
+async def _retire_cancelled(
+    context: AssetExecutionContext,
+    client: AsyncKorTravelMapClient,
+    kind_code: str,
+    cancelled: frozenset[str],
+    active: frozenset[str],
+) -> int:
+    """지정이 해제된 장소를 내린다. 상한 비율을 넘으면 그 종목을 저장하지 않고 멈춘다."""
+    of_kind = {key for key in active if key.startswith(f"{kind_code}-")}
+    gone = of_kind & cancelled
+    if not gone:
+        return 0
+    label = EXTENDED_HERITAGE_KINDS[kind_code]
+    refuse_unsafe_retirement(
+        check_snapshot_retirement(
+            dict.fromkeys(of_kind),
+            of_kind - gone,
+            (),
+            max_absent_ratio=KorTravelMapSettings().standard_retire_max_absent_ratio,
+        ),
+        label=f"{label}({kind_code}) 지정 해제",
+        env_name=_STANDARD_RETIRE_RATIO_ENV,
+    )
+    retired = await client.retire_features_by_source(
+        provider=PROVIDER_NAME,
+        dataset_key=DATASET_KEY_EXTENDED_HERITAGE,
+        source_entity_type=HERITAGE_SOURCE_ENTITY_TYPE,
+        source_entity_ids=gone,
+    )
+    context.log.info(
+        f"{label}({kind_code}): 지정이 해제된 {len(gone)}건 가운데 {retired}곳을 내렸다"
+    )
+    return retired
+
+
 async def _load_kind(
     context: AssetExecutionContext,
     client: AsyncKorTravelMapClient,
     source: KrHeritageKindSource,
     fetched_at: datetime,
-) -> tuple[DagsterFeatureLoadResult, tuple[KrHeritageDetailUnavailable, ...]]:
+    active: frozenset[str],
+) -> tuple[DagsterFeatureLoadResult, tuple[KrHeritageDetailUnavailable, ...], int]:
     label = EXTENDED_HERITAGE_KINDS[source.kind_code]
     found = await source.fetch()
     if not found.records:
         raise ValueError(f"{label}({source.kind_code}): 실을 행이 0건이다")
+    # 저장보다 먼저 한다. 저장하고 나면 받은 종목으로 보여 다음 달까지 다시 오지 않는다.
+    retired = await _retire_cancelled(
+        context, client, source.kind_code, found.cancelled, active
+    )
     bundles = await _transform_reusing_geo(
         context,
         heritage_items_to_bundles,
@@ -112,7 +157,8 @@ async def _load_kind(
         address_geocoder=_address_geocoder(context),
         include_unverified_images=KorTravelMapSettings().allow_unverified_heritage_images,
     )
-    # 원천에서 빠진 장소는 내리지 않는다(국가유산 본체와 같다). 상세를 못 받은 곳도 그대로 남는다.
+    # 말없이 목록에서 빠진 장소는 내리지 않는다(국가유산 본체와 같다).
+    # 상세를 못 받은 곳도 그대로 남는다.
     result = await _load(
         context,
         provider=PROVIDER_NAME,
@@ -129,7 +175,7 @@ async def _load_kind(
         f"{label}({source.kind_code}): {len(bundles)}곳을 실었다 · 찾아갈 자리가 없는 유물 "
         f"{found.not_visitable}건 · 상세를 못 받은 곳 {len(found.failed)}건"
     )
-    return result, found.failed
+    return result, found.failed, retired
 
 
 async def run_feature_place_krheritage_extended_heritages(
@@ -145,6 +191,9 @@ async def run_feature_place_krheritage_extended_heritages(
         provider=PROVIDER_NAME, dataset_key=DATASET_KEY_EXTENDED_HERITAGE
     )
     pending, skipped = _pending_kinds(stored, fetched_at)
+    active = frozenset(
+        record.source_entity_id for record in stored if record.withdrawn_at is None
+    )
     sources: dict[str, KrHeritageKindSource] = {
         source.kind_code: source
         for source in await _record_list(context, "krheritage_extended_kinds")
@@ -154,29 +203,36 @@ async def run_feature_place_krheritage_extended_heritages(
     unavailable: list[KrHeritageDetailUnavailable] = []
     failures: dict[str, Exception] = {}
     stopped: str | None = None
+    outages = retired = 0
     for kind in pending:
+        if outages >= OUTAGE_STREAK:
+            stopped = "원천이나 지오코더가 잠시 답하지 않는다"
+            break
         if time.monotonic() > deadline:
             stopped = "실행 시간이 다 됐다"
             break
         try:
-            result, missing = await _load_kind(context, client, sources[kind], fetched_at)
+            result, missing, gone = await _load_kind(
+                context, client, sources[kind], fetched_at, active
+            )
         except Exception as exc:
             if quota_exhaustion_cause(exc) is not None:
                 raise
             context.log.error(f"{EXTENDED_HERITAGE_KINDS[kind]}({kind}): 저장하지 못했다 — {exc}")
             failures[kind] = exc
-            if _is_temporary(exc):
-                stopped = "원천이나 지오코더가 잠시 답하지 않는다"
-                break
+            outages = outages + 1 if _is_temporary(exc) else 0
             continue
+        outages = 0
         total = result if total is None else total.merge(result)
         loaded.append(kind)
+        retired += gone
         unavailable.extend(missing)
     left = [kind for kind in pending if kind not in loaded]
     metadata: dict[str, Any] = {
         "kinds_loaded": ", ".join(loaded),
         "kinds_already_loaded": ", ".join(skipped),
         "kinds_left": ", ".join(left),
+        "cancelled_retired": retired,
         **_krheritage_detail_failure_metadata(unavailable),
     }
     if left:

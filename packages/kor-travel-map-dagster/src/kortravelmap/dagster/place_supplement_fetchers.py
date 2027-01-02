@@ -3,8 +3,9 @@
 파일이나 목록 하나로 된 자료는 끝까지 받지 못하면 예외로 멈추고, 저장한 행은 그대로 남는다. 장소·
 시군구·쪽마다 따로 부르는 자료는 받은 만큼을 :class:`SupplementBatch`로 돌려준다.
 
-- 하루 몫이 끝났거나 원천이 잠시 답하지 않으면 거기서 멈춘다. 다음 실행이 이어 받는다.
-- 한 곳만의 오류는 건너뛰고 센다. 많으면 받은 것을 저장한 뒤 실행을 실패로 끝낸다.
+- 한 곳의 오류는 일시 오류라도 건너뛰고 센다. 많으면 받은 것을 저장한 뒤 실행을 실패로 끝낸다.
+- 하루 몫이 끝났거나 일시 오류가 잇달아 나면 거기서 멈춘다. 다음 실행이 이어 받는다.
+- 장소와 시군구는 날짜마다 다른 차례로 받는다. 같은 곳에 늘 막히지 않는다.
 
 요청은 실제로 보낼 때마다 ``_travel_transport``가 센다.
 """
@@ -12,11 +13,24 @@
 from __future__ import annotations
 
 import importlib
-from collections.abc import Awaitable, Callable, Collection, Hashable, Mapping
+import time
+from collections import Counter, defaultdict
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Hashable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from functools import partial
+from hashlib import blake2b
 from typing import Any, Final, cast
+from zoneinfo import ZoneInfo
 
 from kortravelmap.core.place_supplement import SupplementItem
 from kortravelmap.infra.outbound_http import (
@@ -70,6 +84,7 @@ __all__ = [
     "fetch_supplement_spot100",
 ]
 
+_KST: Final = ZoneInfo("Asia/Seoul")
 _PAGE_SIZE: Final = 1000
 _MAX_PAGES: Final = 60
 _ENCYCLOPEDIA_PAGE_SIZE: Final = 100
@@ -96,7 +111,7 @@ class SupplementBatch:
     is_complete: bool = True
     """``False``면 목록을 다 받지 못했다. 받은 행만 바꾼다."""
     stopped: str | None = None
-    """일찍 멈춘 까닭. 다음 실행이 이어 받으므로 실패가 아니다."""
+    """일찍 멈춘 까닭. 다음 실행이 이어 받는다."""
     skipped: dict[str, str] = field(default_factory=dict)
     """건너뛴 곳 → 까닭."""
     failure: Exception | None = None
@@ -104,40 +119,82 @@ class SupplementBatch:
 
 
 SKIPPED_MAX: Final = 10
-"""한 번에 건너뛸 수 있는 곳의 수. 넘으면 더 부르지 않는다."""
+"""한 실행에서 건너뛰어도 되는 곳의 수. 넘으면 받은 것을 저장한 뒤 실패로 끝낸다. 잇달아 넘으면 응답
+모양이 바뀐 것으로 보고 더 부르지 않는다."""
+OUTAGE_STREAK: Final = 3
+"""일시 오류가 이만큼 잇달아 나면 원천 전체의 장애로 보고 멈춘다."""
+_FETCH_SECONDS: Final = 2_700
+"""받는 데 쓰는 시간. 작업의 상한(1시간)에 걸리면 받은 것도 저장하지 못한다."""
+
+
+def _daily_order[T](values: Iterable[T], key: Callable[[T], str], today: date | None) -> list[T]:
+    """날짜마다 다른 차례. 늘 실패하는 곳이 몰려 있어도 그 뒤가 날마다 막히지 않는다."""
+    day = today or datetime.now(_KST).date()
+    return sorted(values, key=lambda value: blake2b(f"{day}:{key(value)}".encode()).digest())
 
 
 class _Progress:
-    """여러 곳을 차례로 받으며 멈출지, 건너뛸지 정한다."""
+    """여러 곳을 차례로 받으며 건너뛸지, 멈출지 정한다."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, outage_fails: bool = False) -> None:
         self.received = 0
         self.skipped: dict[str, str] = {}
         self.stopped: str | None = None
         self.failure: Exception | None = None
+        self._outage_fails = outage_fails
+        self._outages = 0
+        self._errors = 0
+        self._last_error: Exception | None = None
+        self._deadline = time.monotonic() + _FETCH_SECONDS
 
-    @property
-    def is_over(self) -> bool:
-        return self.stopped is not None or self.failure is not None
+    def walk[T](self, values: Iterable[T]) -> Iterator[T]:
+        """받을 곳을 차례로 준다. 더 받을 곳이 남았는데 멈춰야 하면 까닭을 적고 끝낸다."""
+        for value in values:
+            if self.stopped is not None or self.failure is not None:
+                break
+            if self._errors > SKIPPED_MAX:
+                self.stopped = "오류가 잇달아 난다"
+                break
+            if self._outages >= OUTAGE_STREAK:
+                self._stop_for_outage("원천이 잠시 답하지 않는다")
+                break
+            if time.monotonic() > self._deadline:
+                self._stop_for_outage("받을 시간이 다 됐다")
+                break
+            yield value
+        if self.failure is None and len(self.skipped) > SKIPPED_MAX:
+            self.failure = SupplementManySkipped(
+                f"{len(self.skipped)}곳을 받지 못했다. 첫 오류: {next(iter(self.skipped.items()))}"
+            )
+
+    def _stop_for_outage(self, reason: str) -> None:
+        self.stopped = reason
+        if self._outage_fails or not self.received:
+            self.failure = self._last_error or SupplementSourceIncomplete(reason)
+
+    def succeeded(self) -> None:
+        self.received += 1
+        self._outages = self._errors = 0
 
     def failed(self, key: str, exc: Exception) -> None:
-        """한 곳의 실패를 적는다. 아무것도 받기 전의 공통 오류는 그대로 올린다."""
+        """한 곳의 실패를 적는다. 아무것도 받기 전의 한도 초과와 권한 오류는 그대로 올린다."""
         if isinstance(exc, TourApiDailyBudgetExhausted) or quota_exhaustion_cause(exc) is not None:
+            if not self.received:
+                raise exc
             self.stopped = "하루 몫을 다 썼다"
-        elif is_transient_upstream_failure(exc):
-            self.stopped = "원천이 잠시 답하지 않는다"
-        elif _tourapi_auth_failure(exc) is not None:
-            self.failure = exc
-        else:
-            self.skipped[key] = f"{type(exc).__name__}: {exc}"[:200]
-            if len(self.skipped) > SKIPPED_MAX:
-                self.failure = SupplementManySkipped(
-                    f"{len(self.skipped)}곳을 받지 못했다. 첫 오류: "
-                    f"{next(iter(self.skipped.items()))}"
-                )
             return
-        if not self.received:
-            raise exc
+        if _tourapi_auth_failure(exc) is not None:
+            if not self.received:
+                raise exc
+            self.failure = exc
+            return
+        self.skipped[key] = f"{type(exc).__name__}: {exc}"[:200]
+        self._last_error = exc
+        if is_transient_upstream_failure(exc):
+            self._outages += 1
+        else:
+            self._outages = 0
+            self._errors += 1
 
 
 async def fetch_supplement_heritage_boundaries(
@@ -257,14 +314,14 @@ async def _tour_rows(
     params: Mapping[str, Any],
     *,
     label: str,
-    key: Callable[[Mapping[str, Any]], Hashable],
+    distinct: Callable[[Sequence[Mapping[str, Any]]], int],
     budget: RetryBudget,
     before_call: BeforeCall | None,
 ) -> list[dict[str, Any]]:
     """목록 하나를 끝까지 받는다. 선언한 수와 받은 수가 다르면 멈춘다.
 
-    여러 쪽이면 서로 다른 ``key``의 수로 센다. 받는 사이 목록이 밀리면 한 줄이 두 번 오고 다른 줄이
-    빠지는데, 행 수만 세면 알 수 없다.
+    여러 쪽이면 ``distinct``가 센 서로 다른 행의 수도 본다. 받는 사이 목록이
+    밀리면 한 줄이 두 번 오고 다른 줄이 빠지는데, 행 수만 세면 알 수 없다.
     """
     TourApiNoDataError = cast(Any, importlib.import_module("visitkorea")).TourApiNoDataError
 
@@ -294,7 +351,7 @@ async def _tour_rows(
         rows.extend(dict(row) for row in page.items)
         if len(rows) >= declared or not page.items:
             break
-    received = len(rows) if page_no == 1 else len({key(row) for row in rows})
+    received = len(rows) if page_no == 1 else distinct(rows)
     if received != declared or len(rows) != declared:
         raise SupplementSourceIncomplete(
             f"{label}: 선언 {declared}건, 받은 행 {len(rows)}건, 서로 다른 행 {received}건"
@@ -319,6 +376,30 @@ async def _tour_items(
     return list(page.items)
 
 
+def _distinct(
+    key: Callable[[Mapping[str, Any]], Hashable],
+) -> Callable[[Sequence[Mapping[str, Any]]], int]:
+    return lambda rows: len({key(row) for row in rows})
+
+
+def _distinct_forecasts(rows: Sequence[Mapping[str, Any]]) -> int:
+    """집중률의 서로 다른 행 수(장소×날짜).
+
+    한 시군구에 이름이 같은 관광지가 둘이면 그 이름의 모든 날짜가 두 번 온다. 목록이 밀려 다시 온
+    행은 몇 날짜만, 값까지 똑같이 겹친다. 뒤의 것만 다시 온 행으로 센다.
+    """
+    places: defaultdict[Any, list[Mapping[str, Any]]] = defaultdict(list)
+    for row in rows:
+        places[row.get("signguCd"), row.get("tAtsNm")].append(row)
+    repeated = 0
+    for members in places.values():
+        days = Counter(row.get("baseYmd") for row in members)
+        values = {(row.get("baseYmd"), row.get("cnctrRate")) for row in members}
+        if min(days.values()) == 1 and len(values) == len(days):
+            repeated += len(members) - len(days)
+    return len(rows) - repeated
+
+
 def _content_id(row: Mapping[str, Any]) -> str:
     return str(row.get("contentid") or "").strip()
 
@@ -329,6 +410,7 @@ async def fetch_supplement_barrier_free(
     known_ids: Collection[str],
     previous: Mapping[str, Mapping[str, Any]],
     before_call: BeforeCall | None = None,
+    today: date | None = None,
 ) -> SupplementBatch:
     """무장애 목록 전량과, Map에 있는 장소 가운데 새로 생기거나 바뀐 곳의 상세·사진.
 
@@ -352,7 +434,7 @@ async def fetch_supplement_barrier_free(
             "barrierFreeList2",
             {},
             label="무장애 목록",
-            key=_content_id,
+            distinct=_distinct(_content_id),
             budget=budget,
             before_call=before_call,
         )
@@ -367,7 +449,8 @@ async def fetch_supplement_barrier_free(
                 != str(row.get("modifiedtime") or "").strip()
             )
         ]
-        for row in targets[:BARRIER_FREE_DETAILS_PER_RUN]:
+        todays = _daily_order(targets, _content_id, today)[:BARRIER_FREE_DETAILS_PER_RUN]
+        for row in progress.walk(todays):
             content_id = _content_id(row)
             try:
                 detail, images = [
@@ -386,10 +469,8 @@ async def fetch_supplement_barrier_free(
                 )
             except Exception as exc:  # noqa: BLE001 — 까닭에 따라 멈추거나 건너뛴다
                 progress.failed(content_id, exc)
-                if progress.is_over:
-                    break
             else:
-                progress.received += 1
+                progress.succeeded()
     empty = [key for key, payload in received.items() if not payload.get("facilities")]
     if len(empty) > max(SKIPPED_MAX, len(received) // 2):
         # 시설 칸 이름이 바뀌었을 수 있다. 받은 것으로 적으면 다시 받지 않게 된다.
@@ -407,13 +488,16 @@ async def fetch_supplement_barrier_free(
 
 
 async def fetch_supplement_concentration(
-    settings: KorTravelMapSettings, *, before_call: BeforeCall | None = None
+    settings: KorTravelMapSettings,
+    *,
+    before_call: BeforeCall | None = None,
+    today: date | None = None,
 ) -> SupplementBatch:
-    """시군구마다 앞으로 30일의 집중률 예측을 받는다."""
+    """시군구마다 앞으로 30일의 집중률 예측을 받는다. 원천 장애로 멈추면 저장한 뒤 실패로 끝낸다."""
     TourApiHubClient = cast(Any, importlib.import_module("visitkorea")).TourApiHubClient
 
     items: list[SupplementItem] = []
-    progress = _Progress()
+    progress = _Progress(outage_fails=True)
     budget = provider_call_retry_budget(settings, expected_calls=300)
     async with (
         _travel_transport(VISITKOREA_CALL_TARGET) as logged,
@@ -427,7 +511,7 @@ async def fetch_supplement_concentration(
             "ldongCode2",
             {"lDongListYn": "Y"},
             label="법정동 코드",
-            key=lambda row: (row.get("lDongRegnCd"), row.get("lDongSignguCd")),
+            distinct=_distinct(lambda row: (row.get("lDongRegnCd"), row.get("lDongSignguCd"))),
             budget=budget,
             before_call=None,
         )
@@ -439,7 +523,7 @@ async def fetch_supplement_concentration(
                 codes.add((area, sigungu if len(sigungu) == 5 else f"{area}{sigungu}"))
         if not codes:
             raise SupplementSourceIncomplete("시군구 코드가 0건이다")
-        for area, sigungu in sorted(codes):
+        for area, sigungu in progress.walk(_daily_order(codes, lambda code: code[1], today)):
             # 시군구마다 바로 묶는다 — 전국 원본 행(수십만)을 한꺼번에 들고 있지 않는다.
             try:
                 rows = await _tour_rows(
@@ -448,20 +532,22 @@ async def fetch_supplement_concentration(
                     "tatsCnctrRatedList",
                     {"areaCd": area, "signguCd": sigungu},
                     label=f"집중률 {sigungu}",
-                    key=lambda row: (row.get("signguCd"), row.get("tAtsNm"), row.get("baseYmd")),
+                    distinct=_distinct_forecasts,
                     budget=budget,
                     before_call=before_call,
                 )
                 items.extend(concentration_items(rows))
             except Exception as exc:  # noqa: BLE001 — 까닭에 따라 멈추거나 건너뛴다
                 progress.failed(sigungu, exc)
-                if progress.is_over:
-                    break
             else:
-                progress.received += 1
+                progress.succeeded()
+    if progress.failure is not None and not items:
+        raise progress.failure
     return SupplementBatch(
         items,
-        is_complete=not progress.is_over and not progress.skipped,
+        is_complete=progress.stopped is None
+        and progress.failure is None
+        and not progress.skipped,
         stopped=progress.stopped,
         skipped=progress.skipped,
         failure=progress.failure,
@@ -471,7 +557,7 @@ async def fetch_supplement_concentration(
 async def fetch_supplement_encyclopedia(settings: KorTravelMapSettings) -> SupplementBatch:
     """민족문화대백과 목록 전체. 장소마다 검색하지 않고 한 번에 받아 앱에서 맞춘다.
 
-    중간에 끊기면 받은 항목만 바꾸고 실패로 끝낸다.
+    답하지 않는 쪽은 건너뛴다. 다 받지 못했으면 받은 항목만 바꾸고 실패로 끝낸다.
     """
     EnckcClient = cast(Any, importlib.import_module("enckc")).EnckcClient
 
@@ -479,14 +565,17 @@ async def fetch_supplement_encyclopedia(settings: KorTravelMapSettings) -> Suppl
     if key is None:
         raise ValueError("한국민족문화대백과사전 인증키가 없다")
     articles: dict[str, Any] = {}
-    failure: Exception | None = None
+    progress = _Progress()
     declared = 0
+    last_page = _ENCYCLOPEDIA_MAX_PAGES
     budget = provider_call_retry_budget(settings, expected_calls=_ENCYCLOPEDIA_MAX_PAGES)
     async with (
         _travel_transport(ENCKC_CALL_TARGET) as logged,
         EnckcClient(key.get_secret_value(), timeout=60, max_rps=2, http_transport=logged) as client,
     ):
-        for page_no in range(1, _ENCYCLOPEDIA_MAX_PAGES + 1):
+        for page_no in progress.walk(range(1, _ENCYCLOPEDIA_MAX_PAGES + 1)):
+            if page_no > last_page:
+                break
             try:
                 page = await provider_call_with_retry(
                     partial(
@@ -496,22 +585,28 @@ async def fetch_supplement_encyclopedia(settings: KorTravelMapSettings) -> Suppl
                     budget=budget,
                 )
             except Exception as exc:
-                if not articles:
+                if not articles and not is_transient_upstream_failure(exc):
                     raise
-                failure = exc
-                break
-            declared = page.total_count
+                progress.failed(f"{page_no}쪽", exc)
+                continue
+            progress.succeeded()
+            declared, last_page = page.total_count, page.total_page
             articles.update((article.eid, article) for article in page.items)
-            if page_no >= page.total_page or not page.items:
+            if not page.items:
                 break
+    failure = progress.failure
     if failure is None and (not articles or len(articles) < declared):
         failure = SupplementSourceIncomplete(
             f"백과 목록 선언 {declared}건 가운데 {len(articles)}건만 받았다"
         )
-        if not articles:
-            raise failure
+    if failure is not None and not articles:
+        raise failure
     return SupplementBatch(
-        encyclopedia_items(articles.values()), is_complete=failure is None, failure=failure
+        encyclopedia_items(articles.values()),
+        is_complete=failure is None,
+        stopped=progress.stopped,
+        skipped=progress.skipped,
+        failure=failure,
     )
 
 

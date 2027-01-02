@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
+from datetime import date, timedelta
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
@@ -269,14 +270,74 @@ async def test_one_broken_place_is_skipped_and_asked_again(hub: type[_Hub]) -> N
     assert batch.failure is None
 
 
-async def test_many_broken_places_stop_and_fail_after_saving(hub: type[_Hub]) -> None:
-    def detail(params: dict[str, Any]) -> list[dict[str, str]]:
-        return [{"parking": "1" if params["contentId"] == "0" else "Y"}]
-
-    batch = await _barrier_free(hub, 40, detail)
+async def test_changed_response_shape_stops_early_and_fails_after_saving(hub: type[_Hub]) -> None:
+    batch = await _barrier_free(hub, 40, [{"parking": "Y"}])
     assert isinstance(batch.failure, fetchers.SupplementManySkipped)
     assert len(batch.skipped) == fetchers.SKIPPED_MAX + 1
-    assert [item.source_key for item in batch.items if item.is_ready] == ["0"]
+    assert len(batch.items) == 40
+
+
+async def test_fifteen_malformed_places_do_not_block_fifteen_good_ones(hub: type[_Hub]) -> None:
+    def detail(params: dict[str, Any]) -> list[dict[str, str]]:
+        return [{"parking": "Y" if int(params["contentId"]) % 2 else "1"}]
+
+    batch = await _barrier_free(hub, 30, detail)
+    assert sum(item.is_ready for item in batch.items) == 15
+    assert len(batch.skipped) == 15
+    assert isinstance(batch.failure, fetchers.SupplementManySkipped)
+
+
+_NO_RETRY = _SETTINGS.model_copy(
+    update={
+        "provider_upstream_retry_budget_percent": 0,
+        "provider_upstream_retry_budget_minimum": 0,
+    }
+)
+_DAY = date(2027, 1, 2)
+
+
+@pytest.mark.parametrize("dead", [{"7"}, {"7", "8", "9"}])
+async def test_places_that_never_answer_do_not_hold_back_the_others(
+    hub: type[_Hub], monkeypatch: pytest.MonkeyPatch, dead: set[str]
+) -> None:
+    """늘 시간 초과인 곳이 있어도 나머지를 다 받고, 그 곳만 남은 뒤에도 실행은 실패하지 않는다."""
+    monkeypatch.setattr(fetchers, "BARRIER_FREE_DETAILS_PER_RUN", 12)
+
+    def detail(params: dict[str, Any]) -> list[dict[str, str]]:
+        if params["contentId"] in dead:
+            raise TimeoutError("지어낸 시간 초과")
+        return [{"parking": "1"}]
+
+    places = {str(n) for n in range(30)}
+    hub.rows = {
+        "barrierFreeList2": [_place(key) for key in sorted(places)],
+        "barrierFreeDetail2": detail,
+        "barrierFreeImage2": [],
+    }
+    saved: dict[str, Any] = {}
+    for day in range(6):
+        batch = await fetchers.fetch_supplement_barrier_free(
+            _NO_RETRY, known_ids=places, previous=saved, today=_DAY + timedelta(days=day)
+        )
+        assert batch.failure is None
+        saved = {item.source_key: item.payload for item in batch.items if item.is_ready}
+    assert set(saved) == places - dead
+    assert set(batch.skipped) == dead
+
+
+async def test_outage_of_every_detail_is_a_failure(hub: type[_Hub]) -> None:
+    def detail(_params: dict[str, Any]) -> list[dict[str, str]]:
+        raise TimeoutError("지어낸 시간 초과")
+
+    hub.rows = {
+        "barrierFreeList2": [_place(str(n)) for n in range(20)],
+        "barrierFreeDetail2": detail,
+    }
+    batch = await fetchers.fetch_supplement_barrier_free(
+        _NO_RETRY, known_ids={str(n) for n in range(20)}, previous={}
+    )
+    assert len(batch.skipped) == fetchers.OUTAGE_STREAK
+    assert isinstance(batch.failure, TimeoutError)
 
 
 async def test_details_without_any_facility_are_not_counted_as_received(hub: type[_Hub]) -> None:
@@ -335,9 +396,9 @@ async def test_concentration_reads_every_district_to_the_end(
     (item,) = batch.items
     assert batch.is_complete
     assert len(item.payload["forecast"]) == 3
-    assert [
+    assert sorted(
         (params["signguCd"], page) for name, params, page in hub.calls if name.startswith("tats")
-    ] == [("51130", 1), ("51130", 2), ("51150", 1)]
+    ) == [("51130", 1), ("51130", 2), ("51150", 1)]
 
 
 async def test_rows_that_slide_between_pages_are_noticed(
@@ -369,6 +430,117 @@ async def test_one_broken_district_keeps_the_others(hub: type[_Hub]) -> None:
     assert not batch.is_complete
 
 
+def _districts(hub: type[_Hub], count: int, answers: Callable[[str], bool]) -> None:
+    def forecast(params: dict[str, Any]) -> list[dict[str, str]]:
+        if not answers(params["signguCd"]):
+            raise TimeoutError("지어낸 시간 초과")
+        row = {"baseYmd": "20270102", "signguCd": params["signguCd"], "cnctrRate": "50"}
+        return [{**row, "areaNm": "강원특별자치도", "tAtsNm": f"관광지{params['signguCd']}"}]
+
+    hub.rows = {
+        "ldongCode2": [
+            {"lDongRegnCd": "51", "lDongSignguCd": f"{n:03d}"} for n in range(100, 100 + count)
+        ],
+        "tatsCnctrRatedList": forecast,
+    }
+
+
+def _forecast_rows(name: str, *rates: int) -> list[dict[str, str]]:
+    return [
+        {
+            "baseYmd": f"202701{day:02d}",
+            "signguCd": "51130",
+            "signguNm": "원주시",
+            "areaNm": "강원특별자치도",
+            "tAtsNm": name,
+            "cnctrRate": str(rate),
+        }
+        for day, rate in enumerate(rates, start=2)
+    ]
+
+
+async def test_two_places_of_one_name_do_not_fail_the_district(
+    hub: type[_Hub], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fetchers, "_PAGE_SIZE", 4)
+    hub.rows = {
+        "ldongCode2": [{"lDongRegnCd": "51", "lDongSignguCd": "130"}],
+        "tatsCnctrRatedList": [
+            *_forecast_rows("가나공원", 10, 20, 30),
+            *_forecast_rows("가나공원", 40, 20, 60),
+            *_forecast_rows("다라호수", 70, 80, 90),
+        ],
+    }
+    batch = await fetchers.fetch_supplement_concentration(_SETTINGS)
+    assert (batch.is_complete, batch.skipped) == (True, {})
+    assert {item.title: (item.is_shared_name, len(item.payload)) for item in batch.items} == {
+        "가나공원": (True, 0),
+        "다라호수": (False, 1),
+    }
+
+
+async def test_forecast_rows_that_slide_are_still_noticed(
+    hub: type[_Hub], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fetchers, "_PAGE_SIZE", 4)
+    first, second = _forecast_rows("가나공원", 10, 20, 30), _forecast_rows("다라호수", 70, 80, 90)
+    hub.rows = {
+        "ldongCode2": [{"lDongRegnCd": "51", "lDongSignguCd": "130"}],
+        "tatsCnctrRatedList": [*first, second[0], second[0], second[1]],
+    }
+    batch = await fetchers.fetch_supplement_concentration(_SETTINGS)
+    assert list(batch.skipped) == ["51130"]
+    assert batch.items == []
+
+
+async def test_one_silent_district_never_holds_back_the_others(hub: type[_Hub]) -> None:
+    _districts(hub, 30, lambda code: code != "51103")
+    for day in range(3):
+        batch = await fetchers.fetch_supplement_concentration(
+            _NO_RETRY, today=_DAY + timedelta(days=day)
+        )
+        assert len(batch.items) == 29
+        assert list(batch.skipped) == ["51103"]
+        assert (batch.is_complete, batch.stopped, batch.failure) == (False, None, None)
+
+
+async def test_neighbouring_silent_districts_do_not_block_the_same_rest_every_day(
+    hub: type[_Hub],
+) -> None:
+    dead = {"51103", "51104", "51105"}
+    _districts(hub, 30, lambda code: code not in dead)
+    seen: set[str] = set()
+    for day in range(3):
+        batch = await fetchers.fetch_supplement_concentration(
+            _NO_RETRY, today=_DAY + timedelta(days=day)
+        )
+        seen |= {item.title for item in batch.items}
+    assert len(seen) == 27
+
+
+async def test_outage_in_the_middle_saves_then_fails(hub: type[_Hub], settings: Any) -> None:
+    left = iter([True] * 5)
+    _districts(hub, 30, lambda _code: next(left, False))
+    batch = await fetchers.fetch_supplement_concentration(_NO_RETRY)
+    assert (len(batch.items), len(batch.skipped)) == (5, fetchers.OUTAGE_STREAK)
+    assert batch.stopped is not None
+    client = _Client()
+    with pytest.raises(Failure, match="받은 5건은 저장했다"):
+        await _run(client, "visitkorea_concentration", batch)
+    assert client.complete == [False]
+
+
+async def test_time_limit_saves_what_arrived(
+    hub: type[_Hub], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _districts(hub, 30, lambda _code: True)
+    now = iter(range(0, 100_000, 600))
+    monkeypatch.setattr(fetchers.time, "monotonic", lambda: next(now))
+    batch = await fetchers.fetch_supplement_concentration(_NO_RETRY)
+    assert 0 < len(batch.items) < 30
+    assert batch.failure is not None
+
+
 async def test_incomplete_list_raises(hub: type[_Hub], monkeypatch: pytest.MonkeyPatch) -> None:
     async def short(*_args: Any, **_kwargs: Any) -> Any:
         return SimpleNamespace(items=(), total_count=5, raw={"totalCount": "5"})
@@ -378,7 +550,9 @@ async def test_incomplete_list_raises(hub: type[_Hub], monkeypatch: pytest.Monke
         await fetchers.fetch_supplement_concentration(_SETTINGS)
 
 
-def _enckc(monkeypatch: pytest.MonkeyPatch, *, total: int) -> None:
+def _enckc(
+    monkeypatch: pytest.MonkeyPatch, *, total: int, pages: int = 2, silent: int | None = None
+) -> None:
     def article(eid: str) -> SimpleNamespace:
         return SimpleNamespace(
             eid=eid,
@@ -397,7 +571,11 @@ def _enckc(monkeypatch: pytest.MonkeyPatch, *, total: int) -> None:
 
     class Articles:
         async def list(self, *, page: int, page_size: int) -> Any:
-            return SimpleNamespace(items=[article(f"E{page}")], total_count=total, total_page=2)
+            if page == silent:
+                raise TimeoutError("지어낸 시간 초과")
+            return SimpleNamespace(
+                items=[article(f"E{page}")], total_count=total, total_page=pages
+            )
 
     class Client:
         def __init__(self, key: str, **_: Any) -> None:
@@ -424,5 +602,17 @@ async def test_encyclopedia_reads_the_whole_list_or_fails(monkeypatch: pytest.Mo
     # 덜 받은 목록은 받은 항목만 바꾸고 실패로 끝낸다.
     _enckc(monkeypatch, total=3)
     batch = await fetchers.fetch_supplement_encyclopedia(_SETTINGS)
+    assert not batch.is_complete
+    assert isinstance(batch.failure, fetchers.SupplementSourceIncomplete)
+
+
+@pytest.mark.parametrize("silent", [1, 2])
+async def test_a_silent_encyclopedia_page_does_not_block_the_rest(
+    monkeypatch: pytest.MonkeyPatch, silent: int
+) -> None:
+    _enckc(monkeypatch, total=4, pages=4, silent=silent)
+    batch = await fetchers.fetch_supplement_encyclopedia(_NO_RETRY)
+    assert len(batch.items) == 3
+    assert list(batch.skipped) == [f"{silent}쪽"]
     assert not batch.is_complete
     assert isinstance(batch.failure, fetchers.SupplementSourceIncomplete)
