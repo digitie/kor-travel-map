@@ -16687,6 +16687,14 @@
             ],
             "title": "Sigungu Code"
           },
+          "supplements": {
+            "description": "다른 기관의 자료에서 이 장소에 붙은 것(place만). 자료마다 출처(``source_name``)와 안내(``notice``)를 함께 보인다. ``is_forecast``가 true면 예측이라고 밝힌다. 국가유산 경계의 도형은 ``/features/{feature_id}/boundaries``로 따로 받는다.",
+            "items": {
+              "$ref": "#/components/schemas/PlaceSupplementGroup"
+            },
+            "title": "Supplements",
+            "type": "array"
+          },
           "transport_ref": {
             "anyOf": [
               {
@@ -34609,6 +34617,102 @@
         "title": "PlaceAttributesResponse",
         "type": "object"
       },
+      "PlaceBoundariesData": {
+        "additionalProperties": false,
+        "description": "장소에 붙은 경계 목록.",
+        "properties": {
+          "feature_id": {
+            "title": "Feature Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceBoundaryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_page": {
+            "title": "Source Page",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature_id",
+          "source_name",
+          "source_page",
+          "license",
+          "notice",
+          "items"
+        ],
+        "title": "PlaceBoundariesData",
+        "type": "object"
+      },
+      "PlaceBoundariesResponse": {
+        "additionalProperties": false,
+        "description": "``GET /features/{feature_id}/boundaries`` 응답.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlaceBoundariesData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "PlaceBoundariesResponse",
+        "type": "object"
+      },
+      "PlaceBoundaryItem": {
+        "additionalProperties": false,
+        "description": "지정구역이나 보호구역 하나.",
+        "properties": {
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "geometry": {
+            "additionalProperties": true,
+            "description": "GeoJSON MultiPolygon(EPSG:4326).",
+            "title": "Geometry",
+            "type": "object"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "details",
+          "geometry"
+        ],
+        "title": "PlaceBoundaryItem",
+        "type": "object"
+      },
       "PlaceFee": {
         "additionalProperties": false,
         "description": "구조화된 요금 1건(원천이 숫자로 줄 때만 — 박물관 표준데이터).",
@@ -34686,6 +34790,366 @@
           "license"
         ],
         "title": "PlaceImage",
+        "type": "object"
+      },
+      "PlaceSupplementDatasetListData": {
+        "additionalProperties": false,
+        "description": "보조 자료 목록.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceSupplementDatasetRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PlaceSupplementDatasetListData",
+        "type": "object"
+      },
+      "PlaceSupplementDatasetListResponse": {
+        "additionalProperties": false,
+        "description": "``GET /admin/place-supplements`` 응답.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlaceSupplementDatasetListData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "PlaceSupplementDatasetListResponse",
+        "type": "object"
+      },
+      "PlaceSupplementDatasetRecord": {
+        "additionalProperties": false,
+        "description": "보조 자료 하나의 출처와 수.",
+        "properties": {
+          "ambiguous": {
+            "description": "같은 이름의 장소가 떨어져 여럿이라 붙이지 않은 행.",
+            "title": "Ambiguous",
+            "type": "integer"
+          },
+          "attached": {
+            "description": "장소에 붙은 행.",
+            "title": "Attached",
+            "type": "integer"
+          },
+          "dataset_key": {
+            "title": "Dataset Key",
+            "type": "string"
+          },
+          "is_forecast": {
+            "title": "Is Forecast",
+            "type": "boolean"
+          },
+          "is_public": {
+            "description": "사용 설정이 꺼져 있으면 false다.",
+            "title": "Is Public",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "not_ready": {
+            "description": "상세를 아직 받지 못해 공개하지 않는 행.",
+            "title": "Not Ready",
+            "type": "integer"
+          },
+          "reference_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Date"
+          },
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshed At"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_page": {
+            "title": "Source Page",
+            "type": "string"
+          },
+          "unattached": {
+            "description": "맞는 장소를 찾지 못한 행.",
+            "title": "Unattached",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset_key",
+          "label",
+          "source_name",
+          "source_page",
+          "license",
+          "is_forecast",
+          "is_public",
+          "attached",
+          "ambiguous",
+          "unattached",
+          "not_ready"
+        ],
+        "title": "PlaceSupplementDatasetRecord",
+        "type": "object"
+      },
+      "PlaceSupplementGroup": {
+        "additionalProperties": false,
+        "description": "다른 기관의 자료 하나에서 이 장소에 붙은 것.",
+        "properties": {
+          "dataset_key": {
+            "description": "열린 집합이다. 모르는 값은 표시하지 않는다.",
+            "title": "Dataset Key",
+            "type": "string"
+          },
+          "is_forecast": {
+            "description": "``true``면 실제 값이 아니라 예측이다. 그대로 밝힌다.",
+            "title": "Is Forecast",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceSupplementItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자료와 함께 보일 안내 문장.",
+            "title": "Notice"
+          },
+          "refreshed_at": {
+            "description": "Map이 받은 시각.",
+            "format": "date-time",
+            "title": "Refreshed At",
+            "type": "string"
+          },
+          "source_name": {
+            "description": "출처로 표시할 기관 이름.",
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_page": {
+            "title": "Source Page",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_key",
+          "label",
+          "source_name",
+          "source_page",
+          "license",
+          "is_forecast",
+          "refreshed_at",
+          "items"
+        ],
+        "title": "PlaceSupplementGroup",
+        "type": "object"
+      },
+      "PlaceSupplementItem": {
+        "additionalProperties": false,
+        "description": "자료 안의 한 건.",
+        "properties": {
+          "details": {
+            "additionalProperties": true,
+            "description": "자료마다 모양이 다르다. 모르는 칸은 무시한다.",
+            "title": "Details",
+            "type": "object"
+          },
+          "reference_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "원천이 밝힌 기준일.",
+            "title": "Reference Date"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "title",
+          "details"
+        ],
+        "title": "PlaceSupplementItem",
+        "type": "object"
+      },
+      "PlaceSupplementRowListData": {
+        "additionalProperties": false,
+        "description": "행 목록.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceSupplementRowRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PlaceSupplementRowListData",
+        "type": "object"
+      },
+      "PlaceSupplementRowListResponse": {
+        "additionalProperties": false,
+        "description": "``GET /admin/place-supplements/{dataset_key}/rows`` 응답.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlaceSupplementRowListData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "PlaceSupplementRowListResponse",
+        "type": "object"
+      },
+      "PlaceSupplementRowRecord": {
+        "additionalProperties": false,
+        "description": "원천 행 하나와 붙인 결과.",
+        "properties": {
+          "feature_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Feature Ids",
+            "type": "array"
+          },
+          "is_ready": {
+            "title": "Is Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "붙이지 않은 까닭.",
+            "title": "Reason"
+          },
+          "reference_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Date"
+          },
+          "source_key": {
+            "title": "Source Key",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "state": {
+            "enum": [
+              "attached",
+              "ambiguous",
+              "unattached"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_key",
+          "title",
+          "state",
+          "feature_ids",
+          "is_ready"
+        ],
+        "title": "PlaceSupplementRowRecord",
         "type": "object"
       },
       "PlaceVisitorInfo": {
@@ -50574,6 +51038,163 @@
         ]
       }
     },
+    "/v1/admin/place-supplements": {
+      "get": {
+        "operationId": "list_place_supplement_datasets_v1_admin_place_supplements_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceSupplementDatasetListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          }
+        ],
+        "summary": "장소 보조 자료별 붙인 수와 못 붙인 수",
+        "tags": [
+          "admin-place-supplements"
+        ]
+      }
+    },
+    "/v1/admin/place-supplements/{dataset_key}/rows": {
+      "get": {
+        "operationId": "list_place_supplement_rows_v1_admin_place_supplements__dataset_key__rows_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_key",
+            "required": true,
+            "schema": {
+              "title": "Dataset Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "붙인 결과 필터.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "attached",
+                    "ambiguous",
+                    "unattached"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "붙인 결과 필터.",
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "앞 쪽의 ``next_cursor``.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "앞 쪽의 ``next_cursor``.",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceSupplementRowListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "모르는 자료"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          }
+        ],
+        "summary": "장소 보조 자료의 행과 붙인 결과",
+        "tags": [
+          "admin-place-supplements"
+        ]
+      }
+    },
     "/v1/admin/poi-cache-targets": {
       "get": {
         "operationId": "list_poi_cache_target_records_v1_admin_poi_cache_targets_get",
@@ -54296,6 +54917,83 @@
           }
         ],
         "summary": "feature 단건 상세",
+        "tags": [
+          "features"
+        ]
+      }
+    },
+    "/v1/features/{feature_id}/boundaries": {
+      "get": {
+        "description": "참고용 경계다. 붙은 경계가 없으면 200과 빈 ``items``를 낸다.",
+        "operationId": "get_feature_boundaries_v1_features__feature_id__boundaries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "feature_id",
+            "required": true,
+            "schema": {
+              "title": "Feature Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceBoundariesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "공개 feature 없음"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "PublicApiKey": []
+          },
+          {
+            "LegacyPublicApiKey": []
+          },
+          {
+            "PublicBrowserKey": []
+          },
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "장소에 붙은 국가유산 지정·보호구역 경계",
         "tags": [
           "features"
         ]

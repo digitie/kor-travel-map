@@ -44,6 +44,7 @@ from kortravelmap.infra.outbound_http import (
     KNPS_CALL_TARGET,
     KRHERITAGE_CALL_TARGET,
     MCST_CALL_TARGET,
+    MOIS_CALL_TARGET,
     VISITKOREA_CALL_TARGET,
     aclose_outbound_transport,
     outbound_async_client,
@@ -110,7 +111,12 @@ __all__ = [
     "krheritage_detail_failures_mostly_transient",
     "fetch_mcst_culture_records",
     "fetch_mois_license_records",
+    "fetch_standard_hot_springs",
+    "fetch_standard_local_heritages",
     "fetch_standard_museums",
+    "fetch_standard_tourist_information_centers",
+    "fetch_mcst_culture_events",
+    "fetch_mois_public_restrooms",
     "fetch_standard_parking_lots",
     "fetch_standard_special_streets",
     "fetch_standard_traditional_markets",
@@ -2560,3 +2566,65 @@ async def fetch_datagokr_visiting_breweries(settings: KorTravelMapSettings) -> A
             yield row
 
 
+async def _standard_tourism_rows(key: str) -> AsyncIterator[Any]:
+    """표준데이터 공개 파일의 원천 행. 키가 필요 없다."""
+    from datagokr import DataGoKrClient
+
+    async with (
+        _travel_transport(DATAGOKR_CALL_TARGET) as logged,
+        DataGoKrClient(http_transport=logged, timeout=60, max_rps=1) as client,
+    ):
+        async for item in client.standard_files.iter_all(key):
+            yield dict(item.raw)
+
+
+async def fetch_standard_tourist_information_centers(
+    settings: KorTravelMapSettings,
+) -> AsyncIterator[Any]:
+    async for row in _standard_tourism_rows("datagokr_tourist_information_centers"):
+        yield row
+
+
+async def fetch_standard_hot_springs(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    async for row in _standard_tourism_rows("datagokr_hot_springs"):
+        yield row
+
+
+async def fetch_standard_local_heritages(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    """향토문화유적. 소유자·관리자 이름은 받은 자리에서 지운다."""
+    async for row in _standard_tourism_rows("datagokr_local_heritages"):
+        yield {
+            name: value for name, value in row.items() if name not in ("OWNER_NM", "INSTITUTION_NM")
+        }
+
+
+async def fetch_mois_public_restrooms(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    """공중화장실 공개 파일. 키가 필요 없다."""
+    from mois import LocalDataFileClient
+
+    async with (
+        _travel_transport(MOIS_CALL_TARGET) as logged,
+        LocalDataFileClient(timeout=120, http_transport=logged) as client,
+    ):
+        async for record in client.iter("public_restroom_info"):
+            yield dict(record.raw)
+
+
+async def fetch_mcst_culture_events(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    """한 달 전부터 반년 뒤까지의 공연·전시. 실제 응답은 아직 확인하지 못했다(활용신청 전)."""
+    from mcst.culture_info import CultureInfoClient
+
+    secret = effective_credential(settings, "data_go_kr_service_key")
+    if secret is None:
+        raise ProviderCredentialMissing(
+            "한눈에보는문화정보에는 KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY가 필요하다."
+        )
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    async with (
+        _travel_transport(MCST_CALL_TARGET) as logged,
+        CultureInfoClient(secret.get_secret_value(), http_transport=logged) as client,
+    ):
+        async for event in client.iter_period(
+            today - timedelta(days=30), today + timedelta(days=180), service_type="A"
+        ):
+            yield event

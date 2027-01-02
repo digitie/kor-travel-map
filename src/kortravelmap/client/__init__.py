@@ -73,6 +73,7 @@ from kortravelmap.core.feature_operation import (
     ProviderDatasetOperationMembership,
 )
 from kortravelmap.core.gallery_match import GalleryPhoto
+from kortravelmap.core.place_supplement import SupplementItem
 from kortravelmap.core.providers import normalize_provider_name
 from kortravelmap.core.snapshot_shrink import (
     DEFAULT_SNAPSHOT_SHRINK_GUARD,
@@ -325,6 +326,13 @@ from kortravelmap.infra.merge_repo import MergeOutcome, merge_from_review
 from kortravelmap.infra.place_gallery_repo import (
     PlaceGalleryRefreshResult,
     refresh_place_gallery_images,
+)
+from kortravelmap.infra.place_supplement_repo import (
+    SupplementRefreshResult,
+    purge_place_supplements,
+    read_supplement_payloads,
+    refresh_place_supplements,
+    tourapi_content_ids,
 )
 from kortravelmap.infra.price_repo import PriceFeatureLoadResult
 from kortravelmap.infra.price_repo import (
@@ -2423,6 +2431,37 @@ class AsyncKorTravelMapClient:
                 photos,
                 shrink_guard=None if allow_shrink else DEFAULT_SNAPSHOT_SHRINK_GUARD,
             )
+
+    async def refresh_place_supplements(
+        self, dataset_key: str, items: Sequence[SupplementItem], *, allow_shrink: bool = False
+    ) -> SupplementRefreshResult:
+        """보조 자료 하나의 목록 전량으로 장소와 다시 맞춰 그 자료의 행을 통째로 바꾼다.
+
+        ``feature.place_supplements``만 쓴다. 목록이 완전할 때만 부른다. 직전보다 크게 줄면
+        :class:`~kortravelmap.core.snapshot_shrink.SnapshotShrinkRefused`로 되감는다.
+        """
+        async with self._session_factory() as session, session.begin():
+            return await refresh_place_supplements(
+                session,
+                dataset_key,
+                items,
+                shrink_guard=None if allow_shrink else DEFAULT_SNAPSHOT_SHRINK_GUARD,
+            )
+
+    async def purge_place_supplements(self, dataset_key: str) -> int:
+        """보조 자료 하나의 행을 모두 지운다 → 지운 수."""
+        async with self._session_factory() as session, session.begin():
+            return await purge_place_supplements(session, dataset_key)
+
+    async def read_supplement_payloads(self, dataset_key: str) -> dict[str, dict[str, Any]]:
+        """저장한 보조 자료의 공개 내용 — 바뀐 곳의 상세만 다시 받으려고 읽는다."""
+        async with self._session_factory() as session:
+            return await read_supplement_payloads(session, dataset_key)
+
+    async def tourapi_content_ids(self) -> frozenset[str]:
+        """공개 장소가 있는 TourAPI ``contentid``."""
+        async with self._session_factory() as session:
+            return await tourapi_content_ids(session)
 
     async def load_enrichment_links(
         self, enrichments: Iterable[tuple[SourceRecord, SourceLink]]

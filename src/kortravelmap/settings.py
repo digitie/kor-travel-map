@@ -338,6 +338,21 @@ class KorTravelMapSettings(BaseSettings):
             "resource가 참조한다."
         ),
     )
+    enckc_api_key: SecretStr | None = Field(
+        default=None,
+        description=(
+            "한국민족문화대백과사전 OpenAPI 인증키. 없으면 백과 보조 자료 수집이 원천을 "
+            "부르지 않고 ``신청 필요``로 끝난다. env ``KOR_TRAVEL_MAP_ENCKC_API_KEY``."
+        ),
+    )
+    spot100_enabled: bool = Field(
+        default=False,
+        description=(
+            "대한민국 명소발굴 100×100 보조 자료 사용 여부. 이용 조건을 확인하는 동안 꺼 둔다. "
+            "false면 공개 상세가 이 자료를 바로 감추고, 수집 작업은 원천을 부르지 않고 저장한 행을 "
+            "지운다. api와 dagster에 같은 값을 넣는다. env ``KOR_TRAVEL_MAP_SPOT100_ENABLED``."
+        ),
+    )
     seoul_open_data_api_key: SecretStr | None = Field(
         default=None,
         description=(

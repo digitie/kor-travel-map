@@ -45,6 +45,13 @@ from .feature_operation_tracking import (
 from .mcst_features import feature_place_mcst_culture
 from .run_priority import run_priority_tags
 from .schedule_factory import KST_TIMEZONE, map_schedule
+from .tourism_places import (
+    feature_event_mcst_culture_events,
+    feature_place_mois_public_restrooms,
+    feature_place_standard_hot_springs,
+    feature_place_standard_local_heritages,
+    feature_place_standard_tourist_information_centers,
+)
 
 if TYPE_CHECKING:
     from dagster._core.definitions.unresolved_asset_job_definition import (
@@ -238,6 +245,36 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         # 유일한 축제 원천(2026-11-10). 축제는 시기에 민감해 매일 받는다. 같은 ``detailCommon2``
         # 한도는 run 예산(관광지 850 + 축제 50)과 하루 900 장부가 지킨다 — 실행 순서와는 무관하다.
         description="TourAPI 축제·공연·행사(15) event Feature 매일 적재.",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_place_standard_tourist_information_centers,
+        job_name="feature_place_standard_tourist_information_centers_job",
+        schedule_name="feature_place_standard_tourist_information_centers_monthly_schedule",
+        description="전국관광안내소표준데이터 place Feature 월 1회 적재.",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_place_standard_hot_springs,
+        job_name="feature_place_standard_hot_springs_job",
+        schedule_name="feature_place_standard_hot_springs_monthly_schedule",
+        description="전국온천표준데이터 place Feature 월 1회 적재.",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_place_standard_local_heritages,
+        job_name="feature_place_standard_local_heritages_job",
+        schedule_name="feature_place_standard_local_heritages_monthly_schedule",
+        description="전국향토문화유적표준데이터 place Feature 월 1회 적재.",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_place_mois_public_restrooms,
+        job_name="feature_place_mois_public_restrooms_job",
+        schedule_name="feature_place_mois_public_restrooms_monthly_schedule",
+        description="공중화장실정보 place Feature 월 1회 적재. 시간이 모자라면 다음 실행이 잇는다.",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_event_mcst_culture_events,
+        job_name="feature_event_mcst_culture_events_job",
+        schedule_name="feature_event_mcst_culture_events_weekly_schedule",
+        description="한눈에보는문화정보 공연·전시 event Feature 주 1회 적재(활용신청 뒤 켠다).",
     ),
     # MCST 파일데이터 (T-220 재배선, #395) — 저빈도 시설 데이터, 월 1회.
     FeatureLoadScheduleSpec(

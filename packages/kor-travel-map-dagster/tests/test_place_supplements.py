@@ -1,0 +1,308 @@
+"""장소 보조 자료 수집 — 실호출 없음. 응답은 라이브러리 시그니처에 맞춘 지어낸 값이다."""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Callable
+from types import ModuleType, SimpleNamespace
+from typing import Any
+
+import pytest
+from dagster import DefaultScheduleStatus, Failure, build_asset_context
+from kortravelmap.core.place_supplement import SupplementItem
+from kortravelmap.core.place_supplement_catalog import SUPPLEMENT_DATASETS
+from kortravelmap.core.snapshot_shrink import SnapshotShrinkRefused
+from kortravelmap.infra.place_supplement_repo import SupplementRefreshResult
+from kortravelmap.settings import KorTravelMapSettings
+from pydantic import SecretStr
+
+from kortravelmap.dagster import place_supplement_fetchers as fetchers
+from kortravelmap.dagster import place_supplements
+from kortravelmap.dagster.assets import TourApiDailyBudgetExhausted
+from kortravelmap.dagster.upstream_requests import counting_upstream_requests
+
+_SETTINGS = KorTravelMapSettings(
+    data_go_kr_service_key=SecretStr("service-key"), enckc_api_key=SecretStr("article-key")
+)
+_ITEM = SupplementItem(source_key="k", title="가나", payload={}, names=("가나",))
+
+
+class _AuthError(Exception):
+    status_code = 403
+
+
+class _NoData(Exception):
+    pass
+
+
+class _Client:
+    def __init__(self, *, shrink: bool = False, stored: bool = False) -> None:
+        self.shrink = shrink
+        self.stored = stored
+        self.refreshed: list[tuple[str, int, bool]] = []
+        self.purged: list[str] = []
+
+    async def refresh_place_supplements(
+        self, dataset_key: str, items: list[SupplementItem], *, allow_shrink: bool
+    ) -> SupplementRefreshResult:
+        if self.shrink:
+            raise SnapshotShrinkRefused("급감", previous=10, current=1)
+        self.refreshed.append((dataset_key, len(items), allow_shrink))
+        return SupplementRefreshResult(
+            items=len(items),
+            deleted=0,
+            inserted=len(items),
+            counts={"attached": 1, "ambiguous": 0, "unattached": 0},
+        )
+
+    async def purge_place_supplements(self, dataset_key: str) -> int:
+        self.purged.append(dataset_key)
+        return 3
+
+    async def read_supplement_payloads(self, _dataset_key: str) -> dict[str, dict[str, Any]]:
+        return {"k": {}} if self.stored else {}
+
+
+@pytest.fixture
+def settings(monkeypatch: pytest.MonkeyPatch) -> Callable[[KorTravelMapSettings], None]:
+    def use(value: KorTravelMapSettings) -> None:
+        monkeypatch.setattr(place_supplements, "KorTravelMapSettings", lambda: value)
+
+    use(_SETTINGS)
+    return use
+
+
+async def _run(client: _Client, dataset_key: str, outcome: Any) -> dict[str, Any]:
+    async def fetch(*_args: Any) -> list[SupplementItem]:
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    return await place_supplements.run_place_supplement(
+        build_asset_context(resources={"kor_travel_map_client": client}), dataset_key, fetch
+    )
+
+
+def test_every_dataset_has_one_stopped_schedule() -> None:
+    assert [plan.dataset_key for plan in place_supplements._PLANS] == list(SUPPLEMENT_DATASETS)
+    for schedule in place_supplements.PLACE_SUPPLEMENT_SCHEDULES:
+        assert schedule.default_status is DefaultScheduleStatus.STOPPED
+
+
+async def test_refresh_reports_attached_counts(settings: Any) -> None:
+    client = _Client()
+    metadata = await _run(client, "datagokr_century_stores", [_ITEM])
+    assert client.refreshed == [("datagokr_century_stores", 1, False)]
+    assert metadata["state"] == "완료"
+    assert metadata["attached"] == 1
+
+
+async def test_missing_key_and_missing_permission_end_without_touching_rows(
+    settings: Callable[[KorTravelMapSettings], None],
+) -> None:
+    client = _Client()
+    denied = await _run(client, "visitkorea_barrier_free", _AuthError("denied"))
+    assert (denied["state"], denied["reason"]) == ("신청 필요", "권한 없음")
+    settings(KorTravelMapSettings(enckc_api_key=None))
+    missing = await _run(client, "enckc_articles", AssertionError("부르면 안 된다"))
+    assert (missing["state"], missing["reason"]) == ("신청 필요", "키 없음")
+    assert client.refreshed == []
+
+
+async def test_denied_after_it_worked_is_a_failure(settings: Any) -> None:
+    with pytest.raises(Failure) as caught:
+        await _run(_Client(stored=True), "enckc_articles", _AuthError("denied"))
+    assert caught.value.allow_retries is False
+
+
+async def test_disabled_dataset_never_calls_the_source_and_removes_rows(settings: Any) -> None:
+    client = _Client()
+    metadata = await _run(client, "visitkorea_spot100", AssertionError("부르면 안 된다"))
+    assert metadata == {"state": "꺼짐", "deleted": 3}
+    assert client.purged == ["visitkorea_spot100"]
+
+
+async def test_empty_list_and_sharp_drop_fail_without_retry(settings: Any) -> None:
+    for client, items in ((_Client(), []), (_Client(shrink=True), [_ITEM])):
+        with pytest.raises(Failure) as caught:
+            await _run(client, "datagokr_century_stores", items)
+        assert caught.value.allow_retries is False
+        assert client.refreshed == []
+
+
+class _Hub:
+    """``TourApiHubClient.call`` 대역 — 오퍼레이션마다 행을 정해 둔다."""
+
+    rows: dict[str, Any] = {}
+    calls: list[tuple[str, dict[str, Any], int]] = []
+
+    def __init__(self, service_key: str | None = None, **_: Any) -> None:
+        assert service_key == "service-key"
+
+    async def __aenter__(self) -> _Hub:
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        return None
+
+    async def call(
+        self,
+        service: str,
+        operation: str,
+        params: dict[str, Any],
+        *,
+        page_no: int = 1,
+        num_of_rows: int = 100,
+    ) -> Any:
+        type(self).calls.append((operation, params, page_no))
+        found = type(self).rows[operation]
+        rows = found(params) if callable(found) else found
+        page = rows[(page_no - 1) * num_of_rows : page_no * num_of_rows]
+        return SimpleNamespace(
+            items=tuple(page), total_count=len(rows), raw={"totalCount": str(len(rows))}
+        )
+
+
+@pytest.fixture
+def hub(monkeypatch: pytest.MonkeyPatch) -> type[_Hub]:
+    _Hub.rows = {}
+    _Hub.calls = []
+    module = ModuleType("visitkorea")
+    module.__dict__.update(TourApiHubClient=_Hub, TourApiNoDataError=_NoData)
+    monkeypatch.setitem(sys.modules, "visitkorea", module)
+    return _Hub
+
+
+def _place(content_id: str, modified: str = "20261001000000") -> dict[str, str]:
+    return {"contentid": content_id, "title": "가나", "modifiedtime": modified}
+
+
+async def test_barrier_free_details_only_for_known_and_changed_places(hub: type[_Hub]) -> None:
+    hub.rows = {
+        "barrierFreeList2": [_place("1"), _place("2"), _place("3")],
+        "barrierFreeDetail2": [{"parking": "1"}],
+        "barrierFreeImage2": [],
+    }
+    items = await fetchers.fetch_supplement_barrier_free(
+        _SETTINGS,
+        known_ids={"1", "2"},
+        previous={"2": {"source_modified": "20261001000000"}},
+    )
+    assert [params for name, params, _ in hub.calls if name == "barrierFreeDetail2"] == [
+        {"contentId": "1"}
+    ]
+    assert {item.source_key: item.is_ready for item in items} == {
+        "1": True,
+        "2": False,  # 상세를 받았지만 보일 시설이 없다
+        "3": False,
+    }
+
+
+async def test_barrier_free_keeps_what_it_got_when_the_daily_budget_ends(hub: type[_Hub]) -> None:
+    hub.rows = {
+        "barrierFreeList2": [_place("1"), _place("2")],
+        "barrierFreeDetail2": [{"parking": "1"}],
+        "barrierFreeImage2": [],
+    }
+    left = iter([True, True, True, True, False])
+
+    def guard() -> None:
+        if not next(left):
+            raise TourApiDailyBudgetExhausted("spent")
+
+    items = await fetchers.fetch_supplement_barrier_free(
+        _SETTINGS, known_ids={"1", "2"}, previous={}, before_call=guard
+    )
+    # 사진을 받지 못한 둘째 곳은 다음 실행이 다시 받는다.
+    assert {item.source_key: item.is_ready for item in items} == {"1": True, "2": False}
+
+
+async def test_concentration_reads_every_district_to_the_end(
+    hub: type[_Hub], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fetchers, "_PAGE_SIZE", 2)
+
+    def forecast(params: dict[str, Any]) -> list[dict[str, str]]:
+        if params["signguCd"] == "51150":
+            raise _NoData
+        return [
+            {
+                "baseYmd": f"2027010{day}",
+                "areaCd": params["areaCd"],
+                "areaNm": "강원특별자치도",
+                "signguCd": params["signguCd"],
+                "signguNm": "원주시",
+                "tAtsNm": "가나관광지",
+                "cnctrRate": "50",
+            }
+            for day in (2, 3, 4)
+        ]
+
+    hub.rows = {
+        "ldongCode2": [
+            {"lDongRegnCd": "51", "lDongSignguCd": "130"},
+            {"lDongRegnCd": "51", "lDongSignguCd": "150"},
+        ],
+        "tatsCnctrRatedList": forecast,
+    }
+    (item,) = await fetchers.fetch_supplement_concentration(_SETTINGS)
+    assert len(item.payload["forecast"]) == 3
+    assert [
+        (params["signguCd"], page) for name, params, page in hub.calls if name.startswith("tats")
+    ] == [("51130", 1), ("51130", 2), ("51150", 1)]
+
+
+async def test_incomplete_list_raises(hub: type[_Hub], monkeypatch: pytest.MonkeyPatch) -> None:
+    async def short(*_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(items=(), total_count=5, raw={"totalCount": "5"})
+
+    monkeypatch.setattr(hub, "call", short)
+    with pytest.raises(fetchers.SupplementSourceIncomplete):
+        await fetchers.fetch_supplement_concentration(_SETTINGS)
+
+
+def _enckc(monkeypatch: pytest.MonkeyPatch, *, total: int) -> None:
+    def article(eid: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            eid=eid,
+            url=f"https://encykorea.aks.ac.kr/Article/{eid}",
+            headword="가나사",
+            field="종교",
+            primary_type="유적/건물",
+            era="고대",
+            definition="경상북도 가나시에 있는 절.",
+            summary="지어낸 요약",
+            writer_info="집필자",
+            last_modified_time="2026-09-18T11:05:44.07",
+            article_aliases=[],
+            article_attributes=[],
+        )
+
+    class Articles:
+        async def list(self, *, page: int, page_size: int) -> Any:
+            return SimpleNamespace(items=[article(f"E{page}")], total_count=total, total_page=2)
+
+    class Client:
+        def __init__(self, key: str, **_: Any) -> None:
+            assert key == "article-key"
+            self.articles = Articles()
+
+        async def __aenter__(self) -> Client:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+    module = ModuleType("enckc")
+    module.__dict__["EnckcClient"] = Client
+    monkeypatch.setitem(sys.modules, "enckc", module)
+
+
+async def test_encyclopedia_reads_the_whole_list_or_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    _enckc(monkeypatch, total=2)
+    with counting_upstream_requests():
+        items = await fetchers.fetch_supplement_encyclopedia(_SETTINGS)
+    assert [item.source_key for item in items] == ["E1", "E2"]
+    _enckc(monkeypatch, total=3)
+    with pytest.raises(fetchers.SupplementSourceIncomplete):
+        await fetchers.fetch_supplement_encyclopedia(_SETTINGS)

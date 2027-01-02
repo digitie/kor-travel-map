@@ -106,6 +106,11 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_standard_traditional_markets",
         "fetch_standard_city_parks",
         "fetch_standard_rural_experience_villages",
+        "fetch_standard_hot_springs",
+        "fetch_standard_local_heritages",
+        "fetch_standard_tourist_information_centers",
+        "fetch_mcst_culture_events",
+        "fetch_mois_public_restrooms",
         # ADR-130 두루누비 — 목록 두 개(`_durunubi_list`)와 코스별 GPX를 호출마다 센다.
         "fetch_datagokr_river_museums",
         "fetch_datagokr_visiting_breweries",
@@ -123,6 +128,17 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         # (`prop=info|revisions`). 둘 다 `_WikimediaUpstream.wikimedia_call`이 시도마다 센다.
         "fetch_wikidata_entities",
         "fetch_wikipedia_revision_status",
+        # 장소 보조 자료 — SDK 전송이 요청마다 센다(`_travel_transport`).
+        "fetch_supplement_barrier_free",
+        "fetch_supplement_barrier_free_hotels",
+        "fetch_supplement_century_stores",
+        "fetch_supplement_city_tours",
+        "fetch_supplement_concentration",
+        "fetch_supplement_encyclopedia",
+        "fetch_supplement_good_price_stores",
+        "fetch_supplement_heritage_boundaries",
+        "fetch_supplement_palace_buildings",
+        "fetch_supplement_spot100",
         # fetcher 이름은 아니지만 **같은 종류의 upstream 다운로드**라 게이트 안에
         # 둔다. MOIS Phase A는 slug마다 LOCALDATA 파일을 받는다 — 접두사로 유도하면
         # 이것이 통째로 게이트 밖이었다(2·3차 리뷰).
@@ -212,7 +228,9 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: 관광 7종은 SDK transport 또는 Transport export 요청 시도마다 센다.
 #: Map #1706 — Weather export 진입점 4개 종료.
 #: Map #1707 — 수집기 10개 제거. 남은 진입점 전수를 대조한다.
-_EXPECTED_FULLY_COUNTED: int = 27
+#: 장소 보조 자료 10종 — SDK 전송이 요청마다 센다.
+#: 관광안내소·온천·향토유산·공중화장실·공연전시 5종 — 같은 전송을 쓴다.
+_EXPECTED_FULLY_COUNTED: int = 42
 
 
 def _module_trees() -> dict[str, ast.Module]:

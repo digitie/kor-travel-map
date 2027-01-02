@@ -63,6 +63,7 @@ class ProviderCredential:
 PROVIDER_CREDENTIALS: Final[tuple[ProviderCredential, ...]] = (
     ProviderCredential("data_go_kr_service_key", "공공데이터포털 서비스 키", "dagster"),
     ProviderCredential("seoul_open_data_api_key", "서울 열린데이터광장 인증키", "dagster"),
+    ProviderCredential("enckc_api_key", "한국민족문화대백과사전 인증키", "dagster"),
     ProviderCredential("place_research_api_key", "장소 조사용 OpenAI API 키", "api"),
 )
 PROVIDER_CREDENTIAL_NAMES: Final[frozenset[str]] = frozenset(

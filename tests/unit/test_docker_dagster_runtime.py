@@ -487,6 +487,7 @@ def test_docker_compose_isolates_provider_credentials_from_api() -> None:
     services = _compose()["services"]
     shared_provider_keys = {
         "KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY",
+        "KOR_TRAVEL_MAP_ENCKC_API_KEY",
         "KOR_TRAVEL_MAP_SEOUL_OPEN_DATA_API_KEY",
     }
     all_provider_keys = shared_provider_keys | {"KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH"}

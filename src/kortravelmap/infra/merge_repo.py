@@ -7,7 +7,8 @@
 2. loser의 ``feature.curation_items``와 전환기 legacy ``curated_features``를 master로
    재지정(같은 collection item 충돌은 master membership을 남긴다).
    loser의 관광사진(``feature.place_gallery_images``)도 master로 옮긴다 — 퇴역한 장소는
-   공개되지 않아 남겨 두면 다음 사진 갱신까지 보이지 않는다.
+   공개되지 않아 남겨 두면 다음 사진 갱신까지 보이지 않는다. 보조 자료
+   (``feature.place_supplements``)도 같은 까닭으로 master를 가리키게 바꾼다.
 3. loser ``feature.features``를 typed lifecycle procedure로 retire/suppress한다.
 4. loser에 typed lifecycle override를 남겨 provider 재적재 부활을 차단한다.
 5. ``ops.feature_merge_history`` 1행 INSERT(ADR-016 이력 보존).
@@ -243,6 +244,17 @@ _DROP_LEFTOVER_GALLERY_IMAGES_SQL: Final[str] = """
 DELETE FROM feature.place_gallery_images
 WHERE feature_id = CAST(CAST(:loser AS text) AS uuid)
 RETURNING gallery_content_id
+"""
+
+# 보조 자료는 행 하나가 장소 여럿을 가리킬 수 있다 — loser를 master로 바꾸고 겹치면 하나로 줄인다.
+_MOVE_SUPPLEMENTS_SQL: Final[str] = """
+UPDATE feature.place_supplements AS s
+SET feature_ids = ARRAY(
+    SELECT DISTINCT CASE WHEN id = CAST(CAST(:loser AS text) AS uuid)
+                         THEN CAST(CAST(:master AS text) AS uuid) ELSE id END
+    FROM unnest(s.feature_ids) AS id
+)
+WHERE s.feature_ids @> ARRAY[CAST(CAST(:loser AS text) AS uuid)]
 """
 
 # master/loser를 잠그면서 kind와 lifecycle tuple/revision까지 같이 읽는다.
@@ -1023,6 +1035,9 @@ async def apply_feature_merge(
         (
             await session.execute(text(_DROP_LEFTOVER_GALLERY_IMAGES_SQL), {"loser": loser_id})
         ).fetchall()
+    )
+    await session.execute(
+        text(_MOVE_SUPPLEMENTS_SQL), {"master": master_id, "loser": loser_id}
     )
     merge_actor = (merged_by or "system:feature-merge").strip()
     if not merge_actor:

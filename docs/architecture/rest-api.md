@@ -377,12 +377,16 @@ GET /v1/features/nearby                 # 반경, page_size+cursor, distance_m
 GET /v1/features/nearby/by-target       # 등록 POI cache target 주변
 GET  /v1/features/{feature_id}          # 단건 상세
 GET  /v1/features/{feature_id}/observations/{source_entity_key}/history
+GET  /v1/features/{feature_id}/boundaries           # 국가유산 지정·보호구역 도형(다른 기관 자료)
 GET  /v1/features/{feature_id}/contained-features   # area 안의 점 feature
 GET  /v1/features/{feature_id}/containing-areas     # 이 feature를 덮는 area (역방향)
 GET  /v1/features/containing-areas?lon=&lat=        # 좌표를 덮는 area
 GET  /v1/features/rail-stations?identity_key=        # transport 역 키로 역 장소 찾기(반복, 1~20개)
 POST /v1/features/batch                 # trip_card 5-state batch, cap≤200 (ServiceToken)
 ```
+- **보조 자료**(2027-01-02): 상세의 `supplements`는 다른 기관의 자료를 자료별로 묶는다(이름, 출처 표기, 기준일,
+  `details`). `details`의 모양은 자료마다 다르고 모르는 칸은 무시한다. 도형은 크기 때문에 상세에 싣지 않고
+  `/boundaries`로 따로 준다. 규칙은 [문화유산·관광 보강 자료](../etl/tourism-supplements.md).
 - **containing-areas**(2026-11-27): 점(또는 feature 대표점 `coord`)을 **덮는**(`ST_Covers`, 경계 위
   포함) 공개 area를 작은 면 먼저 돌려준다. query `area_kind`(반복, `AreaKind` 값 — `national_park`·
   `protected_area`·`hazard_zone`…), `page_size`(1~50, 기본 20). item은 `feature_id`·`name`·`category`·

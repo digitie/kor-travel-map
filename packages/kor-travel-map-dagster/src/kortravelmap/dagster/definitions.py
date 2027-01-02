@@ -36,6 +36,11 @@ from .mois_chunked_load import mois_load_continuation_sensor
 from .mois_source_sync import MOIS_SOURCE_SYNC_JOBS, MOIS_SOURCE_SYNC_SCHEDULES
 from .offline_uploads import OFFLINE_UPLOAD_JOBS
 from .ops_telemetry import install_dagster_call_logging
+from .place_supplements import (
+    PLACE_SUPPLEMENT_ASSETS,
+    PLACE_SUPPLEMENT_JOBS,
+    PLACE_SUPPLEMENT_SCHEDULES,
+)
 from .resources import (
     PROVIDER_RECORD_RESOURCE_DEFINITIONS,
     datagokr_file_data_dataset_key_resource,
@@ -54,6 +59,7 @@ from .tourapi_photo_gallery import (
     TOURAPI_PHOTO_GALLERY_JOBS,
     TOURAPI_PHOTO_GALLERY_SCHEDULES,
 )
+from .tourism_places import TOURISM_FEATURE_ASSETS
 from .wikipedia import WIKIPEDIA_JOBS, WIKIPEDIA_SCHEDULES
 
 REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
@@ -83,6 +89,11 @@ REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
     "standard_rural_experience_villages",
     "datagokr_file_data_records",
     "datagokr_file_data_dataset_key",
+    "datagokr_tourist_information_centers",
+    "datagokr_hot_springs",
+    "datagokr_local_heritages",
+    "mois_public_restrooms",
+    "mcst_culture_events",
     "khoa_beaches",
     "visitkorea_festivals",
     "visitkorea_tourist_attractions",
@@ -168,7 +179,9 @@ defs = Definitions(
     assets=[
         *FEATURE_LOAD_ASSETS,
         *MCST_FEATURE_ASSETS,
+        *TOURISM_FEATURE_ASSETS,
         *TOURAPI_PHOTO_GALLERY_ASSETS,
+        *PLACE_SUPPLEMENT_ASSETS,
     ],
     jobs=cast(
         "Any",
@@ -185,6 +198,7 @@ defs = Definitions(
             *FEATURE_OPERATION_COMPLETION_JOBS,
             *WIKIPEDIA_JOBS,
             *TOURAPI_PHOTO_GALLERY_JOBS,
+            *PLACE_SUPPLEMENT_JOBS,
         ],
     ),
     schedules=[
@@ -195,6 +209,7 @@ defs = Definitions(
         *FILE_REGISTRY_SCAN_SCHEDULES,
         *WIKIPEDIA_SCHEDULES,
         *TOURAPI_PHOTO_GALLERY_SCHEDULES,
+        *PLACE_SUPPLEMENT_SCHEDULES,
     ],
     sensors=[
         *FEATURE_UPDATE_SENSORS,

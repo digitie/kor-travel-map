@@ -258,6 +258,8 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/admin/curations/{collection_id}/items": RoutePolicy.OPERATOR,
     "/v1/admin/curations/{collection_id}/items/manual-feature": RoutePolicy.OPERATOR,
     "/v1/admin/curations/{collection_id}/items/{curation_item_id}": (RoutePolicy.OPERATOR),
+    "/v1/admin/place-supplements": RoutePolicy.OPERATOR,
+    "/v1/admin/place-supplements/{dataset_key}/rows": RoutePolicy.OPERATOR,
     "/v1/admin/theme-attach-decisions": RoutePolicy.OPERATOR,
     "/v1/admin/theme-feature-candidates": RoutePolicy.OPERATOR,
     "/v1/admin/theme-feature-candidates/{candidate_id}": RoutePolicy.OPERATOR,

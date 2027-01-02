@@ -229,6 +229,11 @@ _LIVE_PROVIDER_RESOURCE_KEYS = {
     "tourapi_gocamping",
     "tourapi_durunubi_courses",
     "kor_travel_concierge_youtube_features",
+    "datagokr_hot_springs",
+    "datagokr_local_heritages",
+    "datagokr_tourist_information_centers",
+    "mcst_culture_events",
+    "mois_public_restrooms",
     "mcst_culture_records",
 }
 

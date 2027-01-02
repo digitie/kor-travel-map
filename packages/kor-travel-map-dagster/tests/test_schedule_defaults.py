@@ -28,10 +28,25 @@ from kortravelmap.dagster.schedules import DISABLED_FEATURE_LOAD_SCHEDULES
 #: 2026-12-04 n150 감사에서 정의돼 있으나 prod에서 켜지 않은 schedule — 첫 적재·표본 감사 대기.
 PENDING_FIRST_LOAD = frozenset(
     {
+        "feature_event_mcst_culture_events_weekly_schedule",
+        "feature_place_mois_public_restrooms_monthly_schedule",
+        "feature_place_standard_hot_springs_monthly_schedule",
+        "feature_place_standard_local_heritages_monthly_schedule",
+        "feature_place_standard_tourist_information_centers_monthly_schedule",
         "feature_place_standard_city_parks_monthly_schedule",
         "feature_place_standard_rural_experience_villages_monthly_schedule",
         "feature_place_tourapi_gocamping_weekly_schedule",
         "feature_route_tourapi_durunubi_courses_monthly_schedule",
+        "place_supplement_datagokr_barrier_free_hotels_monthly_schedule",
+        "place_supplement_datagokr_century_stores_monthly_schedule",
+        "place_supplement_datagokr_city_tours_monthly_schedule",
+        "place_supplement_datagokr_good_price_stores_monthly_schedule",
+        "place_supplement_enckc_articles_monthly_schedule",
+        "place_supplement_krheritage_boundaries_monthly_schedule",
+        "place_supplement_krheritage_palace_buildings_monthly_schedule",
+        "place_supplement_visitkorea_barrier_free_daily_schedule",
+        "place_supplement_visitkorea_concentration_daily_schedule",
+        "place_supplement_visitkorea_spot100_monthly_schedule",
         "place_wikipedia_supplements_monthly_schedule",
         "tourapi_photo_gallery_images_weekly_schedule",
     }

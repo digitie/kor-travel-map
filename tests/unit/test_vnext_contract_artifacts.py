@@ -119,7 +119,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-26 Map #1740 — `/version` 응답의 commit으로 user·full 지문 갱신(pending 유지).
     # Pinvi 보강 전용 PUT 도입으로 service·full 지문 갱신. 소비자 확인은 pending 유지.
     # Map #1751 — 공개 읽기 키 인증 방식 변경으로 user·full 지문 갱신(pending 유지).
-    "openapi-diff-v1.json": ("a4ce75ba36148001a9e865d937928c09931ba5c4d33e87d333a61d9424a59e8a"),
+    "openapi-diff-v1.json": ("7d4f93e54529f4973dfaa76962989678228723687a502af7837fda7f46b12f37"),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
     # 2026-09-08 T-VN-39 — removal manifest에서 notice_states 대체 항목을 뺐다.
@@ -167,7 +167,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # Pinvi 보강 전용 PUT 도입으로 service·full 지문 갱신. 소비자 확인은 pending 유지.
     # Map #1751 — 공개 읽기 키 인증 방식 변경으로 user·full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "e1851965348b36d628ba1ad401d6c68438daff0661b9fc38d0a63d1350501184"
+        "e03473c50616f946ef9502f4df0cda95ff0c0f83ce07357d2019ddcf25a9c586"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

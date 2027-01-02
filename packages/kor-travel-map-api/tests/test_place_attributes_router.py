@@ -471,6 +471,13 @@ def _patch_detail(
     monkeypatch.setattr(
         features_mod.place_gallery_repo, "list_place_gallery_images", _gallery
     )
+
+    async def _supplements(_session: Any, _feature_id: str, **_kwargs: Any) -> list[Any]:
+        return []
+
+    monkeypatch.setattr(
+        features_mod.place_supplement_repo, "list_place_supplements", _supplements
+    )
     monkeypatch.setattr(
         features_mod.curation_repo, "list_curation_items_by_feature_ids", _curations
     )

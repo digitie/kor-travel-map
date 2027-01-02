@@ -1297,6 +1297,8 @@ class _DetailCallLedger:
 #: TourAPI 부가 서비스(ADR-130) — 서비스 key가 그대로 장부 op 이름이다
 #: (``kor_travel_map/tourapi_detail_calls/<서비스>/<KST 날짜>``). 서비스마다 활용신청·한도가 따로다.
 TourApiExtraService = Literal["photo_gallery", "gocamping", "durunubi"]
+TourApiCallLedger = TourApiExtraService | Literal["barrier_free", "concentration"]
+"""하루 장부가 있는 서비스. 뒤 둘은 장소 보조 자료(``place_supplements``)가 쓴다."""
 
 #: 부가 서비스 하루 상한 기본값 — 서비스마다 개발계정 1,000 − 수동 조회 100(상세 op과 같은 셈).
 TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET: Final = 900
@@ -1432,7 +1434,7 @@ def tourapi_extra_service_failure(
 
 
 def tourapi_list_call_guard(
-    context: AssetExecutionContext, service: TourApiExtraService, *, daily: int
+    context: AssetExecutionContext, service: TourApiCallLedger, *, daily: int
 ) -> Callable[[], None] | None:
     """원천 호출 **직전마다** 그날 장부에 한 건을 예약하는 훅(ADR-130, ADR-126 장부와 같은 KV).
 

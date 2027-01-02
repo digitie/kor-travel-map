@@ -66,6 +66,26 @@ _HANDLER_BINDINGS: Final[tuple[FeatureOperationHandlerBinding, ...]] = (
     ),
     _handler("feature_place_standard_museums_job", "feature_place_standard_museums"),
     _handler(
+        "feature_place_standard_tourist_information_centers_job",
+        "feature_place_standard_tourist_information_centers",
+    ),
+    _handler(
+        "feature_place_standard_hot_springs_job",
+        "feature_place_standard_hot_springs",
+    ),
+    _handler(
+        "feature_place_standard_local_heritages_job",
+        "feature_place_standard_local_heritages",
+    ),
+    _handler(
+        "feature_place_mois_public_restrooms_job",
+        "feature_place_mois_public_restrooms",
+    ),
+    _handler(
+        "feature_event_mcst_culture_events_job",
+        "feature_event_mcst_culture_events",
+    ),
+    _handler(
         "feature_place_standard_tourist_attractions_job",
         "feature_place_standard_tourist_attractions",
     ),

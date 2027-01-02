@@ -5756,6 +5756,7 @@ _PLACE_KIND_REPROJECTION_SCOPES: Final[frozenset[tuple[str, str]]] = frozenset({
 _EVENT_QUALITY_SCOPES: Final[frozenset[tuple[str, str]]] = frozenset({
     ("python-krheritage-api", "krheritage_event_list"),
     ("python-visitkorea-api", "visitkorea_festivals"),
+    ("python-mcst-api", "mcst_culture_events"),
 })
 
 
@@ -5775,6 +5776,8 @@ _COORDINATE_BACKFILL_SCOPES: Final[frozenset[tuple[str, str]]] = frozenset({
     ("data.go.kr-standard", "datagokr_traditional_markets"),
     ("data.go.kr-standard", "datagokr_city_parks"),
     ("data.go.kr-standard", "datagokr_rural_experience_villages"),
+    # 원천에 좌표 열이 없다. 못 찾은 곳은 지도에 나오지 않다가 다음 수집에서 채워진다.
+    ("python-mois-api", "mois_public_restrooms"),
 })
 
 _STORED_COORD_IS_NULL_SQL: Final[str] = """

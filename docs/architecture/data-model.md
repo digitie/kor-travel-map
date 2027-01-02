@@ -889,6 +889,16 @@ primary가 여럿일 수 있으므로 목록·정렬·필터가 쓸 **대표 원
   digest — 규칙 판·대상 범위·이름·차단 필터). kill switch(`KOR_TRAVEL_MAP_WIKIPEDIA_ENABLED=false`)면 job이 판정 행을
   전부 지운다.
 
+### 3.3 장소 보조 자료 `feature.place_supplements` (alembic 493)
+
+다른 기관의 자료 한 행이 한 행이다. 장소의 값은 바꾸지 않는다.
+
+- 키는 (`dataset_key`, `source_key`)다. `state`는 `attached`·`ambiguous`·`unattached`이고, 붙은 행만 `feature_ids`가 있다.
+- `feature_ids`는 같은 곳이 원천마다 따로 실린 장소를 모두 가리킨다. 병합은 지는 쪽을 이기는 쪽으로 옮긴다.
+- `payload`는 공개할 값, `match_evidence`는 붙이거나 못 붙인 근거다. `geom`은 경계 자료만 쓴다.
+- `is_ready=false`는 상세를 아직 받지 못한 행이다. 공개 조회에 나오지 않는다.
+- 쓰는 곳은 Dagster `place_supplement_*`다. 규칙은 [문화유산·관광 보강 자료](../etl/tourism-supplements.md).
+
 ## 4. `provider_sync.provider_sync_state`
 
 실제 구현(alembic 0002 / `infra/models.py` `ProviderSyncStateRow`):

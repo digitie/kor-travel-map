@@ -74,14 +74,19 @@ from .provider_fetchers import (
     fetch_kor_travel_concierge_youtube_features,
     fetch_krheritage_events,
     fetch_krheritage_items,
+    fetch_mcst_culture_events,
     fetch_mcst_culture_records,
     fetch_mois_license_records,
+    fetch_mois_public_restrooms,
     fetch_standard_city_parks,
+    fetch_standard_hot_springs,
+    fetch_standard_local_heritages,
     fetch_standard_museums,
     fetch_standard_parking_lots,
     fetch_standard_rural_experience_villages,
     fetch_standard_special_streets,
     fetch_standard_tourist_attractions,
+    fetch_standard_tourist_information_centers,
     fetch_standard_traditional_markets,
     fetch_tourapi_durunubi_courses,
     fetch_tourapi_gocamping_sites,
@@ -89,6 +94,13 @@ from .provider_fetchers import (
     fetch_visitkorea_tourist_attractions,
 )
 from .schedules import DISABLED_FEATURE_LOAD_OPERATION_KEYS
+from .tourism_places import (
+    run_feature_event_mcst_culture_events,
+    run_feature_place_mois_public_restrooms,
+    run_feature_place_standard_hot_springs,
+    run_feature_place_standard_local_heritages,
+    run_feature_place_standard_tourist_information_centers,
+)
 from .upstream_requests import (
     UPSTREAM_REQUESTS_METADATA_KEY,
     counting_upstream_requests,
@@ -746,6 +758,38 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
         run=run_feature_route_tourapi_durunubi_courses,
         resources=_records("tourapi_durunubi_courses", fetch_tourapi_durunubi_courses),
         asset_key="feature_route_tourapi_durunubi_courses",
+    ),
+    *_operation_specs(
+        "feature_place_standard_tourist_information_centers_job",
+        run=run_feature_place_standard_tourist_information_centers,
+        resources=_records(
+            "datagokr_tourist_information_centers", fetch_standard_tourist_information_centers
+        ),
+        asset_key="feature_place_standard_tourist_information_centers",
+    ),
+    *_operation_specs(
+        "feature_place_standard_hot_springs_job",
+        run=run_feature_place_standard_hot_springs,
+        resources=_records("datagokr_hot_springs", fetch_standard_hot_springs),
+        asset_key="feature_place_standard_hot_springs",
+    ),
+    *_operation_specs(
+        "feature_place_standard_local_heritages_job",
+        run=run_feature_place_standard_local_heritages,
+        resources=_records("datagokr_local_heritages", fetch_standard_local_heritages),
+        asset_key="feature_place_standard_local_heritages",
+    ),
+    *_operation_specs(
+        "feature_place_mois_public_restrooms_job",
+        run=run_feature_place_mois_public_restrooms,
+        resources=_records("mois_public_restrooms", fetch_mois_public_restrooms),
+        asset_key="feature_place_mois_public_restrooms",
+    ),
+    *_operation_specs(
+        "feature_event_mcst_culture_events_job",
+        run=run_feature_event_mcst_culture_events,
+        resources=_records("mcst_culture_events", fetch_mcst_culture_events),
+        asset_key="feature_event_mcst_culture_events",
     ),
     *_operation_specs(
         "feature_place_standard_museums_job",

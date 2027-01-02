@@ -30,6 +30,7 @@ PUBLIC_READ_PATHS: Final = frozenset(
         "/v1/features/rail-stations",
         "/v1/features/search",
         "/v1/features/{feature_id}",
+        "/v1/features/{feature_id}/boundaries",
         "/v1/features/{feature_id}/contained-features",
         "/v1/features/{feature_id}/containing-areas",
         "/v1/features/{feature_id}/price",

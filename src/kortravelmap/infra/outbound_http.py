@@ -31,6 +31,7 @@ __all__ = [
     "DAGSTER_CALL_TARGET",
     "DATAGOKR_CALL_TARGET",
     "GEO_CALL_TARGET",
+    "ENCKC_CALL_TARGET",
     "KHOA_CALL_TARGET",
     "KNPS_CALL_TARGET",
     "KRHERITAGE_CALL_TARGET",
@@ -63,6 +64,7 @@ DAGSTER_CALL_TARGET: Final[str] = "dagster"
 #: provider 라이브러리(``python-*-api``) 호출 로그 ``target`` — 라이브러리(import 이름) 하나에
 #: 하나. 원천 host는 기록의 ``url``(``ops.redaction``으로 query를 가린 뒤)에 남는다.
 DATAGOKR_CALL_TARGET: Final[str] = "datagokr"
+ENCKC_CALL_TARGET: Final[str] = "enckc"
 KHOA_CALL_TARGET: Final[str] = "khoa"
 KNPS_CALL_TARGET: Final[str] = "knps"
 KRHERITAGE_CALL_TARGET: Final[str] = "krheritage"
@@ -201,7 +203,8 @@ def outbound_provider_transport(
 ) -> httpx.AsyncBaseTransport | None:
     """provider 라이브러리 public client의 ``http_transport=``에 넘길 호출 로그 transport.
 
-    provider 라이브러리(python-datagokr·khoa·visitkorea·knps·krheritage·mois·mcst-api)는
+    provider 라이브러리(python-datagokr·khoa·visitkorea·knps·krheritage·mois·mcst·
+    enckc-api)는
     httpx client를 스스로 만든다. 그 client를 감쌀 수 없으므로 라이브러리가 받는
     ``http_transport``(``httpx.AsyncBaseTransport``)를 감싸 넘긴다 — 라이브러리는 자기 header·
     timeout·redirect 설정을 그대로 쓰고 네트워크 층만 이 transport를 지난다(ADR-006: adapter가

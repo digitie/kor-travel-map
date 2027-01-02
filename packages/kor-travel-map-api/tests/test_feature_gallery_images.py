@@ -134,6 +134,7 @@ def _patch(
     monkeypatch.setattr(features.place_attribute_repo, "list_feature_place_attributes", _none)
     monkeypatch.setattr(features.curation_repo, "list_curation_items_by_feature_ids", _curations)
     monkeypatch.setattr(features.place_gallery_repo, "list_place_gallery_images", _gallery)
+    monkeypatch.setattr(features.place_supplement_repo, "list_place_supplements", _none)
     return reads
 
 

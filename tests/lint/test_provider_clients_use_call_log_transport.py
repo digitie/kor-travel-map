@@ -33,12 +33,17 @@ _ROOTS = (
 #: provider 라이브러리 import 이름 → HTTP를 하는 public 진입점(생성자·모듈 함수).
 _ENTRY_POINTS: dict[str, frozenset[str]] = {
     "datagokr": frozenset({"DataGoKrClient"}),
+    "enckc": frozenset({"EnckcClient"}),
     "khoa": frozenset({"KhoaClient", "AsyncKhoaClient"}),
     "knps": frozenset({"KnpsClient"}),
     "krheritage": frozenset({"HeritageClient"}),
-    "mcst": frozenset({"FileDataClient", "McstClient", "CultureOpenApiClient"}),
+    "mcst": frozenset(
+        {"FileDataClient", "McstClient", "CultureInfoClient", "CultureOpenApiClient"}
+    ),
     "mois": frozenset({"LocalDataFileClient", "MoisClient"}),
-    "visitkorea": frozenset({"KrTourApiClient", "TourApiHubClient", "fetch_durunubi_gpx"}),
+    "visitkorea": frozenset(
+        {"KrTourApiClient", "TourApiHubClient", "fetch_durunubi_gpx", "fetch_spot100_places"}
+    ),
 }
 
 _FACTORY = "outbound_provider_transport"

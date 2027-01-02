@@ -64,6 +64,7 @@ from kortravelmap.infra import (
     observation_repo,
     place_attribute_repo,
     place_gallery_repo,
+    place_supplement_repo,
     price_repo,
     route_summary_repo,
     secondary_visitor_repo,
@@ -108,6 +109,13 @@ from kortravelmap.api.feature_ref import resolve_feature_ref_or_error
 from kortravelmap.api.http_revision import parse_revision_digest_header, revision_digest_etag
 from kortravelmap.api.identity_projection import response_feature_id, uuid_substituted_row
 from kortravelmap.api.place_attribute_params import AttributeQuery, resolve_attribute_filter
+from kortravelmap.api.place_supplement_views import (
+    PlaceBoundariesResponse,
+    PlaceSupplementGroup,
+    boundary_data,
+    hidden_supplement_datasets,
+    supplement_groups,
+)
 from kortravelmap.api.response import (
     ClusterUnit,
     FeatureMatchMeta,
@@ -520,6 +528,14 @@ class FeatureDetailResponse(_PublicDisplayName):
     route: RouteSummaryOut | None = Field(
         default=None,
         description="kind=route일 때 거리·소요시간·난이도·출발/도착 요약(ADR-128).",
+    )
+    supplements: list[PlaceSupplementGroup] = Field(
+        default_factory=list,
+        description=(
+            "다른 기관의 자료에서 이 장소에 붙은 것(place만). 자료마다 출처(``source_name``)와 "
+            "안내(``notice``)를 함께 보인다. ``is_forecast``가 true면 예측이라고 밝힌다. "
+            "국가유산 경계의 도형은 ``/features/{feature_id}/boundaries``로 따로 받는다."
+        ),
     )
     # T-VN-05: raw observation lineage는 공개 detail에서 제거하고 operator 표면
     # (``GET /features/{id}/sources``·observation history)으로 이동했다.
@@ -2218,6 +2234,15 @@ async def get_feature(
         else:
             # 읽기 kill switch — 표를 읽지 않고, 감춘 본문을 투영 판으로 ETag에 남긴다.
             digest = _gallery_off_digest(digest)
+    supplements: list[place_supplement_repo.PlaceSupplement] = []
+    if row["kind"] == "place":
+        # 보조 자료도 Feature 밖 표에서 바뀐다 — 붙은 자료가 있을 때만 ETag에 섞는다.
+        supplements = await place_supplement_repo.list_place_supplements(
+            session, canonical_id, hidden=hidden_supplement_datasets()
+        )
+        supplement_digest = place_supplement_repo.place_supplement_digest(supplements)
+        if supplement_digest is not None:
+            digest = _supplement_digest(digest, "place-supplements:" + supplement_digest)
     # 실효 열에는 운영자 재정의가 이미 반영돼 있다. 조회 순간의 상태는 원본과 분리하고
     # 같은 행의 영업 종료 직후에도 이전 304가 반환되지 않게 한다.
     hours_key = {"place": "business_hours", "event": "opening_hours"}.get(row["kind"])
@@ -2249,6 +2274,7 @@ async def get_feature(
                 for item in attributes
             ],
             "visitor_info_supplements": _visitor_info_supplements(wikipedia, secondary),
+            "supplements": supplement_groups(supplements),
         }
     )
     (detail,) = await _attach_route_summaries(session, [detail])
@@ -2431,6 +2457,28 @@ async def get_feature_containing_areas(
             items=_containing_area_items(rows),
         ),
         meta=make_meta(request, started_at=started_at, page_size=page_size),
+    )
+
+
+@router.get(
+    "/{feature_id}/boundaries",
+    response_model=PlaceBoundariesResponse,
+    summary="장소에 붙은 국가유산 지정·보호구역 경계",
+    responses={404: {"description": "공개 feature 없음"}},
+)
+async def get_feature_boundaries(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_public_read_snapshot_session)],
+    feature_id: str,
+) -> PlaceBoundariesResponse:
+    """참고용 경계다. 붙은 경계가 없으면 200과 빈 ``items``를 낸다."""
+    started_at = perf_counter()
+    identity = await resolve_feature_ref_or_error(session, feature_id)
+    await _public_feature_row_or_404(session, identity.feature_id, display_ref=feature_id)
+    rows = await place_supplement_repo.list_place_boundaries(session, identity.feature_id)
+    return PlaceBoundariesResponse(
+        data=boundary_data(identity.feature_uuid, rows),
+        meta=make_meta(request, started_at=started_at),
     )
 
 
