@@ -2225,6 +2225,54 @@ class PlaceGalleryImageRow(Base):
     )
 
 
+class PlaceSupplementRow(Base):
+    """``feature.place_supplements`` — 이미 있는 장소에 붙이는 다른 기관의 자료.
+
+    새 장소를 만들지 않고 원천 소유 값도 바꾸지 않는다. 못 붙인 행도 까닭과 함께 남긴다.
+    갱신은 ``infra.place_supplement_repo``가 자료마다 통째로 바꾼다.
+    """
+
+    __tablename__ = "place_supplements"
+    __table_args__ = (
+        PrimaryKeyConstraint("dataset_key", "source_key", name=conv("pk_place_supplements")),
+        CheckConstraint(
+            "state IN ('attached', 'ambiguous', 'unattached') "
+            "AND (state = 'attached') = (cardinality(feature_ids) > 0)",
+            name=conv("ck_place_supplements_state"),
+        ),
+        CheckConstraint(
+            "jsonb_typeof(payload) = 'object' AND jsonb_typeof(match_evidence) = 'object'",
+            name=conv("ck_place_supplements_payload"),
+        ),
+        CheckConstraint(
+            "source_url IS NULL OR source_url ~ '^https?://'",
+            name=conv("ck_place_supplements_url"),
+        ),
+        Index("ix_place_supplements_features", "feature_ids", postgresql_using="gin"),
+        Index("ix_place_supplements_state", "dataset_key", "state", "source_key"),
+        {"schema": "feature"},
+    )
+
+    dataset_key: Mapped[str] = mapped_column(Text, nullable=False)
+    source_key: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    feature_ids: Mapped[list[str]] = mapped_column(
+        ARRAY(UUID(as_uuid=False)), nullable=False, server_default=text("'{}'::uuid[]")
+    )
+    match_evidence: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    reference_date: Mapped[date | None] = mapped_column(Date)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    is_ready: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    geom: Mapped[str | None] = mapped_column(
+        Geometry("MULTIPOLYGON", srid=4326, spatial_index=False)
+    )
+    refreshed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
 provider_credentials = provider_key_table(
     Base.metadata, name="provider_credentials", schema="ops"
 )

@@ -62,6 +62,7 @@ FEATURE_LOAD_JOB_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_khoa_beaches_job",
         "feature_place_knps_points_job",
         "feature_place_kor_travel_concierge_youtube_job",
+        "feature_place_krheritage_extended_heritages_job",
         "feature_place_krheritage_items_job",
         "feature_place_mcst_culture_job",
         "feature_place_mois_licenses_job",
@@ -76,6 +77,11 @@ FEATURE_LOAD_JOB_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_visitkorea_tourist_attractions_job",
         "feature_place_datagokr_river_museums_job",
         "feature_place_datagokr_visiting_breweries_job",
+        "feature_place_standard_tourist_information_centers_job",
+        "feature_place_standard_hot_springs_job",
+        "feature_place_standard_local_heritages_job",
+        "feature_place_mois_public_restrooms_job",
+        "feature_event_mcst_culture_events_job",
         "feature_route_tourapi_durunubi_courses_job",
     }
 )
@@ -96,6 +102,7 @@ GEO_DEPENDENT_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_khoa_beaches_job",
         "feature_place_knps_points_job",
         "feature_place_kor_travel_concierge_youtube_job",
+        "feature_place_krheritage_extended_heritages_job",
         "feature_place_krheritage_items_job",
         "feature_place_mcst_culture_job",
         "feature_place_mois_licenses_job",
@@ -110,6 +117,11 @@ GEO_DEPENDENT_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_visitkorea_tourist_attractions_job",
         "feature_place_datagokr_river_museums_job",
         "feature_place_datagokr_visiting_breweries_job",
+        "feature_place_standard_tourist_information_centers_job",
+        "feature_place_standard_hot_springs_job",
+        "feature_place_standard_local_heritages_job",
+        "feature_place_mois_public_restrooms_job",
+        "feature_event_mcst_culture_events_job",
         "feature_route_tourapi_durunubi_courses_job",
     }
 )

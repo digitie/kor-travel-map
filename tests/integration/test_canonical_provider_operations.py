@@ -72,10 +72,7 @@ from kortravelmap.core.feature_operation import (
     ProviderDatasetOperationMembership,
     TriggerKind,
 )
-from kortravelmap.infra.curation_repo import (
-    CurationServiceCollectionSnapshot,
-    get_curation_service_collection_snapshot,
-)
+from kortravelmap.infra.curation_repo import get_curation_service_collection_snapshot
 from kortravelmap.infra.feature_operation_repo import (
     append_dagster_feature_attempt_event as _append_dagster_feature_attempt_event,
 )
@@ -3600,7 +3597,12 @@ async def test_replay_run_finishes_its_membership_without_a_curation_seal(
 
 @asynccontextmanager
 async def _travel_collection_runs(
-    engine: AsyncEngine, *, operation_key: str, resource_key: str, collection_key: str, run: Any
+    engine: AsyncEngine,
+    *,
+    operation_key: str,
+    resource_key: str,
+    collection_key: str | None = None,
+    run: Any,
 ) -> AsyncIterator[Any]:
     """실제 자산 함수부터 완료 정리까지 서비스 역할로 돌리는 실행기를 낸다.
 
@@ -3626,10 +3628,14 @@ async def _travel_collection_runs(
     client = AsyncKorTravelMapClient(engine)
     async with AsyncSession(engine) as seed:
         memberships = await memberships_for_operation(seed, operation_key=operation_key)
-        parent = (await seed.execute(parent_sql, {"collection_key": collection_key})).one()
+        parent = None
+        if collection_key is not None:
+            parent = (await seed.execute(parent_sql, {"collection_key": collection_key})).one()
     root_ids: list[str] = []
 
-    async def _snapshot() -> CurationServiceCollectionSnapshot:
+    async def _snapshot() -> Any:
+        if parent is None:  # 모음을 만들지 않는 수집
+            return None
         async with AsyncSession(engine) as session:
             snapshot = await get_curation_service_collection_snapshot(
                 session, collection_id=str(parent.collection_id)
@@ -3644,7 +3650,7 @@ async def _travel_collection_runs(
 
     async def _run(
         records: list[Any], fetched_at: datetime, *, tags: Mapping[str, str] | None = None
-    ) -> CurationServiceCollectionSnapshot:
+    ) -> Any:
         probe = _DelegatingOperationClient(client)
         run_id = f"run-travel-{uuid4()}"
         guard = _tracking_guard(
@@ -3769,3 +3775,53 @@ async def test_visiting_brewery_run_completes_with_the_service_role(
         )
         assert accepted.item_count == 3
         assert accepted.row_revision > full.row_revision
+
+
+def _restroom_rows(*numbers: int) -> list[dict[str, str]]:
+    return [
+        {
+            "관리번호": f"2027-{number}",
+            "화장실명": f"가상 화장실 {number}",
+            "소재지도로명주소": f"서울특별시 마포구 동교로 {number}",
+            "개방자치단체코드": "3130000",
+        }
+        for number in numbers
+    ]
+
+
+async def test_restroom_chunks_keep_each_other_and_only_absent_rows_retire(
+    migrated_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kortravelmap.dagster import tourism_places
+
+    monkeypatch.setattr(tourism_places, "_CHUNK_ROWS", 4)
+    # 대역 run의 시작 시각은 지난 날짜라 실제 마감을 쓰지 않는다.
+    monkeypatch.setattr(tourism_places, "run_deadline", lambda *_: float("inf"))
+
+    async def _active() -> set[str]:
+        async with AsyncSession(migrated_engine) as session:
+            return set(
+                await session.scalars(
+                    text(
+                        "SELECT feature.name FROM feature.features AS feature "
+                        "JOIN provider_sync.source_links AS link USING (feature_id) "
+                        "JOIN provider_sync.source_entities AS entity USING (source_entity_key) "
+                        "JOIN provider_sync.provider_datasets AS dataset "
+                        "USING (provider_dataset_id) "
+                        "WHERE dataset.dataset_key = 'mois_public_restrooms' "
+                        "AND feature.lifecycle_state = 'active'"
+                    )
+                )
+            )
+
+    async with _travel_collection_runs(
+        migrated_engine,
+        operation_key="feature_place_mois_public_restrooms_job",
+        resource_key="mois_public_restrooms",
+        run=tourism_places.run_feature_place_mois_public_restrooms,
+    ) as run:
+        await run(_restroom_rows(*range(10)), datetime(2027, 1, 1, tzinfo=UTC))
+        assert await _active() == {f"가상 화장실 {number}" for number in range(10)}
+        # 한 곳이 빠지고 한 곳이 새로 왔다.
+        await run(_restroom_rows(*range(1, 11)), datetime(2027, 1, 2, tzinfo=UTC))
+        assert await _active() == {f"가상 화장실 {number}" for number in range(1, 11)}

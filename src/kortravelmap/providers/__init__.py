@@ -10,6 +10,7 @@ gateway 신규 생성 금지 (ADR-006).
 
 | 모듈 | provider 라이브러리 | 비고 |
 |------|--------------------|------|
+| ``culture_events`` | python-mcst-api | 한눈에보는문화정보 공연·전시 event |
 | ``datagokr_file_data`` | python-datagokr-api | data.go.kr fileData curated |
 | ``khoa`` | python-khoa-api | 해수욕장 place |
 | ``knps`` | python-knps-api | 국립공원 문화자원 place |
@@ -17,8 +18,10 @@ gateway 신규 생성 금지 (ADR-006).
 | ``krheritage`` | python-krheritage-api | 국가유산 place/area/event |
 | ``mcst`` | python-mcst-api | 문체부 파일데이터 CSV |
 | ``mois`` | python-mois-api | 인허가 LOCALDATA lifecycle |
+| ``place_supplements`` | 여러 라이브러리 | 이미 있는 장소에 붙이는 보조 자료(Feature 아님) |
 | ``standard_data`` | data.go.kr 표준데이터 | 표준데이터 5종 |
 | ``travel_content`` | python-datagokr-api | 강문화관·찾아가는 양조장 place |
+| ``tourism_places`` | 표준데이터·python-mois-api | 관광안내소·온천·향토문화유산·공중화장실 |
 | ``tourapi_durunubi`` | python-visitkorea-api | TourAPI 두루누비 걷기·자전거 코스 route(ADR-130) |
 | ``tourapi_gocamping`` | python-visitkorea-api | TourAPI 고캠핑 캠핑장 place(ADR-130) |
 | ``tourapi_photo_gallery`` | python-visitkorea-api | 관광사진 보조 이미지(ADR-130) |

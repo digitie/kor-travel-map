@@ -69,6 +69,7 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "feature_place_visitkorea_tourist_attractions_job": BATCH_PRIORITY,  # 매일
     "feature_place_tourapi_gocamping_job": BATCH_PRIORITY,  # 매주
     "feature_place_krheritage_items_job": BATCH_PRIORITY,  # 매월
+    "feature_place_krheritage_extended_heritages_job": BATCH_PRIORITY,  # 매월
     "feature_event_krheritage_events_job": BATCH_PRIORITY,  # 매주
     "feature_place_mois_licenses_job": BATCH_PRIORITY,  # 매월 + 이어 달리기
     "feature_place_knps_points_job": BATCH_PRIORITY,  # 매월
@@ -86,6 +87,11 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "feature_place_datagokr_gyeonggi_muslim_friendly_restaurants_job": BATCH_PRIORITY,
     "feature_place_datagokr_ansan_world_restaurants_job": BATCH_PRIORITY,  # 매월
     "feature_place_datagokr_jeju_local_restaurants_job": BATCH_PRIORITY,  # 매월
+    "feature_place_standard_tourist_information_centers_job": BATCH_PRIORITY,  # 매월
+    "feature_place_standard_hot_springs_job": BATCH_PRIORITY,  # 매월
+    "feature_place_standard_local_heritages_job": BATCH_PRIORITY,  # 매월
+    "feature_place_mois_public_restrooms_job": BATCH_PRIORITY,  # 매월
+    "feature_event_mcst_culture_events_job": BATCH_PRIORITY,  # 매주
     "feature_place_khoa_beaches_job": BATCH_PRIORITY,  # 매월
     "feature_place_kor_travel_concierge_youtube_job": BATCH_PRIORITY,  # 매월
     "feature_place_mcst_culture_job": BATCH_PRIORITY,  # 매월
@@ -103,6 +109,17 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "manual_provider_dedup_detection": BATCH_PRIORITY,  # 매일
     "place_wikipedia_supplements": BATCH_PRIORITY,  # 매월(ADR-131, 기본 STOPPED)
     "tourapi_photo_gallery_images_job": BATCH_PRIORITY,  # 매주(관광사진 장소 이미지, ADR-130)
+    # 이미 있는 장소에 붙이는 보조 자료(매월, 둘은 매일)
+    "place_supplement_krheritage_boundaries_job": BATCH_PRIORITY,
+    "place_supplement_krheritage_palace_buildings_job": BATCH_PRIORITY,
+    "place_supplement_datagokr_good_price_stores_job": BATCH_PRIORITY,
+    "place_supplement_datagokr_century_stores_job": BATCH_PRIORITY,
+    "place_supplement_datagokr_barrier_free_hotels_job": BATCH_PRIORITY,
+    "place_supplement_datagokr_city_tours_job": BATCH_PRIORITY,
+    "place_supplement_visitkorea_barrier_free_job": BATCH_PRIORITY,
+    "place_supplement_visitkorea_concentration_job": BATCH_PRIORITY,
+    "place_supplement_enckc_articles_job": BATCH_PRIORITY,
+    "place_supplement_visitkorea_spot100_job": BATCH_PRIORITY,
     # 성공 run 뒤 sensor가 띄우는 root 완결 sweep. 장부 정리라 0으로 둔다.
     "feature_operation_completion": BATCH_PRIORITY,
     # 완주 게이트 탐침(검증). 큐가 5·10 run으로 차 있으면 게이트 상한 안에 못 뜰 수 있다.

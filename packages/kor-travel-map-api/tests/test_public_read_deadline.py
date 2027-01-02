@@ -36,6 +36,7 @@ EXPECTED: dict[tuple[str, str], Callable[..., Any]] = {
     ("GET", "/v1/features/nearby"): _PUBLIC,
     ("GET", "/v1/features/nearby/by-target"): _SNAPSHOT,
     ("GET", "/v1/features/{feature_id}"): _SNAPSHOT,
+    ("GET", "/v1/features/{feature_id}/boundaries"): _SNAPSHOT,
     ("GET", "/v1/features/{feature_id}/contained-features"): _SNAPSHOT,
     ("GET", "/v1/features/containing-areas"): _PUBLIC,
     ("GET", "/v1/features/rail-stations"): _PUBLIC,

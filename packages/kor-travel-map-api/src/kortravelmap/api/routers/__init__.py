@@ -20,6 +20,9 @@ from kortravelmap.api.routers.admin_feature_commands import router as admin_feat
 from kortravelmap.api.routers.admin_features import router as admin_features_router
 from kortravelmap.api.routers.admin_files import router as admin_files_router
 from kortravelmap.api.routers.admin_issues import router as admin_issues_router
+from kortravelmap.api.routers.admin_place_supplements import (
+    router as admin_place_supplements_router,
+)
 from kortravelmap.api.routers.admin_settings import router as admin_settings_router
 from kortravelmap.api.routers.admin_theme_attach import router as admin_theme_attach_router
 from kortravelmap.api.routers.cache_target_streams import (
@@ -110,6 +113,7 @@ __all__ = [
     "admin_curations_router",
     "admin_curation_candidates_router",
     "admin_issues_router",
+    "admin_place_supplements_router",
     "admin_theme_attach_router",
     "dedup_review_router",
     "ops_dedup_reviews_router",

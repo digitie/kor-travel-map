@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "generated_on": "2026-12-23",
+  "generated_on": "2027-01-02",
   "encoding": "UTF-8",
   "delimiter": ",",
   "csv_columns": [
@@ -43,7 +43,7 @@
       "expected_rows": null,
       "source_name": "저장소 큐레이션 데이터 설명",
       "source_url": null,
-      "sha256": "1819beaa5faed0220e341119e0eaf1eaf7debe2675445d5b7f23857083cb1bd8"
+      "sha256": "b42eb6017e0f0e97a50d75db545cff7c924feade659172cb85aced353014675c"
     },
     {
       "path": "template.csv",
@@ -204,6 +204,17 @@
       "unresolved_rows": 0,
       "official_items": 98,
       "sha256": "19b0cd6df9a36aa8b5dfb47fd42d4ccc3767b051074e76ca31547432d29a42d5"
+    },
+    {
+      "path": "wellness-tourism-2027.csv",
+      "kind": "official_seed",
+      "source_name": "문화체육관광부·한국관광공사 2027년 우수 웰니스 관광지 88선",
+      "source_url": "https://www.mcst.go.kr/site/s_notice/press/pressView.jsp?pSeq=22953",
+      "expected_rows": 88,
+      "linked_rows": 0,
+      "unresolved_rows": 88,
+      "official_items": 88,
+      "sha256": "ac9e5954f9aee350cf5616a90f42f426ec5487454d375e361a917c12ed32a7c9"
     },
     {
       "path": "location-evidence.csv",

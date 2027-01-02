@@ -73,7 +73,7 @@ def test_dagster_uses_the_environment_when_nothing_is_stored(
     assert len(calls) == 1
     assert calls[0].engine.url.drivername == "postgresql+psycopg"
     # 수집 프로세스는 자기가 쓰는 키만 읽는다.
-    assert {key.name for key in calls[0].keys} == {_DATA, _SEOUL}
+    assert {key.name for key in calls[0].keys} == {_DATA, _SEOUL, "enckc_api_key"}
     with pytest.raises(KeyError):
         credentials.effective_credential(settings, "place_research_api_key")
 

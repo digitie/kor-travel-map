@@ -94,7 +94,9 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_khoa_beaches",
         "fetch_knps_cultural_resources",
         "fetch_kor_travel_concierge_youtube_features",
+        "fetch_krheritage_designations",
         "fetch_krheritage_events",
+        "fetch_krheritage_extended_kinds",
         "fetch_krheritage_items",
         "fetch_mcst_culture_records",
         "fetch_mois_license_records",
@@ -106,6 +108,11 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_standard_traditional_markets",
         "fetch_standard_city_parks",
         "fetch_standard_rural_experience_villages",
+        "fetch_standard_hot_springs",
+        "fetch_standard_local_heritages",
+        "fetch_standard_tourist_information_centers",
+        "fetch_mcst_culture_events",
+        "fetch_mois_public_restrooms",
         # ADR-130 두루누비 — 목록 두 개(`_durunubi_list`)와 코스별 GPX를 호출마다 센다.
         "fetch_datagokr_river_museums",
         "fetch_datagokr_visiting_breweries",
@@ -123,6 +130,17 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         # (`prop=info|revisions`). 둘 다 `_WikimediaUpstream.wikimedia_call`이 시도마다 센다.
         "fetch_wikidata_entities",
         "fetch_wikipedia_revision_status",
+        # 장소 보조 자료 — SDK 전송이 요청마다 센다(`_travel_transport`).
+        "fetch_supplement_barrier_free",
+        "fetch_supplement_barrier_free_hotels",
+        "fetch_supplement_century_stores",
+        "fetch_supplement_city_tours",
+        "fetch_supplement_concentration",
+        "fetch_supplement_encyclopedia",
+        "fetch_supplement_good_price_stores",
+        "fetch_supplement_heritage_boundaries",
+        "fetch_supplement_palace_buildings",
+        "fetch_supplement_spot100",
         # fetcher 이름은 아니지만 **같은 종류의 upstream 다운로드**라 게이트 안에
         # 둔다. MOIS Phase A는 slug마다 LOCALDATA 파일을 받는다 — 접두사로 유도하면
         # 이것이 통째로 게이트 밖이었다(2·3차 리뷰).
@@ -154,7 +172,11 @@ _EXCLUDED_FROM_EVALUATION: dict[str, str] = {}
 #: 우주 유도를 접두사로 넓히면(`_fetch_` 등) 콜백·헬퍼까지 딸려 온다. 그것들을
 #: 계측하라고 요구하면 **이중 계수**가 난다 — 부르는 쪽이 이미 세고 있기 때문이다.
 #: 그래서 빼되, 빼는 이유를 적는다. 목록에 이름을 올리는 일 자체가 결정의 기록이다.
-_NOT_AN_ENTRYPOINT: dict[str, str] = {}
+_NOT_AN_ENTRYPOINT: dict[str, str] = {
+    "_fetch_krheritage_kind": (
+        "fetch_krheritage_extended_kinds가 종목마다 부르는 몸통이다. 목록과 상세를 안에서 센다."
+    ),
+}
 
 #: 진입점 후보를 훑을 때 쓰는 이름 접두사.
 #:
@@ -212,7 +234,10 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: 관광 7종은 SDK transport 또는 Transport export 요청 시도마다 센다.
 #: Map #1706 — Weather export 진입점 4개 종료.
 #: Map #1707 — 수집기 10개 제거. 남은 진입점 전수를 대조한다.
-_EXPECTED_FULLY_COUNTED: int = 27
+#: 장소 보조 자료 10종 — SDK 전송이 요청마다 센다.
+#: 관광안내소·온천·향토유산·공중화장실·공연전시 5종 — 같은 전송을 쓴다.
+#: 2027-01-02 42 → 44: 국가유산 추가 종목과 지정 유산 목록 — 목록은 쪽마다, 상세는 건마다 센다.
+_EXPECTED_FULLY_COUNTED: int = 44
 
 
 def _module_trees() -> dict[str, ast.Module]:

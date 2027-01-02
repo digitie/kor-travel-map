@@ -63,11 +63,13 @@ _LOGGER = logging.getLogger(__name__)
 WIKIPEDIA_SCOPE_DATASETS: Final[tuple[tuple[str, str], ...]] = (
     ("python-visitkorea-api", "visitkorea_tourist_attractions"),
     ("python-krheritage-api", "krheritage_heritage_features"),
+    ("python-krheritage-api", "krheritage_extended_heritages"),
     ("python-datagokr-api", "datagokr_museums"),
     ("python-datagokr-api", "datagokr_tourist_attractions"),
     ("python-khoa-api", "khoa_beaches"),
 )
-_HERITAGE_DATASET: Final = ("python-krheritage-api", "krheritage_heritage_features")
+_HERITAGE_PROVIDER: Final = "python-krheritage-api"
+_HERITAGE_DATASETS: Final = ("krheritage_heritage_features", "krheritage_extended_heritages")
 
 
 def _literal(value: str) -> str:
@@ -122,7 +124,7 @@ class WikipediaScopePlace:
 
 async def list_wikipedia_scope_places(session: AsyncSession) -> list[WikipediaScopePlace]:
     """대상 장소 전부와 저장된 판정·차단 QID(읽기 전용). 우선순위는 호출자가 정한다."""
-    heritage_provider, heritage_dataset = _HERITAGE_DATASET
+    heritage_datasets = ", ".join(map(_literal, _HERITAGE_DATASETS))
     sql = f"""
 WITH {_scope_cte_sql()}
 SELECT
@@ -156,8 +158,8 @@ LEFT JOIN LATERAL (
     JOIN provider_sync.provider_datasets AS hd
       ON hd.provider_dataset_id = se.provider_dataset_id
     WHERE sl.feature_id = s.feature_id
-      AND hd.provider = {_literal(heritage_provider)}
-      AND hd.dataset_key = {_literal(heritage_dataset)}
+      AND hd.provider = {_literal(_HERITAGE_PROVIDER)}
+      AND hd.dataset_key IN ({heritage_datasets})
 ) AS h ON true
 LEFT JOIN feature.place_wikipedia_matches AS m ON m.feature_id = s.feature_id
 ORDER BY s.feature_id

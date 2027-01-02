@@ -28,6 +28,7 @@ from kortravelmap.dagster.provider_fetchers import (
     fetch_knps_cultural_resources,
     fetch_kor_travel_concierge_youtube_features,
     fetch_krheritage_events,
+    fetch_krheritage_extended_kinds,
     fetch_krheritage_items,
     fetch_mois_license_records,
     fetch_standard_city_parks,
@@ -473,8 +474,15 @@ class _FakeHeritageSearchService:
     # 실물: ``krheritage/services/search.py:70``의 ``async def details``
     # (``ccba_*`` 3개 위치인자).
     async def details(self, ccba_kdcd: str, ccba_asno: str, ccba_ctcd: str) -> object:
-        del ccba_ctcd
-        return _FakeHeritageDetail(self._details_by_kind[ccba_kdcd][int(ccba_asno)])
+        return _FakeHeritageDetail(
+            self._details_by_kind[ccba_kdcd][int(ccba_asno)],
+            key=SimpleNamespace(
+                ccba_kdcd=ccba_kdcd,
+                ccba_asno=ccba_asno,
+                ccba_ctcd=ccba_ctcd,
+                natural_key=f"{ccba_kdcd}-{ccba_asno}-{ccba_ctcd}",
+            ),
+        )
 
     # 실물: ``krheritage/services/search.py``의 ``async def images``(0.1.2, 같은 위치인자 3개).
     async def images(self, ccba_kdcd: str, ccba_asno: str, ccba_ctcd: str) -> tuple[object, ...]:
@@ -485,12 +493,17 @@ class _FakeHeritageSearchService:
 class _FakeHeritageDetail:
     """상세 대역 — 실물 ``HeritageDetail``처럼 ``model_copy(update=...)``로 이미지를 붙인다."""
 
-    def __init__(self, payload: object, images: tuple[object, ...] = ()) -> None:
+    def __init__(
+        self, payload: object, images: tuple[object, ...] = (), *, key: Any = None
+    ) -> None:
         self.payload = payload
         self.images = images
+        self.key = key
+        for name, value in payload.items() if isinstance(payload, dict) else ():
+            setattr(self, name, value)
 
     def model_copy(self, *, update: dict[str, Any]) -> _FakeHeritageDetail:
-        return _FakeHeritageDetail(self.payload, update["images"])
+        return _FakeHeritageDetail(self.payload, update["images"], key=self.key)
 
 
 class _FakeHeritageClient:
@@ -1508,6 +1521,33 @@ async def test_krheritage_items_fetch_stops_at_max_items_per_run(
     client = fake.instances[0]
     assert client.closed is True
     assert client.search.calls == [(100, "11")]
+
+
+async def test_krheritage_extended_kind_skips_movable_relics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """찾아갈 자리가 없는 유물은 싣지 않고, 그 이미지도 부르지 않는다."""
+    fake = _install_fake_krheritage(
+        monkeypatch,
+        details_by_kind={
+            "21": [
+                {"name_ko": "가짜 고문서", "gcodeName": "기록유산", "mcodeName": "필사본"},
+                {"name_ko": "가짜 객사", "gcodeName": "유적건조물", "mcodeName": "관아"},
+            ]
+        },
+    )
+    kinds = fetch_krheritage_extended_kinds(KorTravelMapSettings())
+    found = await next(kind for kind in kinds if kind.kind_code == "21").fetch()
+
+    assert [record.name_ko for record in found.records] == ["가짜 객사"]
+    assert fake.instances[0].search.image_calls == [("21", "0001", "11")]
+    assert found.not_visitable == 1
+
+
+async def test_krheritage_items_fetch_refuses_kinds_of_the_other_collection() -> None:
+    settings = KorTravelMapSettings(krheritage_kind_codes="11,21")
+    with pytest.raises(ValueError, match="feature_place_krheritage_extended_heritages"):
+        [record async for record in fetch_krheritage_items(settings)]
 
 
 async def test_krheritage_items_fetch_attaches_images_by_default(

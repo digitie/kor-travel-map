@@ -129,6 +129,7 @@ type _PathsStable = _Assert<
     | "/v1/features/search"
     | "/v1/features/nearby"
     | "/v1/features/{feature_id}"
+    | "/v1/features/{feature_id}/boundaries"
     | "/v1/features/{feature_id}/contained-features"
     | "/v1/features/containing-areas"
     | "/v1/features/rail-stations"

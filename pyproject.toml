@@ -116,7 +116,7 @@ providers = [
   # (운영 키 Open API 403). `9922dd2` 상향(2026-11-09, provider PR#24): 전통시장·특화거리 공개 파일 키 없는 다운로드
   # (`iter_file_pages`). `649fa1a`(PR#23): 전국전통시장표준데이터
   # `traditional_market`(`PublicTraditionalMarket`) 추가(#1459).
-  "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api.git@15663cd1d3db64ddd52d0ba6776b4aeeb72a127e",
+  "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api.git@e0ce75b91e124fbccddb5e3a7806797033f13d2c",
   #
   # ── Sprint 2 §2.2 — 날씨 (ADR-010) ────────────────────────────────────
   # python-kma-api·python-airkorea-api 핀은 제거했다(ADR-104/105) — Map은 weather·
@@ -143,7 +143,7 @@ providers = [
   # `retryable=False`), 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(provider-contract §12).
   # `7a6f9c8`(provider PR#26 squash): `TourApiSchemaDriftError` — typed 목록·상세 표, 원문 `call()`은
   # envelope(totalCount 범위 안 빈 페이지)만. 의료관광·Odii 키 수정은 Map이 쓰지 않는 경로다.
-  "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@d3fe2c6c1b8c8a9f3ac580458123d5d62a745131",
+  "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@0476d222159ddd43462d24d3b706a82336234eba",
   #
   # ── Sprint 3 — knps / krheritage ────────────────────────────────────────
   # python-knps-api: keyless file dataset client (ADR-028 + amendment 2026-05-25).
@@ -175,7 +175,7 @@ providers = [
   # `retryable=False`), 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(provider-contract §12).
   # `cd5f90a`(provider PR#14 squash): 목록·상세·이미지·행사 표(전부 실측) — `SchemaDriftError`. khs.go.kr
   # HTTP 200 HTML 오류 page가 빈 결과 대신 `PayloadParseError`다(목록이 조용히 끝나지 않는다).
-  "python-krheritage-api @ git+https://github.com/digitie/python-krheritage-api.git@eec65893d6fa8ddfb43793c72e42720ec885b0e3",
+  "python-krheritage-api @ git+https://github.com/digitie/python-krheritage-api.git@9bac8d109e11ab37cd582d1274aff9674e71e460",
   #
   # ── Sprint 4 — MOIS 인허가 4단계 (ADR-024) ────────────────────────────
   # 2026-12-03 drift guard 일괄 상향 — 키가 응답 **모든 행**에서 사라질 때만 실패(기본 `raise`,
@@ -199,7 +199,11 @@ providers = [
   # `retryable=False`), 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(provider-contract §12).
   # `5eda5d5`(provider PR#21 squash, 기본 브랜치 `master`): CSV 열 alias 표(파일 경로 실측) —
   # `McstSchemaDriftError`(`result_code="SCHEMA_DRIFT"`). Map fetcher는 이미 slug마다 격리한다.
-  "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@d3a6021ffcc42ec200de46f5f627dffe82e3f427",
+  "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@62c48942669bc089bbfa622ad768db273611194c",
+  #
+  # ── 한국민족문화대백과사전 — 장소 해설(보조 자료) ─────────────────────
+  # 목록 API(`articles.list`)로 정의·요약·원문 주소만 받는다. 키는 `KOR_TRAVEL_MAP_ENCKC_API_KEY`다.
+  "python-enckc-api @ git+https://github.com/digitie/python-enckc-api.git@76785d1cc9c58043888f23fbacb8578e17107892",
   #
   # ── 서울 열린데이터광장 — 서울 책방 OA-21062(`TbSlibBookstoreInfo`) ─────────
   # `fetch_seoul_open_data_bookstores`가 public client(`iter_bookstore_pages`)를 쓴다 —

@@ -118,7 +118,7 @@ jobs:
 
       - name: Install pinned travel content providers
         run: |
-          pip install -c docker/constraints-dagster.txt "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api.git@15663cd1d3db64ddd52d0ba6776b4aeeb72a127e"
+          pip install -c docker/constraints-dagster.txt "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api.git@e0ce75b91e124fbccddb5e3a7806797033f13d2c"
 
       - name: Run unit + lint tests
         run: |
@@ -133,16 +133,18 @@ jobs:
         # datagokr는 여행 콘텐츠 단위 시험 전에 설치한다.
         run: |
           # 실제 MCST 기본 factory와 native 승인형 다운로드를 MockTransport로 검사한다.
-          pip install -c docker/constraints-dagster.txt "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@d3a6021ffcc42ec200de46f5f627dffe82e3f427"
+          pip install -c docker/constraints-dagster.txt "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@62c48942669bc089bbfa622ad768db273611194c"
+          # 민족문화대백과 목록을 실제 client + MockTransport로 검사한다.
+          pip install -c docker/constraints-dagster.txt "python-enckc-api @ git+https://github.com/digitie/python-enckc-api.git@76785d1cc9c58043888f23fbacb8578e17107892"
           # TourAPI 관광지 replay golden(`TourItem` 실모델, #1459).
-          pip install -c docker/constraints-dagster.txt "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@d3fe2c6c1b8c8a9f3ac580458123d5d62a745131"
+          pip install -c docker/constraints-dagster.txt "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@0476d222159ddd43462d24d3b706a82336234eba"
           # 서울 책방 fetcher를 실제 seoulgokr client + MockTransport로 검사한다.
           pip install -c docker/constraints-dagster.txt "seoulgokr @ git+https://github.com/digitie/python-seoulgokr-api.git@dbfa7e6b365cef85d1696732c363a7659e1b3e84"
           # 나머지 provider도 prod 이미지(`.[providers]`)와 같은 핀으로 — 그 lib의 형식 변경 감지(drift
           # guard)를 Map 시험이 실제 client로 지나가게 한다(2026-12-03 일괄 상향).
           pip install -c docker/constraints-dagster.txt "python-khoa-api @ git+https://github.com/digitie/python-khoa-api.git@54ab5011393e283ba1b585aa2be51de6464329ca"
           pip install -c docker/constraints-dagster.txt "python-knps-api @ git+https://github.com/digitie/python-knps-api.git@ec44def1d31f947e577fed569c582537dc3eae4b"
-          pip install -c docker/constraints-dagster.txt "python-krheritage-api @ git+https://github.com/digitie/python-krheritage-api.git@eec65893d6fa8ddfb43793c72e42720ec885b0e3"
+          pip install -c docker/constraints-dagster.txt "python-krheritage-api @ git+https://github.com/digitie/python-krheritage-api.git@9bac8d109e11ab37cd582d1274aff9674e71e460"
           pip install -c docker/constraints-dagster.txt "python-mois-api @ git+https://github.com/digitie/python-mois-api.git@07f1cab0e4f7dba54e336b45f94899e4ebdcaaa9"
 
       - name: Run kor-travel-map-dagster unit tests
@@ -224,7 +226,7 @@ jobs:
 
       - name: Install pinned travel content providers
         run: |
-          pip install -c docker/constraints-dagster.txt "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api.git@15663cd1d3db64ddd52d0ba6776b4aeeb72a127e"
+          pip install -c docker/constraints-dagster.txt "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api.git@e0ce75b91e124fbccddb5e3a7806797033f13d2c"
 
       - name: common 시험 조각 도구
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

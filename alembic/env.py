@@ -76,6 +76,7 @@ _DOWNGRADE_TARGETS = frozenset(
         "489_public_api_key_limits",
         "490_place_reference_ownership",
         "491_generation_once_lookup_plans",
+        "492_pinvi_enrichment",
     }
 )
 
@@ -97,6 +98,17 @@ def _refuse_downgrade() -> None:
     if getattr(migration_fn, "__name__", None) == "downgrade":
         target = context.get_revision_argument()
         if target in _DOWNGRADE_TARGETS:
+            # 493이 만든 것은 표 하나다. 492까지는 언제나 내릴 수 있다.
+            if target == "492_pinvi_enrichment":
+                return
+            # 492 재승격은 493 영수증을 허용하지 않는 CHECK를 복원한다(아래 둘도 같은 까닭).
+            if context.is_offline_mode() or context.get_bind().scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM ops.application_schema_operation_receipts "
+                    "WHERE destination_head = '493_place_supplements')"
+                )
+            ):
+                raise RuntimeError("493 영수증이 있거나 확인할 수 없어 492 아래로 내릴 수 없습니다")
             # 490 재승격은 491 영수증을 허용하지 않는 CHECK를 복원한다.
             # 490으로 한 번 내린 뒤에도 영수증은 남으므로 현재 revision만 보면 안 된다.
             if target == "491_generation_once_lookup_plans":

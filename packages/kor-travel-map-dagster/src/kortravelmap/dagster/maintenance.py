@@ -327,6 +327,18 @@ _VISITING_BREWERIES: Final[Mapping[str, object]] = {
     "dataset_key": "datagokr_visiting_breweries",
 }
 
+def _standard_overlap(
+    left: str, provider: str, right: str, match: str = "score_or_same_name"
+) -> Mapping[str, object]:
+    """표준데이터 한 자료 ↔ 이미 있는 관광 원천. 반경 300 m에서 검토 후보로 올린다."""
+    return {
+        "left": {"provider": "data.go.kr-standard", "dataset_key": left, "limit": _SCOPE_LIMIT},
+        "right": {"provider": provider, "dataset_key": right, "limit": _SCOPE_LIMIT},
+        "max_distance_m": _PLACE_RADIUS_M,
+        "match": match,
+    }
+
+
 #: 2026-11-10 원천 겹침 조사(#1468 C)에서 규칙이 없던 쌍. 모두 **검토 큐에 올릴 뿐**이고
 #: 병합은 관리자가 한다. master 자동 선정은 원천 우선순위(``core.scoring.SOURCE_PRIORITY``·
 #: ``DATASET_SOURCE_PRIORITY``)가 정한다.
@@ -334,7 +346,8 @@ _VISITING_BREWERIES: Final[Mapping[str, object]] = {
 #:
 #: MCST가 낀 쌍(캠핑장 MOIS↔MCST, 세계음식↔MOIS, 박물관 표준데이터↔MCST)은 여기 두지
 #: 않는다 — ADR-121이 MCST 테마 목록을 기존 Feature의 속성으로 붙이는 attach 엔진으로
-#: 처리한다(#1468 A). 예외는 촬영지(media_famous_places) ↔ 국가유산 쌍 하나다 — 아래 주석.
+#: 처리한다(#1468 A). 예외는 촬영지(media_famous_places) ↔ 국가유산 쌍과, 테마 목록이 아닌
+#: 공연·전시 일정 ↔ TourAPI 행사 쌍이다 — 아래 주석.
 _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
     # MCST 촬영지 ↔ 국가유산 지정 유산(T-DEDUP-MEDIA-HERITAGE). 촬영지는 속성이 아니라
     # 장소다(ADR-121 D3) — 붙일 곳을 못 찾은 행은 MCST 장소 Feature로 남는다. 붙임 반경
@@ -354,6 +367,20 @@ _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
         "right": {
             "provider": "python-krheritage-api",
             "dataset_key": "krheritage_heritage_features",
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": 1000,
+        "match": "same_name",
+    },
+    {
+        "left": {
+            "provider": "python-mcst-api",
+            "dataset_key": "mcst_media_famous_places_csv",
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "python-krheritage-api",
+            "dataset_key": "krheritage_extended_heritages",
             "limit": _SCOPE_LIMIT,
         },
         "max_distance_m": 1000,
@@ -471,6 +498,54 @@ _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
             "limit": _SCOPE_LIMIT,
         },
         "max_distance_m": _PLACE_RADIUS_M,
+        "match": "score_or_same_name",
+    },
+    # 향토문화유산 ↔ 국가유산·TourAPI·지정 관광지. 나라와 시도가 지정한 것은 받을 때 빼지만,
+    # 이름만 다르게 적힌 같은 곳이 남는다.
+    _standard_overlap(
+        "datagokr_local_heritages", "python-krheritage-api", "krheritage_heritage_features"
+    ),
+    _standard_overlap(
+        "datagokr_local_heritages", "python-krheritage-api", "krheritage_extended_heritages"
+    ),
+    _standard_overlap(
+        "datagokr_local_heritages", "python-visitkorea-api", "visitkorea_tourist_attractions"
+    ),
+    _standard_overlap(
+        "datagokr_local_heritages", "data.go.kr-standard", "datagokr_tourist_attractions"
+    ),
+    # 온천은 온천지구 이름이라 같은 자리의 숙박·목욕장과 이름이 같을 때만 본다.
+    _standard_overlap(
+        "datagokr_hot_springs",
+        "python-visitkorea-api",
+        "visitkorea_tourist_attractions",
+        "same_name",
+    ),
+    _standard_overlap(
+        "datagokr_hot_springs", "data.go.kr-standard", "datagokr_tourist_attractions", "same_name"
+    ),
+    # 관광안내소는 관광지 안에 있는 별개 시설이다. 이름까지 같을 때만 같은 곳일 수 있다.
+    _standard_overlap(
+        "datagokr_tourist_information_centers",
+        "python-visitkorea-api",
+        "visitkorea_tourist_attractions",
+        "same_name",
+    ),
+    # 공연·전시 일정 ↔ TourAPI 축제·공연·행사.
+    {
+        "left": {
+            "provider": "python-mcst-api",
+            "dataset_key": "mcst_culture_events",
+            "kinds": ["event"],
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "python-visitkorea-api",
+            "dataset_key": "visitkorea_festivals",
+            "kinds": ["event"],
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": 1000,
         "match": "score_or_same_name",
     },
 )

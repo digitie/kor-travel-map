@@ -278,6 +278,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/features/{feature_id}/boundaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 장소에 붙은 국가유산 지정·보호구역 경계
+         * @description 참고용 경계다. 붙은 경계가 없으면 200과 빈 ``items``를 낸다. 점이 많은 경계는 단순화한다.
+         */
+        get: operations["get_feature_boundaries_v1_features__feature_id__boundaries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/features/{feature_id}/contained-features": {
         parameters: {
             query?: never;
@@ -1074,6 +1094,11 @@ export interface components {
             /** Sigungu Code */
             sigungu_code?: string | null;
             /**
+             * Supplements
+             * @description 다른 기관의 자료에서 이 장소에 붙은 것(place만). 자료마다 출처(``source_name``)와 안내(``notice``)를 함께 보인다. ``is_forecast``가 true면 예측이라고 밝힌다. 국가유산 경계의 도형은 ``/features/{feature_id}/boundaries``로 따로 받는다.
+             */
+            supplements?: components["schemas"]["PlaceSupplementGroup"][];
+            /**
              * Transport Ref
              * @description 기존 교통 장소의 원천 식별자(ADR-135·136). 과거 상태 id는 장소 feature_id와 다르며 Map에서 상태를 조회할 수 없다. 저장된 키가 없으면 null이다. 모르는 kind는 무시한다. detail.facility_info에는 중복해서 싣지 않는다.
              */
@@ -1561,6 +1586,66 @@ export interface components {
             meta: components["schemas"]["Meta"];
         };
         /**
+         * PlaceBoundariesData
+         * @description 장소에 붙은 경계 목록.
+         */
+        PlaceBoundariesData: {
+            /** Feature Id */
+            feature_id: string;
+            /**
+             * Is Truncated
+             * @description ``true``면 경계가 많아 일부만 냈다.
+             */
+            is_truncated: boolean;
+            /** Items */
+            items: components["schemas"]["PlaceBoundaryItem"][];
+            /** License */
+            license: string;
+            /** Notice */
+            notice: string | null;
+            /**
+             * Refreshed At
+             * @description Map이 받은 시각. 원천은 기준일을 밝히지 않는다. 경계가 없으면 ``null``이다.
+             */
+            refreshed_at: string | null;
+            /** Source Name */
+            source_name: string;
+            /** Source Page */
+            source_page: string;
+        };
+        /**
+         * PlaceBoundariesResponse
+         * @description ``GET /features/{feature_id}/boundaries`` 응답.
+         */
+        PlaceBoundariesResponse: {
+            data: components["schemas"]["PlaceBoundariesData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /**
+         * PlaceBoundaryItem
+         * @description 지정구역이나 보호구역 하나.
+         */
+        PlaceBoundaryItem: {
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+            /**
+             * Geometry
+             * @description GeoJSON MultiPolygon(EPSG:4326).
+             */
+            geometry: {
+                [key: string]: unknown;
+            };
+            /**
+             * Is Simplified
+             * @description ``true``면 점이 많아 약 5m 안에서 단순화한 모양이다.
+             */
+            is_simplified: boolean;
+            /** Title */
+            title: string;
+        };
+        /**
          * PlaceFee
          * @description 구조화된 요금 1건(원천이 숫자로 줄 때만 — 박물관 표준데이터).
          */
@@ -1594,6 +1679,73 @@ export interface components {
              * @description 원본 이미지 URL(원천이 준 그대로).
              */
             url: string;
+        };
+        /**
+         * PlaceSupplementGroup
+         * @description 다른 기관의 자료 하나에서 이 장소에 붙은 것.
+         */
+        PlaceSupplementGroup: {
+            /**
+             * Dataset Key
+             * @description 열린 집합이다. 모르는 값은 표시하지 않는다.
+             */
+            dataset_key: string;
+            /**
+             * Is Forecast
+             * @description ``true``면 실제 값이 아니라 예측이다. 그대로 밝힌다.
+             */
+            is_forecast: boolean;
+            /**
+             * Is Truncated
+             * @description ``true``면 건수나 크기가 많아 뒤를 잘랐다.
+             */
+            is_truncated: boolean;
+            /** Items */
+            items: components["schemas"]["PlaceSupplementItem"][];
+            /** Label */
+            label: string;
+            /** License */
+            license: string;
+            /**
+             * Notice
+             * @description 자료와 함께 보일 안내 문장.
+             */
+            notice?: string | null;
+            /**
+             * Refreshed At
+             * Format: date-time
+             * @description Map이 받은 시각.
+             */
+            refreshed_at: string;
+            /**
+             * Source Name
+             * @description 출처로 표시할 기관 이름.
+             */
+            source_name: string;
+            /** Source Page */
+            source_page: string;
+        };
+        /**
+         * PlaceSupplementItem
+         * @description 자료 안의 한 건.
+         */
+        PlaceSupplementItem: {
+            /**
+             * Details
+             * @description 자료마다 모양이 다르다. 모르는 칸은 무시한다.
+             */
+            details: {
+                [key: string]: unknown;
+            };
+            /**
+             * Reference Date
+             * @description 원천이 밝힌 기준일.
+             */
+            reference_date?: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url?: string | null;
         };
         /**
          * PlaceVisitorInfo
@@ -3426,6 +3578,55 @@ export interface operations {
                 };
             };
             /** @description feature 참조 형식 오류(빈 문자열/공백 패딩/길이 초과) 또는 If-None-Match가 canonical strong ETag가 아님 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    get_feature_boundaries_v1_features__feature_id__boundaries_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feature_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceBoundariesResponse"];
+                };
+            };
+            /** @description 공개 feature 없음 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
             422: {
                 headers: {
                     [name: string]: unknown;

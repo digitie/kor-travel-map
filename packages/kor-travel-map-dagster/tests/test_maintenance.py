@@ -1373,6 +1373,77 @@ def _default_pair_calls() -> tuple[_Client, dict[_PairKey, dict[str, object]]]:
             300.0,
             "score_or_same_name",
         ),
+        # 향토문화유산·온천·관광안내소·공연전시 일정.
+        (
+            (
+                "data.go.kr-standard",
+                "datagokr_local_heritages",
+                "python-krheritage-api",
+                "krheritage_heritage_features",
+            ),
+            300.0,
+            "score_or_same_name",
+        ),
+        (
+            (
+                "data.go.kr-standard",
+                "datagokr_local_heritages",
+                "python-visitkorea-api",
+                "visitkorea_tourist_attractions",
+            ),
+            300.0,
+            "score_or_same_name",
+        ),
+        (
+            (
+                "data.go.kr-standard",
+                "datagokr_local_heritages",
+                "data.go.kr-standard",
+                "datagokr_tourist_attractions",
+            ),
+            300.0,
+            "score_or_same_name",
+        ),
+        (
+            (
+                "data.go.kr-standard",
+                "datagokr_hot_springs",
+                "python-visitkorea-api",
+                "visitkorea_tourist_attractions",
+            ),
+            300.0,
+            "same_name",
+        ),
+        (
+            (
+                "data.go.kr-standard",
+                "datagokr_hot_springs",
+                "data.go.kr-standard",
+                "datagokr_tourist_attractions",
+            ),
+            300.0,
+            "same_name",
+        ),
+        (
+            (
+                "data.go.kr-standard",
+                "datagokr_tourist_information_centers",
+                "python-visitkorea-api",
+                "visitkorea_tourist_attractions",
+            ),
+            300.0,
+            "same_name",
+        ),
+        (
+            (
+                "python-mcst-api",
+                "mcst_culture_events",
+                "python-visitkorea-api",
+                "visitkorea_festivals",
+            ),
+            1000.0,
+            "score_or_same_name",
+        ),
     ],
 )
 def test_default_pairs_include_1468_source_overlap_rules(
@@ -1426,6 +1497,7 @@ def test_default_pairs_leave_mcst_to_adr121_attach() -> None:
     # (core.scoring.DEDUP_CATEGORY_FAMILIES)로 같은 범주가 된 캠핑장 쌍은 전국 동명을 끊으려고
     # 반경을 단다(ADR-130 결정 12, 2026-11-30 리뷰). 그리고 촬영지 ↔ 국가유산 — 촬영지는 속성이
     # 아니라 장소라(ADR-121 D3) 붙지 못한 행이 MCST 장소로 남는다(T-DEDUP-MEDIA-HERITAGE).
+    # 공연·전시 일정은 테마 목록이 아니라 행사라 TourAPI 행사와 비교한다.
     _client, by_key = _default_pair_calls()
     radius_pairs = {
         key
@@ -1439,7 +1511,19 @@ def test_default_pairs_leave_mcst_to_adr121_attach() -> None:
             "mcst_media_famous_places_csv",
             "python-krheritage-api",
             "krheritage_heritage_features",
-        )
+        ),
+        (
+            "python-mcst-api",
+            "mcst_media_famous_places_csv",
+            "python-krheritage-api",
+            "krheritage_extended_heritages",
+        ),
+        (
+            "python-mcst-api",
+            "mcst_culture_events",
+            "python-visitkorea-api",
+            "visitkorea_festivals",
+        ),
     }
 
 
@@ -1468,7 +1552,9 @@ def test_existing_pairs_keep_their_call_shape() -> None:
     # 근접 반경은 규칙 상수 PROXIMITY_RADIUS_M 600 m(ADR-129 결정 4 후속, T-BEACH-MERGE-OWNERSHIP).
     # 2026-12-22: 찾아가는 양조장 ↔ TourAPI 관광지·체험마을 두 쌍(300 m).
     # 2026-12-23: 숲·산 이관으로 KNPS 야영장·산림청이 낀 네 쌍을 뺐다.
-    assert sum(1 for options in client.pair_options if options) == 14
+    # 2027-01-02 14 → 21: 향토문화유산 셋, 온천 둘, 관광안내소 하나, 공연·전시 일정 하나.
+    # 같은 날 21 → 23: 국가유산 추가 종목 ↔ 촬영지, ↔ 향토문화유산.
+    assert sum(1 for options in client.pair_options if options) == 23
 
 
 def test_configured_pair_dispatches_match_radius_and_route_overlap() -> None:

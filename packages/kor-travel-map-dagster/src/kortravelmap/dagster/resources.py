@@ -73,16 +73,23 @@ from .provider_fetchers import (
     fetch_khoa_beaches,
     fetch_knps_cultural_resources,
     fetch_kor_travel_concierge_youtube_features,
+    fetch_krheritage_designations,
     fetch_krheritage_events,
+    fetch_krheritage_extended_kinds,
     fetch_krheritage_items,
+    fetch_mcst_culture_events,
     fetch_mcst_culture_records,
     fetch_mois_license_records,
+    fetch_mois_public_restrooms,
     fetch_standard_city_parks,
+    fetch_standard_hot_springs,
+    fetch_standard_local_heritages,
     fetch_standard_museums,
     fetch_standard_parking_lots,
     fetch_standard_rural_experience_villages,
     fetch_standard_special_streets,
     fetch_standard_tourist_attractions,
+    fetch_standard_tourist_information_centers,
     fetch_standard_traditional_markets,
     fetch_tourapi_durunubi_courses,
     fetch_tourapi_gocamping_sites,
@@ -169,6 +176,12 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         ),
     ),
     ProviderRecordResourceSpec(
+        resource_key="krheritage_extended_kinds",
+        provider_package="python-krheritage-api",
+        dataset_key="krheritage_extended_heritages",
+        note="민속·등록·시도 지정 일곱 종목. 종목마다 따로 받는다. 키가 필요 없다.",
+    ),
+    ProviderRecordResourceSpec(
         resource_key="krheritage_events",
         provider_package="python-krheritage-api",
         dataset_key="krheritage_event_list",
@@ -199,6 +212,42 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         provider_package="python-datagokr-api",
         dataset_key="datagokr_visiting_breweries",
         note="찾아가는 양조장",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="datagokr_tourist_information_centers",
+        provider_package="python-datagokr-api",
+        dataset_key="datagokr_tourist_information_centers",
+        note="관광안내소 전체 목록",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="datagokr_hot_springs",
+        provider_package="python-datagokr-api",
+        dataset_key="datagokr_hot_springs",
+        note="온천 전체 목록",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="datagokr_local_heritages",
+        provider_package="python-datagokr-api",
+        dataset_key="datagokr_local_heritages",
+        note="향토문화유산 전체 목록",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="krheritage_designations",
+        provider_package="python-krheritage-api",
+        dataset_key="datagokr_local_heritages",
+        note="지정 국가유산 목록. 향토문화유산에 섞인 지정 유산을 뺄 때 쓴다. 키가 필요 없다.",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="mois_public_restrooms",
+        provider_package="python-mois-api",
+        dataset_key="mois_public_restrooms",
+        note="공중화장실 전체 목록",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="mcst_culture_events",
+        provider_package="python-mcst-api",
+        dataset_key="mcst_culture_events",
+        note="공연·전시 일정 전체 목록",
     ),
     ProviderRecordResourceSpec(
         resource_key="standard_museums",
@@ -680,6 +729,21 @@ PROVIDER_RECORD_RESOURCE_DEFINITIONS["knps_cultural_resources"] = (
         fetch_knps_cultural_resources,
     )
 )
+for _resource_key, _fetch in (
+    ("krheritage_extended_kinds", fetch_krheritage_extended_kinds),
+    ("krheritage_designations", fetch_krheritage_designations),
+    ("datagokr_tourist_information_centers", fetch_standard_tourist_information_centers),
+    ("datagokr_hot_springs", fetch_standard_hot_springs),
+    ("datagokr_local_heritages", fetch_standard_local_heritages),
+    ("mois_public_restrooms", fetch_mois_public_restrooms),
+    ("mcst_culture_events", fetch_mcst_culture_events),
+):
+    PROVIDER_RECORD_RESOURCE_DEFINITIONS[_resource_key] = build_provider_record_live_resource(
+        next(
+            spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == _resource_key
+        ),
+        _fetch,
+    )
 PROVIDER_RECORD_RESOURCE_DEFINITIONS["datagokr_river_museums"] = (
     build_provider_record_live_resource(
         next(

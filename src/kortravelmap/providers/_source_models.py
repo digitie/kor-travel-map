@@ -28,6 +28,7 @@ from typing import Final
 
 PROVIDER_MODEL_BINDINGS: Final[Mapping[str, str]] = {
     # ``kortravelmap.providers`` 모듈.Protocol → provider 패키지의 실모델 경로.
+    "culture_events.CultureEventItem": "mcst.culture_info.CultureEvent",
     "datagokr_file_data.DataGoKrFileDataRecord": "datagokr.models.PublicFileDataRecord",
     "khoa.OceanBeachInfoItem": "khoa.models.OceanBeachInfo",
     "knps.KnpsPointRecord": "knps.models.KnpsPlaceRecord",

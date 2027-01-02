@@ -17,6 +17,7 @@ const COLLECTED_LABELS: Readonly<Record<string, string>> = {
   family_culture_facility: "가족 문화시설",
   golf_course: "골프장",
   heritage_site: "국가유산",
+  hot_spring: "온천",
   historic_site: "유적지",
   horse_riding: "승마장",
   ice_rink: "빙상장",
@@ -27,6 +28,7 @@ const COLLECTED_LABELS: Readonly<Record<string, string>> = {
   leisure_camping_facility: "캠핑 시설",
   leisure_class: "레저 강습",
   license_place: "인허가 장소",
+  local_heritage: "향토문화유산",
   lodging_campground_auto: "자동차 야영장",
   lodging_campground_general: "일반 야영장",
   lodging_city_homestay_foreigner: "외국인 도시민박",
@@ -81,6 +83,8 @@ const COLLECTED_LABELS: Readonly<Record<string, string>> = {
   world_restaurant: "세계 음식점",
   yacht_marina: "요트장",
   youtube_place_candidate: "영상 속 장소",
+  public_restroom: "공중화장실",
+  tourist_information_center: "관광안내소",
 };
 
 /** 모르는 값은 숨기지 않고 받은 그대로 보인다. */

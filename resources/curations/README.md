@@ -14,6 +14,7 @@
 | 국가유산 방문자 여권 2 | 근대유산의 길 9곳, 천연동굴의 길 8곳과 플러스 만장굴, 한반도 공룡의 길 7곳 | 25 | 25 |
 | 등대 스탬프투어 | 시즌 1–6의 등대와 해양 전시관 | 105 | 105 |
 | 수목원·정원 스탬프투어 | 2026년 아름다운 동행 | 46 | 46 |
+| 우수 웰니스 관광지 | 2027년 특화형 23곳과 일상형 65곳 | 88 | 0 |
 
 ## 출처와 판정
 
@@ -22,6 +23,7 @@
 - [한국수목원정원관리원](https://www.koagi.or.kr/www/user/bbs/BD_selectBbs.do?q_bbsDocNo=A00000000604421koagi&q_bbsSn=1001) 참여 기관은 원래 이름을 보존한다. 연당원은 [영월군 안내](https://www.yw.go.kr/garden/yeondang/tour)의 도로명 주소를 확인했다.
 - [등대 스탬프투어](https://www.lighthouse-museum.or.kr/sea/passport)의 행별 기존 좌표·육지 탐색·주소 판정은 lighthouse-stamp-tour.provenance.json에 있다. 북촌리 등명대는 등록문화유산 지번 1363-1을 정지오코딩했다. 문서 자체의 좌표와 구별하려고 해당 좌표는 location-evidence.csv에만 기록했다.
 - 넓은 권역, 길, 철도 상품 등 하나의 점으로 표시하기 어려운 곳은 방문 가능한 대표 거점이나 코스를 연결했다. 예컨대 영천 별빛마을은 영천보현산천문과학관, 백두대간 협곡열차는 분천역, 부산 원도심 스토리투어는 영도대교다. metadata_json의 feature_match_confidence가 representative이면 matched_name으로 실제 거점을 확인한다. 선정 당시와 현재의 영업·행사·도장 운영 여부가 다를 수 있다.
+- [우수 웰니스 관광지 88선](https://www.mcst.go.kr/site/s_notice/press/pressView.jsp?pSeq=22953)은 2026년 12월 31일 보도자료의 붙임 표를 그대로 옮겼다(공공누리 제1유형). 아직 장소에 연결하지 않았다. 관리 화면에서 가져온 뒤 이름과 시군구를 보고 연결한다. 숲체원, 치유의 숲, 수목원은 kor-travel-forest가 맡는 장소라 Map에는 연결할 곳이 없을 수 있다.
 
 ## 가져오기와 재검증
 

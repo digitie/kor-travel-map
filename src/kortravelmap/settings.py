@@ -338,6 +338,21 @@ class KorTravelMapSettings(BaseSettings):
             "resource가 참조한다."
         ),
     )
+    enckc_api_key: SecretStr | None = Field(
+        default=None,
+        description=(
+            "한국민족문화대백과사전 OpenAPI 인증키. 없으면 백과 보조 자료 수집이 원천을 "
+            "부르지 않고 ``신청 필요``로 끝난다. env ``KOR_TRAVEL_MAP_ENCKC_API_KEY``."
+        ),
+    )
+    spot100_enabled: bool = Field(
+        default=False,
+        description=(
+            "대한민국 명소발굴 100×100 보조 자료 사용 여부. 이용 조건을 확인하는 동안 꺼 둔다. "
+            "false면 공개 상세가 이 자료를 바로 감추고, 수집 작업은 원천을 부르지 않고 저장한 행을 "
+            "지운다. api와 dagster에 같은 값을 넣는다. env ``KOR_TRAVEL_MAP_SPOT100_ENABLED``."
+        ),
+    )
     seoul_open_data_api_key: SecretStr | None = Field(
         default=None,
         description=(
@@ -653,7 +668,8 @@ class KorTravelMapSettings(BaseSettings):
         default="11,12,13,15,16",
         description=(
             "국가유산 items live fetch 대상 종목코드(ccbaKdcd) comma 목록(#380). "
-            "기본 11 국보/12 보물/13 사적/15 명승/16 천연기념물. "
+            "기본 11 국보/12 보물/13 사적/15 명승/16 천연기념물. 민속·등록·시도 지정은 따로 된 "
+            "수집이 받으므로 여기에 적으면 실패한다. "
             "env ``KOR_TRAVEL_MAP_KRHERITAGE_KIND_CODES``."
         ),
     )

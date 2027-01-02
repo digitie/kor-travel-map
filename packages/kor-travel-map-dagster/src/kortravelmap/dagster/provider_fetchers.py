@@ -44,6 +44,7 @@ from kortravelmap.infra.outbound_http import (
     KNPS_CALL_TARGET,
     KRHERITAGE_CALL_TARGET,
     MCST_CALL_TARGET,
+    MOIS_CALL_TARGET,
     VISITKOREA_CALL_TARGET,
     aclose_outbound_transport,
     outbound_async_client,
@@ -52,6 +53,13 @@ from kortravelmap.infra.outbound_http import (
 from kortravelmap.infra.provider_credentials import effective_credential
 from kortravelmap.providers.knps import (
     DATASET_KEY_CULTURAL_RESOURCES as KNPS_CULTURAL_RESOURCES_DATASET_KEY,
+)
+from kortravelmap.providers.krheritage import (
+    DESIGNATED_HERITAGE_KINDS,
+    EXTENDED_HERITAGE_KINDS,
+    HERITAGE_CLASSIFIED_KINDS,
+    is_cancelled_heritage,
+    is_visitable_heritage,
 )
 from kortravelmap.providers.tourapi_durunubi import DurunubiCourseRecord
 from kortravelmap.providers.visitkorea import festival_window_start
@@ -98,14 +106,22 @@ __all__ = [
     "fetch_seoul_open_data_bookstores",
     "fetch_knps_cultural_resources",
     "fetch_krheritage_events",
+    "fetch_krheritage_designations",
+    "fetch_krheritage_extended_kinds",
     "fetch_krheritage_items",
     "KRHERITAGE_DETAIL_FAILURE_MAX",
     "KrHeritageDetailOutage",
     "KrHeritageDetailUnavailable",
+    "krheritage_detail_failure_limit",
     "krheritage_detail_failures_mostly_transient",
     "fetch_mcst_culture_records",
     "fetch_mois_license_records",
+    "fetch_standard_hot_springs",
+    "fetch_standard_local_heritages",
     "fetch_standard_museums",
+    "fetch_standard_tourist_information_centers",
+    "fetch_mcst_culture_events",
+    "fetch_mois_public_restrooms",
     "fetch_standard_parking_lots",
     "fetch_standard_special_streets",
     "fetch_standard_traditional_markets",
@@ -384,6 +400,11 @@ async def fetch_krheritage_items(
     kind_codes = [
         code.strip() for code in settings.krheritage_kind_codes.split(",") if code.strip()
     ]
+    if extended := sorted(set(kind_codes) & set(EXTENDED_HERITAGE_KINDS)):
+        raise ValueError(
+            f"종목 {', '.join(extended)}은 feature_place_krheritage_extended_heritages가 받는다. "
+            "KOR_TRAVEL_MAP_KRHERITAGE_KIND_CODES에서 뺀다."
+        )
     max_items = settings.krheritage_max_items_per_run
     with_images = settings.allow_unverified_heritage_images
     provider_transport = outbound_provider_transport(KRHERITAGE_CALL_TARGET)
@@ -448,7 +469,8 @@ def krheritage_detail_failures_mostly_transient(
 class KrHeritageDetailOutage(Exception):
     """국가유산 상세가 원천 전체 장애 수준으로 실패해 fetch를 일찍 멈췄다.
 
-    누적 실패가 :data:`KRHERITAGE_DETAIL_FAILURE_MAX`를 넘으면 던진다 — 그때는 어떤 run 크기에서도
+    누적 실패가 :data:`KRHERITAGE_DETAIL_FAILURE_MAX`(종목별 수집은 그 종목의 상한)를
+    넘으면 던진다 — 그때는 어떤 run 크기에서도
     asset 상한을 넘었다. asset이 받아 상한 초과와 같은 분류의 :class:`dagster.Failure`로 바꾼다
     (일시 장애 과반 → 재시도, 그 밖 → 재시도 없음).
     """
@@ -458,12 +480,13 @@ class KrHeritageDetailOutage(Exception):
         failed: Sequence[KrHeritageDetailUnavailable],
         *,
         attempted: int,
+        limit: int = KRHERITAGE_DETAIL_FAILURE_MAX,
     ) -> None:
         self.failed: tuple[KrHeritageDetailUnavailable, ...] = tuple(failed)
         self.attempted = attempted
         super().__init__(
-            f"국가유산 상세 {attempted}건 중 {len(self.failed)}건 실패 — 절대 상한"
-            f" {KRHERITAGE_DETAIL_FAILURE_MAX}건을 넘어 fetch를 멈춘다"
+            f"국가유산 상세 {attempted}건 중 {len(self.failed)}건 실패 — 상한"
+            f" {limit}건을 넘어 fetch를 멈춘다"
         )
 
 
@@ -509,8 +532,43 @@ def _is_krheritage_detail_failure(exc: BaseException) -> bool:
     return is_transient_upstream_failure(exc)
 
 
+#: 상세를 받아 보니 찾아갈 자리가 없는 유물·문서라 싣지 않는 행의 표식.
+_KRHERITAGE_NOT_VISITABLE: Final = object()
+
 #: 국가유산 목록 요청 페이지 크기. provider ``search.list``의 기본값과 같다.
 _KRHERITAGE_PAGE_SIZE: Final[int] = 100
+
+#: 재시도 예산을 정할 때 쓰는 종목 하나의 상세 수. 가장 큰 종목이 4,000건 안팎이다.
+_KRHERITAGE_KIND_EXPECTED: Final[int] = 4_000
+
+
+class KrHeritagePageMissing(ConnectionError):
+    """국가유산 목록에서 행이 있어야 할 쪽이 비었다. 연결 오류처럼 다시 부른다."""
+
+
+def _krheritage_pages(client: Any, kind_code: str) -> Callable[[int], Awaitable[Any]]:
+    """종목 하나의 목록 쪽을 부르는 함수. 행이 있어야 할 쪽이 비면 멈춘다.
+
+    본문이 빈 응답을 라이브러리는 "총 0건"인 쪽으로 돌려주고, 쪽 공통 순회는 빈 쪽을 목록의 끝으로
+    본다. 받은 행 수가 아니라 쪽의 자리로 판정한다 — 라이브러리가 읽지 못한 행을 빼면 끝까지 받아도
+    행 수가 총건수보다 적다. 총건수가 한 번도 오지 않은 목록은 첫 쪽만 본다.
+    """
+    declared = 0
+
+    async def read(page_no: int) -> Any:
+        nonlocal declared
+        result = await client.search.list(
+            page_size=_KRHERITAGE_PAGE_SIZE, page=page_no, ccba_kdcd=kind_code
+        )
+        declared = max(declared, int(result.total or 0))
+        is_expected = page_no == 1 or (page_no - 1) * _KRHERITAGE_PAGE_SIZE < declared
+        if is_expected and not result.items:
+            raise KrHeritagePageMissing(
+                f"국가유산 목록 kdcd={kind_code}: {page_no}쪽이 비었다(선언 {declared}건)"
+            )
+        return result
+
+    return read
 
 
 async def _iter_krheritage_details(
@@ -519,6 +577,8 @@ async def _iter_krheritage_details(
     kind_code: str,
     budget: upstream_retry.RetryBudget | None = None,
     with_images: bool = False,
+    on_total: Callable[[int], None] | None = None,
+    on_cancelled: Callable[[str], None] | None = None,
 ) -> AsyncGenerator[Any]:
     """국가유산 종목코드 하나의 상세(detail) record를 전부 yield한다.
 
@@ -552,19 +612,19 @@ async def _iter_krheritage_details(
 
     call_budget = budget if budget is not None else upstream_retry.RetryBudget()
     image_failures = 0
+    cancelled = 0
+
+    read_page = _krheritage_pages(client, kind_code)
 
     async def _page(page_no: int) -> ProviderPage:
         result = await provider_call_with_retry(
-            partial(
-                client.search.list,
-                page_size=_KRHERITAGE_PAGE_SIZE,
-                page=page_no,
-                ccba_kdcd=kind_code,
-            ),
+            partial(read_page, page_no),
             label=f"krheritage search.list kdcd={kind_code} p{page_no}",
             budget=call_budget,
             count_retries=True,
         )
+        if on_total is not None:
+            on_total(int(result.total))
         return ProviderPage(items=list(result.items), total_count=result.total)
 
     async for summary in aiter_paginated_items(
@@ -583,6 +643,11 @@ async def _iter_krheritage_details(
                 key.ccba_ctcd,
                 summary.name_ko,
             )
+            continue
+        if is_cancelled_heritage(summary):
+            cancelled += 1
+            if on_cancelled is not None:
+                on_cancelled(key.natural_key)
             continue
         # detail은 record당 정확히 1 HTTP다(이 파일 위쪽 docstring과
         # `krheritage_max_items_per_run`이 같은 사실에 기대고 있다). 목록
@@ -623,6 +688,9 @@ async def _iter_krheritage_details(
                 transient=is_transient_upstream_failure(exc),
             )
             continue
+        if kind_code in HERITAGE_CLASSIFIED_KINDS and not is_visitable_heritage(detail):
+            yield _KRHERITAGE_NOT_VISITABLE
+            continue
         if with_images:
             # `images`도 record당 정확히 1 HTTP다(provider `SearchService.images`).
             note_upstream_request()
@@ -650,6 +718,8 @@ async def _iter_krheritage_details(
                 images = ()
             detail = detail.model_copy(update={"images": tuple(images)})
         yield detail
+    if cancelled:
+        _LOGGER.info("krheritage kdcd=%s: 지정이 해제된 %d건을 건너뛰었다", kind_code, cancelled)
     if image_failures:
         _LOGGER.warning(
             "krheritage kdcd=%s: 이미지 목록 실패 %d건 — 그 장소들은 이번 적재에서 이미지 없이 "
@@ -657,6 +727,114 @@ async def _iter_krheritage_details(
             kind_code,
             image_failures,
         )
+
+
+#: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 상한 비율. 절대 수는
+#: :data:`KRHERITAGE_DETAIL_FAILURE_MAX`.
+KRHERITAGE_DETAIL_FAILURE_RATIO: Final = 0.02
+
+
+def krheritage_detail_failure_limit(total: int) -> int:
+    """상세 실패로 이번 run에서 빼도 되는 장소 수 — ``min(50, floor(2% × 전체))``.
+
+    원천 형식 변경은 **모든** 상세를 실패시키므로 어느 상한이든 넘는다. 일시 장애·개별 기형
+    응답은 드물다 — 운영 run(상한 5,000, 실제 4,000건 안팎)에서 2%는 80건인데, 그만큼의 장소가
+    갱신되지 않는 것은 이미 사고라 절대 상한 50으로 묶는다. **50건 미만인 run(시험·수동 범위)은
+    상한이 0이다** — 상세 하나만 실패해도 멈춘다(의도: 작은 run은 일부를 빼고 성공할 이유가 없다).
+    """
+
+    return min(KRHERITAGE_DETAIL_FAILURE_MAX, int(total * KRHERITAGE_DETAIL_FAILURE_RATIO))
+
+
+@dataclass(frozen=True, slots=True)
+class KrHeritageKindRecords:
+    """종목 하나에서 받은 것."""
+
+    records: tuple[Any, ...]
+    failed: tuple[KrHeritageDetailUnavailable, ...]
+    not_visitable: int
+    """찾아갈 자리가 없어 싣지 않은 유물·문서 수."""
+    cancelled: frozenset[str] = frozenset()
+    """목록에서 지정이 해제되었다고 밝힌 유산의 적재 자연키."""
+
+
+@dataclass(frozen=True, slots=True)
+class KrHeritageKindSource:
+    """종목 하나. ``fetch``를 불러야 원천을 부른다 — 이미 실은 종목은 부르지 않고 넘긴다."""
+
+    kind_code: str
+    fetch: Callable[[], Awaitable[KrHeritageKindRecords]]
+
+
+def fetch_krheritage_extended_kinds(
+    settings: KorTravelMapSettings,
+) -> Iterator[KrHeritageKindSource]:
+    """민속·등록·시도 지정 일곱 종목. 종목마다 따로 받고 저장하도록 하나씩 낸다."""
+    for kind_code in EXTENDED_HERITAGE_KINDS:
+        yield KrHeritageKindSource(
+            kind_code=kind_code, fetch=partial(_fetch_krheritage_kind, settings, kind_code)
+        )
+
+
+async def _fetch_krheritage_kind(
+    settings: KorTravelMapSettings, kind_code: str
+) -> KrHeritageKindRecords:
+    """종목 하나를 끝까지 받는다. 상세 실패가 그 종목의 상한을 넘으면 거기서 멈춘다."""
+    krheritage = cast(Any, importlib.import_module("krheritage"))
+    with_images = settings.allow_unverified_heritage_images
+    provider_transport = outbound_provider_transport(KRHERITAGE_CALL_TARGET)
+    client = krheritage.HeritageClient(http_transport=provider_transport)
+    total = 0
+    seen: set[str] = set()
+    records: list[Any] = []
+    failed: list[KrHeritageDetailUnavailable] = []
+    cancelled: set[str] = set()
+    not_visitable = 0
+
+    def _declare(count: int) -> None:
+        nonlocal total
+        total = max(total, count)
+
+    try:
+        async with aclosing(
+            _iter_krheritage_details(
+                client,
+                kind_code=kind_code,
+                budget=provider_call_retry_budget(
+                    settings,
+                    expected_calls=_KRHERITAGE_KIND_EXPECTED * (2 if with_images else 1),
+                ),
+                with_images=with_images,
+                on_total=_declare,
+                on_cancelled=cancelled.add,
+            )
+        ) as details:
+            async for record in details:
+                if record is _KRHERITAGE_NOT_VISITABLE:
+                    not_visitable += 1
+                elif isinstance(record, KrHeritageDetailUnavailable):
+                    failed.append(record)
+                    limit = krheritage_detail_failure_limit(total)
+                    if len(failed) > limit:
+                        raise KrHeritageDetailOutage(
+                            failed,
+                            attempted=len(records) + len(failed) + not_visitable,
+                            limit=limit,
+                        )
+                elif (key := record.key.natural_key) in seen:
+                    # 받는 사이 목록이 밀리면 같은 행이 두 쪽에 나온다. 빠진 행은 다음 달에 받는다.
+                    _LOGGER.warning("krheritage kdcd=%s: 같은 행이 다시 왔다 %s", kind_code, key)
+                else:
+                    seen.add(key)
+                    records.append(record)
+    finally:
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
+    return KrHeritageKindRecords(
+        tuple(records), tuple(failed), not_visitable, frozenset(cancelled) - seen
+    )
 
 
 def fetch_mois_license_records(
@@ -2508,7 +2686,7 @@ def _travel_transport(target: str) -> _TravelTransport:
 
 
 async def fetch_datagokr_river_museums(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
-    from datagokr import DataGoKrClient
+    DataGoKrClient = cast(Any, importlib.import_module("datagokr")).DataGoKrClient
 
     async with (
         _travel_transport(DATAGOKR_CALL_TARGET) as logged,
@@ -2519,7 +2697,7 @@ async def fetch_datagokr_river_museums(settings: KorTravelMapSettings) -> AsyncI
 
 
 async def fetch_datagokr_visiting_breweries(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
-    from datagokr import DataGoKrClient
+    DataGoKrClient = cast(Any, importlib.import_module("datagokr")).DataGoKrClient
 
     async with (
         _travel_transport(DATAGOKR_CALL_TARGET) as logged,
@@ -2529,3 +2707,100 @@ async def fetch_datagokr_visiting_breweries(settings: KorTravelMapSettings) -> A
             yield row
 
 
+async def _standard_tourism_rows(key: str) -> AsyncIterator[Any]:
+    """표준데이터 공개 파일의 원천 행. 키가 필요 없다."""
+    DataGoKrClient = cast(Any, importlib.import_module("datagokr")).DataGoKrClient
+
+    async with (
+        _travel_transport(DATAGOKR_CALL_TARGET) as logged,
+        DataGoKrClient(http_transport=logged, timeout=60, max_rps=1) as client,
+    ):
+        async for item in client.standard_files.iter_all(key):
+            yield dict(item.raw)
+
+
+async def fetch_standard_tourist_information_centers(
+    settings: KorTravelMapSettings,
+) -> AsyncIterator[Any]:
+    async for row in _standard_tourism_rows("datagokr_tourist_information_centers"):
+        yield row
+
+
+async def fetch_standard_hot_springs(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    async for row in _standard_tourism_rows("datagokr_hot_springs"):
+        yield row
+
+
+async def fetch_standard_local_heritages(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    """향토문화유적. 소유자·관리자 이름은 받은 자리에서 지운다."""
+    async for row in _standard_tourism_rows("datagokr_local_heritages"):
+        yield {
+            name: value for name, value in row.items() if name not in ("OWNER_NM", "INSTITUTION_NM")
+        }
+
+
+async def fetch_krheritage_designations(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    """나라나 시도가 지정한 국가유산의 목록(이름·시군구·번호). 상세는 받지 않는다."""
+    krheritage = cast(Any, importlib.import_module("krheritage"))
+    provider_transport = outbound_provider_transport(KRHERITAGE_CALL_TARGET)
+    client = krheritage.HeritageClient(http_transport=provider_transport)
+    budget = provider_call_retry_budget(settings, expected_calls=200)
+
+    pages = {kind: _krheritage_pages(client, kind) for kind in DESIGNATED_HERITAGE_KINDS}
+
+    async def _page(kind_code: str, page_no: int) -> ProviderPage:
+        result = await provider_call_with_retry(
+            partial(pages[kind_code], page_no),
+            label=f"krheritage designations kdcd={kind_code} p{page_no}",
+            budget=budget,
+            count_retries=True,
+        )
+        return ProviderPage(items=list(result.items), total_count=result.total)
+
+    try:
+        for kind_code in DESIGNATED_HERITAGE_KINDS:
+            async for summary in aiter_paginated_items(
+                partial(_page, kind_code),
+                num_of_rows=_KRHERITAGE_PAGE_SIZE,
+                label=f"krheritage designations kdcd={kind_code}",
+                warn=_LOGGER.warning,
+            ):
+                if (summary.model_extra or {}).get("ccbaCncl") != "Y":
+                    yield summary
+    finally:
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
+
+
+async def fetch_mois_public_restrooms(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    """공중화장실 공개 파일. 키가 필요 없다."""
+    LocalDataFileClient = cast(Any, importlib.import_module("mois")).LocalDataFileClient
+
+    async with (
+        _travel_transport(MOIS_CALL_TARGET) as logged,
+        LocalDataFileClient(timeout=120, http_transport=logged) as client,
+    ):
+        async for record in client.iter("public_restroom_info"):
+            yield dict(record.raw)
+
+
+async def fetch_mcst_culture_events(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    """한 달 전부터 반년 뒤까지의 공연·전시. 실제 응답은 아직 확인하지 못했다(활용신청 전)."""
+    CultureInfoClient = cast(Any, importlib.import_module("mcst.culture_info")).CultureInfoClient
+
+    secret = effective_credential(settings, "data_go_kr_service_key")
+    if secret is None:
+        raise ProviderCredentialMissing(
+            "한눈에보는문화정보에는 KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY가 필요하다."
+        )
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    async with (
+        _travel_transport(MCST_CALL_TARGET) as logged,
+        CultureInfoClient(secret.get_secret_value(), http_transport=logged) as client,
+    ):
+        async for event in client.iter_period(
+            today - timedelta(days=30), today + timedelta(days=180), service_type="A"
+        ):
+            yield event

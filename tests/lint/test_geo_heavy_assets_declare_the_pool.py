@@ -153,6 +153,7 @@ def _resolved_pool(asset_name: str) -> str | None:
     for module_name in (
         "kortravelmap.dagster.assets",
         "kortravelmap.dagster.mcst_features",
+        "kortravelmap.dagster.tourism_places",
     ):
         module = importlib.import_module(module_name)
         definition = getattr(module, asset_name, None)

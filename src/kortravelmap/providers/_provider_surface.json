@@ -214,8 +214,7 @@
         },
         "datagokr.models.OpenApiPage": {
           "external_bases": [
-            "BaseModel",
-            "Generic"
+            "BaseModel"
           ],
           "members": [
             "items",
@@ -340,6 +339,7 @@
             "BaseModel"
           ],
           "members": [
+            "file_reference_date",
             "model_config",
             "raw"
           ]
@@ -569,8 +569,7 @@
         },
         "datagokr.models.StandardPage": {
           "external_bases": [
-            "BaseModel",
-            "Generic"
+            "BaseModel"
           ],
           "members": [
             "items",
@@ -695,6 +694,7 @@
             "provider",
             "public_data_detail_pk",
             "public_data_pk",
+            "recurring",
             "row_count",
             "slug",
             "tags",
@@ -706,8 +706,11 @@
           "external_bases": [],
           "members": [
             "ansan_world_restaurants",
+            "barrier_free_hotels",
+            "century_stores",
             "datasets",
             "eutteum_villages",
+            "good_price_stores",
             "gyeonggi_muslim_friendly_restaurants",
             "iter_all",
             "iter_file_all",
@@ -728,9 +731,7 @@
           ]
         },
         "datagokr.services.openapi.DataGoKrOpenApiService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_pages",
@@ -806,9 +807,7 @@
           ]
         },
         "datagokr.services.standard.CityParkService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_file_all",
@@ -818,9 +817,7 @@
           ]
         },
         "datagokr.services.standard.CulturalFestivalService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_pages",
@@ -828,9 +825,7 @@
           ]
         },
         "datagokr.services.standard.MuseumArtGalleryService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_file_all",
@@ -840,9 +835,7 @@
           ]
         },
         "datagokr.services.standard.ParkingLotService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_file_all",
@@ -852,9 +845,7 @@
           ]
         },
         "datagokr.services.standard.RecreationForestService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_file_all",
@@ -864,9 +855,7 @@
           ]
         },
         "datagokr.services.standard.RuralExperienceVillageService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_file_all",
@@ -876,9 +865,7 @@
           ]
         },
         "datagokr.services.standard.SpecialStreetService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_file_all",
@@ -888,9 +875,7 @@
           ]
         },
         "datagokr.services.standard.StandardFileBackedService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_file_all",
@@ -900,9 +885,7 @@
           ]
         },
         "datagokr.services.standard.StandardOpenApiService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_pages",
@@ -910,9 +893,7 @@
           ]
         },
         "datagokr.services.standard.TouristAttractionService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_file_all",
@@ -922,9 +903,7 @@
           ]
         },
         "datagokr.services.standard.TraditionalMarketService": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_file_all",
@@ -933,10 +912,14 @@
             "list"
           ]
         },
+        "datagokr.services.standard_file.RawStandardFileService": {
+          "external_bases": [],
+          "members": [
+            "iter_all"
+          ]
+        },
         "datagokr.services.standard_file.StandardFileSource": {
-          "external_bases": [
-            "Generic"
-          ],
+          "external_bases": [],
           "members": [
             "iter_all",
             "iter_pages"
@@ -969,7 +952,7 @@
         }
       },
       "package": "datagokr",
-      "pinned_sha": "15663cd1d3db64ddd52d0ba6776b4aeeb72a127e"
+      "pinned_sha": "e0ce75b91e124fbccddb5e3a7806797033f13d2c"
     },
     "python-khoa-api": {
       "classes": {
@@ -1986,13 +1969,6 @@
             "debug_fetch"
           ]
         },
-        "krheritage.codes._compat.StrEnum": {
-          "external_bases": [
-            "Enum",
-            "str"
-          ],
-          "members": []
-        },
         "krheritage.codes.area.CityCode": {
           "external_bases": [
             "IntEnum"
@@ -2022,8 +1998,7 @@
         },
         "krheritage.codes.district.Seoul": {
           "external_bases": [
-            "Enum",
-            "str"
+            "StrEnum"
           ],
           "members": [
             "DOBONG",
@@ -2055,8 +2030,7 @@
         },
         "krheritage.codes.domain.HeritageDomain": {
           "external_bases": [
-            "Enum",
-            "str"
+            "StrEnum"
           ],
           "members": [
             "CULTURAL",
@@ -2097,8 +2071,7 @@
         },
         "krheritage.codes.lang.Lang": {
           "external_bases": [
-            "Enum",
-            "str"
+            "StrEnum"
           ],
           "members": [
             "EN",
@@ -2205,8 +2178,7 @@
         },
         "krheritage.models.base.PaginatedResult": {
           "external_bases": [
-            "BaseModel",
-            "Generic"
+            "BaseModel"
           ],
           "members": [
             "extend",
@@ -2411,6 +2383,22 @@
             "transcript"
           ]
         },
+        "krheritage.models.palace.PalaceBuilding": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "detail_code",
+            "detail_url",
+            "explanation",
+            "image_url",
+            "model_config",
+            "name",
+            "palace_name",
+            "palace_number",
+            "serial_number"
+          ]
+        },
         "krheritage.models.research.ArchaeologyJournal": {
           "external_bases": [
             "BaseModel"
@@ -2482,6 +2470,7 @@
           "members": [
             "api_key",
             "base_url",
+            "boundaries",
             "spca",
             "transport"
           ]
@@ -2506,6 +2495,14 @@
         "krheritage.services.media.MediaService": {
           "external_bases": [],
           "members": []
+        },
+        "krheritage.services.palace.PalaceService": {
+          "external_bases": [],
+          "members": [
+            "api_key",
+            "buildings",
+            "transport"
+          ]
         },
         "krheritage.services.research.ResearchService": {
           "external_bases": [],
@@ -2555,7 +2552,349 @@
         }
       },
       "package": "krheritage",
-      "pinned_sha": "eec65893d6fa8ddfb43793c72e42720ec885b0e3"
+      "pinned_sha": "9bac8d109e11ab37cd582d1274aff9674e71e460"
+    },
+    "python-mcst-api": {
+      "classes": {
+        "mcst._http.HttpClient": {
+          "external_bases": [],
+          "members": [
+            "aclose",
+            "get_bytes",
+            "get_debug_response",
+            "get_json",
+            "get_response",
+            "post_form_json",
+            "session"
+          ]
+        },
+        "mcst._http.KcisaHttp": {
+          "external_bases": [],
+          "members": [
+            "aclose",
+            "get_bytes",
+            "get_debug_page",
+            "get_debug_response",
+            "get_json",
+            "get_page",
+            "get_response",
+            "post_form_json",
+            "session"
+          ]
+        },
+        "mcst._http.NormalizedPayload": {
+          "external_bases": [],
+          "members": [
+            "items",
+            "num_of_rows",
+            "page_no",
+            "raw",
+            "total_count"
+          ]
+        },
+        "mcst._http.OdcloudHttp": {
+          "external_bases": [],
+          "members": [
+            "aclose",
+            "base_url",
+            "get_bytes",
+            "get_debug_page",
+            "get_debug_response",
+            "get_json",
+            "get_page",
+            "get_response",
+            "post_form_json",
+            "session"
+          ]
+        },
+        "mcst._http.ResponseLike": {
+          "external_bases": [
+            "Protocol"
+          ],
+          "members": [
+            "content",
+            "headers",
+            "json",
+            "status_code",
+            "text"
+          ]
+        },
+        "mcst._http.SessionLike": {
+          "external_bases": [
+            "Protocol"
+          ],
+          "members": [
+            "get"
+          ]
+        },
+        "mcst._http._KeyLogFilter": {
+          "external_bases": [
+            "Filter"
+          ],
+          "members": [
+            "filter"
+          ]
+        },
+        "mcst._httpx.BorrowedAsyncTransport": {
+          "external_bases": [
+            "AsyncBaseTransport"
+          ],
+          "members": [
+            "aclose",
+            "handle_async_request"
+          ]
+        },
+        "mcst._ratelimit.AsyncTokenBucket": {
+          "external_bases": [],
+          "members": [
+            "acquire",
+            "capacity",
+            "max_rps"
+          ]
+        },
+        "mcst.catalog.CatalogEntry": {
+          "external_bases": [],
+          "members": [
+            "detail_url",
+            "endpoint_url",
+            "file_url",
+            "kind",
+            "notes",
+            "optional_params",
+            "provider",
+            "public_data_detail_pk",
+            "public_data_pk",
+            "required_params",
+            "slug",
+            "source",
+            "spec_url",
+            "tags",
+            "title",
+            "update_cycle"
+          ]
+        },
+        "mcst.catalog.DatasetKind": {
+          "external_bases": [
+            "StrEnum"
+          ],
+          "members": [
+            "DATA_GO_FILE_API",
+            "DATA_GO_OPEN_API",
+            "FILE_DOWNLOAD",
+            "KCISA_OPEN_API",
+            "LINK"
+          ]
+        },
+        "mcst.catalog.SourcePortal": {
+          "external_bases": [
+            "StrEnum"
+          ],
+          "members": [
+            "CULTURE_GO_KR",
+            "DATA_GO_KR",
+            "MCST_GO_KR"
+          ]
+        },
+        "mcst.client.McstClient": {
+          "external_bases": [],
+          "members": [
+            "aclose",
+            "debug_fetch",
+            "from_env"
+          ]
+        },
+        "mcst.culture.CultureOpenApiClient": {
+          "external_bases": [],
+          "members": [
+            "aclose",
+            "barrier_free_places",
+            "cafe_bookstores",
+            "datasets",
+            "debug_request",
+            "family_infant_culture_facilities",
+            "from_env",
+            "independent_bookstores",
+            "iter_items",
+            "leisure_activity_facilities",
+            "leisure_camping_facilities",
+            "leisure_classes",
+            "media_famous_places",
+            "pet_friendly_culture_facilities",
+            "recommended_travel_destinations",
+            "request",
+            "service_key_for",
+            "used_bookstores",
+            "world_restaurants"
+          ]
+        },
+        "mcst.culture_info.CultureEvent": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "area",
+            "end_date",
+            "from_row",
+            "latitude",
+            "longitude",
+            "model_config",
+            "place",
+            "raw",
+            "realm",
+            "seq",
+            "sigungu",
+            "start_date",
+            "title"
+          ]
+        },
+        "mcst.culture_info.CultureInfoClient": {
+          "external_bases": [],
+          "members": [
+            "aclose",
+            "iter_period",
+            "period"
+          ]
+        },
+        "mcst.data_go.DataGoFileApiClient": {
+          "external_bases": [],
+          "members": [
+            "aclose",
+            "datasets",
+            "debug_request",
+            "from_env",
+            "hotels_status",
+            "iter_items",
+            "marathon_events",
+            "public_libraries",
+            "public_sports_facilities",
+            "registered_sports_businesses",
+            "request",
+            "service_key_for",
+            "tourism_lodging_status"
+          ]
+        },
+        "mcst.debug.DebugRun": {
+          "external_bases": [],
+          "members": [
+            "error",
+            "function",
+            "input",
+            "parsed",
+            "processed",
+            "request",
+            "response",
+            "trace"
+          ]
+        },
+        "mcst.exceptions.McstAuthError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
+        "mcst.exceptions.McstError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
+        "mcst.exceptions.McstNetworkError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
+        "mcst.exceptions.McstNoDataError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
+        "mcst.exceptions.McstParseError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
+        "mcst.exceptions.McstRateLimitError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
+        "mcst.exceptions.McstRequestError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
+        "mcst.exceptions.McstSchemaDriftError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": [
+            "retryable"
+          ]
+        },
+        "mcst.exceptions.McstSchemaDriftWarning": {
+          "external_bases": [
+            "UserWarning"
+          ],
+          "members": []
+        },
+        "mcst.exceptions.McstServerError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
+        "mcst.file_data.FileDataClient": {
+          "external_bases": [],
+          "members": [
+            "aclose",
+            "datasets",
+            "download",
+            "iter_csv",
+            "read_csv",
+            "resolve_file_url",
+            "save",
+            "save_rustfs"
+          ]
+        },
+        "mcst.models.CultureRecord": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "address",
+            "category",
+            "from_row",
+            "latitude",
+            "longitude",
+            "model_config",
+            "name",
+            "raw",
+            "tel",
+            "url"
+          ]
+        },
+        "mcst.models.Page": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "endpoint",
+            "items",
+            "model_config",
+            "num_of_rows",
+            "page_no",
+            "raw",
+            "total_count"
+          ]
+        }
+      },
+      "package": "mcst",
+      "pinned_sha": "62c48942669bc089bbfa622ad768db273611194c"
     },
     "python-mois-api": {
       "classes": {
@@ -3734,8 +4073,7 @@
         },
         "visitkorea.models.Page": {
           "external_bases": [
-            "BaseModel",
-            "Generic"
+            "BaseModel"
           ],
           "members": [
             "collected_at",
@@ -4135,14 +4473,30 @@
             "service_name",
             "title"
           ]
+        },
+        "visitkorea.spot100.Spot100Place": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "content_id",
+            "coordinate_source",
+            "latitude",
+            "longitude",
+            "model_config",
+            "name",
+            "place_id",
+            "region",
+            "topics"
+          ]
         }
       },
       "package": "visitkorea",
-      "pinned_sha": "d3fe2c6c1b8c8a9f3ac580458123d5d62a745131"
+      "pinned_sha": "0476d222159ddd43462d24d3b706a82336234eba"
     }
   },
   "providers_without_protocols": {
-    "python-mcst-api": "``providers/mcst.py``는 typed 모델이 아니라 CSV row(``Mapping[str, Any]``)를 받는다. 결박할 ``Protocol``이 없으므로 표면 대조 대상이 아니다 — 이 경계의 취약점은 모델 속성이 아니라 CSV 컬럼 이름이다.",
+    "python-enckc-api": "백과 목록은 ``providers/place_supplements.py``가 속성을 그대로 읽어 보조 자료 항목으로 바꾼다. 결박할 ``Protocol``이 없다 — 속성이 없어지면 변환이 그 자리에서 실패한다.",
     "seoulgokr": "서울 책방 fetcher는 typed ``SeoulBookstore``의 속성이 아니라 ``raw`` 원천 행(``Mapping[str, Any]``)을 ``providers/datagokr_file_data.py`` dialect로 넘긴다. 결박할 ``Protocol``이 없다 — 열 누락은 라이브러리의 ``SeoulBookstoreSchemaError``가 거절한다."
   },
   "version": 1

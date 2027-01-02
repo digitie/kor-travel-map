@@ -41,6 +41,7 @@ PROVIDER_PACKAGES: Mapping[str, str] = {
     "python-khoa-api": "khoa",
     "python-knps-api": "knps",
     "python-krheritage-api": "krheritage",
+    "python-mcst-api": "mcst",
     "python-mois-api": "mois",
     "python-visitkorea-api": "visitkorea",
 }
@@ -53,17 +54,16 @@ PROVIDERS_WITHOUT_PROTOCOLS: Mapping[str, str] = {
         "결박할 ``Protocol``이 없다 — 열 누락은 라이브러리의 ``SeoulBookstoreSchemaError``가 "
         "거절한다."
     ),
-    "python-mcst-api": (
-        "``providers/mcst.py``는 typed 모델이 아니라 CSV row(``Mapping[str, Any]``)를 "
-        "받는다. 결박할 ``Protocol``이 없으므로 표면 대조 대상이 아니다 — 이 경계의 "
-        "취약점은 모델 속성이 아니라 CSV 컬럼 이름이다."
+    "python-enckc-api": (
+        "백과 목록은 ``providers/place_supplements.py``가 속성을 그대로 읽어 보조 자료 항목으로 "
+        "바꾼다. 결박할 ``Protocol``이 없다 — 속성이 없어지면 변환이 그 자리에서 실패한다."
     ),
 }
 """핀은 있으나 ``Protocol`` 결박이 없어 표면을 뽑지 않는 provider와 그 사유.
 
 **빠뜨린 것과 면제한 것을 구분하기 위해 존재한다.** 이 표가 없으면 새 provider를
 핀하면서 ``PROVIDER_PACKAGES``에 넣는 것을 잊어도 게이트가 아무 말도 하지 않는다 —
-실제로 ``python-mcst-api``가 그렇게 12/13만 검사받는 상태였다.
+실제로 ``python-mcst-api``가 한때 그렇게 12/13만 검사받는 상태였다.
 """
 
 _PIN_RE = re.compile(

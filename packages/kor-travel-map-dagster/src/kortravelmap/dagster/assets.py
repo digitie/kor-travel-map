@@ -181,6 +181,7 @@ from .provider_fetchers import (
     fetch_visitkorea_attraction_details,
     fetch_visitkorea_detail_ops,
     fetch_visitkorea_service_members,
+    krheritage_detail_failure_limit,
     krheritage_detail_failures_mostly_transient,
 )
 from .quota_exhaustion import quota_exhaustion_cause
@@ -298,24 +299,6 @@ async def _current_source_entity_ids(
         return frozenset()
     records, _expected = await read(provider=provider, dataset_key=dataset_key)
     return frozenset(record.source_entity_id for record in records)
-
-
-#: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 상한 — 비율(2%). 절대 수
-#: (:data:`~.provider_fetchers.KRHERITAGE_DETAIL_FAILURE_MAX`, 50)는 fetcher의 조기 중단도 같은
-#: 값을 써서 provider_fetchers에 둔다.
-KRHERITAGE_DETAIL_FAILURE_RATIO: Final = 0.02
-
-
-def krheritage_detail_failure_limit(total: int) -> int:
-    """상세 실패로 이번 run에서 빼도 되는 장소 수 — ``min(50, floor(2% × 전체))``.
-
-    원천 형식 변경은 **모든** 상세를 실패시키므로 어느 상한이든 넘는다. 일시 장애·개별 기형
-    응답은 드물다 — 운영 run(상한 5,000, 실제 4,000건 안팎)에서 2%는 80건인데, 그만큼의 장소가
-    갱신되지 않는 것은 이미 사고라 절대 상한 50으로 묶는다. **50건 미만인 run(시험·수동 범위)은
-    상한이 0이다** — 상세 하나만 실패해도 멈춘다(의도: 작은 run은 일부를 빼고 성공할 이유가 없다).
-    """
-
-    return min(KRHERITAGE_DETAIL_FAILURE_MAX, int(total * KRHERITAGE_DETAIL_FAILURE_RATIO))
 
 
 def _krheritage_detail_failure_kinds(
@@ -1297,6 +1280,8 @@ class _DetailCallLedger:
 #: TourAPI 부가 서비스(ADR-130) — 서비스 key가 그대로 장부 op 이름이다
 #: (``kor_travel_map/tourapi_detail_calls/<서비스>/<KST 날짜>``). 서비스마다 활용신청·한도가 따로다.
 TourApiExtraService = Literal["photo_gallery", "gocamping", "durunubi"]
+TourApiCallLedger = TourApiExtraService | Literal["barrier_free", "concentration"]
+"""하루 장부가 있는 서비스. 뒤 둘은 장소 보조 자료(``place_supplements``)가 쓴다."""
 
 #: 부가 서비스 하루 상한 기본값 — 서비스마다 개발계정 1,000 − 수동 조회 100(상세 op과 같은 셈).
 TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET: Final = 900
@@ -1432,7 +1417,7 @@ def tourapi_extra_service_failure(
 
 
 def tourapi_list_call_guard(
-    context: AssetExecutionContext, service: TourApiExtraService, *, daily: int
+    context: AssetExecutionContext, service: TourApiCallLedger, *, daily: int
 ) -> Callable[[], None] | None:
     """원천 호출 **직전마다** 그날 장부에 한 건을 예약하는 훅(ADR-130, ADR-126 장부와 같은 KV).
 

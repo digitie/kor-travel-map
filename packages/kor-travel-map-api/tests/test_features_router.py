@@ -145,6 +145,13 @@ def _patch_feature_attributes(
         features_mod.place_gallery_repo, "list_place_gallery_images", _gallery
     )
 
+    async def _supplements(_session: Any, _feature_id: str, **_kwargs: Any) -> list[Any]:
+        return []
+
+    monkeypatch.setattr(
+        features_mod.place_supplement_repo, "list_place_supplements", _supplements
+    )
+
 
 @pytest.mark.unit
 def test_features_routes_mounted_in_openapi(client: TestClient) -> None:

@@ -426,10 +426,14 @@ async def test_downgrade_to_an_older_image_keeps_the_pause(
                 )
         assert await _raw_version(admin_dsn) == (_HEAD,)
         assert await paused() == 0
+        # 493을 내리면 장소 보조 자료 표만 사라진다.
+        await asyncio.to_thread(command.downgrade, config, "492_pinvi_enrichment")
+        before_supplements = await tables()
+        assert before_supplements == head_tables - {"feature.place_supplements"}
         # 492를 내리면 Pinvi 보강 표만 사라진다.
         await asyncio.to_thread(command.downgrade, config, "491_generation_once_lookup_plans")
         before_pinvi = await tables()
-        assert before_pinvi == head_tables - {"feature.pinvi_enrichments"}
+        assert before_pinvi == before_supplements - {"feature.pinvi_enrichments"}
         # 491을 내리면 표는 그대로고 네 루틴의 본문만 돌아간다.
         await asyncio.to_thread(command.downgrade, config, "490_place_reference_ownership")
         assert await _raw_version(admin_dsn) == ("490_place_reference_ownership",)

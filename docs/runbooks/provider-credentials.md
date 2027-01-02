@@ -9,6 +9,7 @@
 |---|---|---|
 | `data_go_kr_service_key` | Dagster 수집 | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` |
 | `seoul_open_data_api_key` | Dagster 수집(서울 책방) | `KOR_TRAVEL_MAP_SEOUL_OPEN_DATA_API_KEY` |
+| `enckc_api_key` | Dagster 수집(한국민족문화대백과사전) | `KOR_TRAVEL_MAP_ENCKC_API_KEY` |
 | `place_research_api_key` | API의 장소 조사 | `KOR_TRAVEL_MAP_PLACE_RESEARCH_API_KEY` |
 
 - 저장한 값이 있으면 그 값을 쓰고, 없으면 환경 변수의 값을 쓴다. 삭제하면 환경 변수로 돌아간다.
