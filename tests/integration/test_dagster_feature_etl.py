@@ -28,6 +28,7 @@ from kortravelmap.dagster.mois_chunked_load import resolve_mois_load_plan
 from kortravelmap.dagster.provider_fetchers import (
     KrHeritageKindRecords,
     KrHeritageKindSource,
+    KrHeritagePageMissing,
 )
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -566,3 +567,23 @@ async def test_cancelled_heritages_are_retired_one_by_one(
     with pytest.raises(Failure, match="55"):
         await load(sources({3, 7, 8, 9, 10}))
     assert retired(await _heritage_rows(migrated_engine)) == {"55-0000030000000-37"}
+
+
+async def test_first_heritage_collection_changes_nothing_when_a_page_is_missing(
+    map_client: AsyncKorTravelMapClient, migrated_engine: Any
+) -> None:
+    await _run_asset(
+        run_feature_place_krheritage_items,
+        map_client,
+        krheritage_items=[_heritage("13", "가상 사적"), _heritage("13", "다른 사적", 2)],
+    )
+    before = await _heritage_rows(migrated_engine)
+    assert len(before) == 2
+
+    async def cut() -> AsyncIterator[_HeritageItem]:
+        yield _heritage("13", "바뀐 이름")
+        raise KrHeritagePageMissing("2쪽이 비었다")
+
+    with pytest.raises(KrHeritagePageMissing):
+        await _run_asset(run_feature_place_krheritage_items, map_client, krheritage_items=cut())
+    assert await _heritage_rows(migrated_engine) == before

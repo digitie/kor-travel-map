@@ -542,23 +542,33 @@ _KRHERITAGE_PAGE_SIZE: Final[int] = 100
 _KRHERITAGE_KIND_EXPECTED: Final[int] = 4_000
 
 
-class KrHeritagePageMissing(RuntimeError):
-    """국가유산 목록의 한 쪽이 비었다 — 그 종목을 끝까지 받지 못했다."""
+class KrHeritagePageMissing(ConnectionError):
+    """국가유산 목록에서 행이 있어야 할 쪽이 비었다. 연결 오류처럼 다시 부른다."""
 
 
-def _refuse_missing_krheritage_page(kind_code: str) -> Callable[[int, Any], None]:
-    """행이 있어야 할 쪽이 비면 멈추는 검사. 쪽 공통 순회는 빈 쪽을 목록의 끝으로 본다."""
+def _krheritage_pages(client: Any, kind_code: str) -> Callable[[int], Awaitable[Any]]:
+    """종목 하나의 목록 쪽을 부르는 함수. 행이 있어야 할 쪽이 비면 멈춘다.
+
+    본문이 빈 응답을 라이브러리는 "총 0건"인 쪽으로 돌려주고, 쪽 공통 순회는 빈 쪽을 목록의 끝으로
+    본다. 받은 행 수가 아니라 쪽의 자리로 판정한다 — 라이브러리가 읽지 못한 행을 빼면 끝까지 받아도
+    행 수가 총건수보다 적다. 총건수가 한 번도 오지 않은 목록은 첫 쪽만 본다.
+    """
     declared = 0
 
-    def check(page_no: int, result: Any) -> None:
+    async def read(page_no: int) -> Any:
         nonlocal declared
-        declared = max(declared, int(result.total))
-        if not result.items and (page_no - 1) * _KRHERITAGE_PAGE_SIZE < max(declared, 1):
+        result = await client.search.list(
+            page_size=_KRHERITAGE_PAGE_SIZE, page=page_no, ccba_kdcd=kind_code
+        )
+        declared = max(declared, int(result.total or 0))
+        is_expected = page_no == 1 or (page_no - 1) * _KRHERITAGE_PAGE_SIZE < declared
+        if is_expected and not result.items:
             raise KrHeritagePageMissing(
                 f"국가유산 목록 kdcd={kind_code}: {page_no}쪽이 비었다(선언 {declared}건)"
             )
+        return result
 
-    return check
+    return read
 
 
 async def _iter_krheritage_details(
@@ -567,7 +577,7 @@ async def _iter_krheritage_details(
     kind_code: str,
     budget: upstream_retry.RetryBudget | None = None,
     with_images: bool = False,
-    on_page: Callable[[int, Any], None] | None = None,
+    on_total: Callable[[int], None] | None = None,
     on_cancelled: Callable[[str], None] | None = None,
 ) -> AsyncGenerator[Any]:
     """국가유산 종목코드 하나의 상세(detail) record를 전부 yield한다.
@@ -604,20 +614,17 @@ async def _iter_krheritage_details(
     image_failures = 0
     cancelled = 0
 
+    read_page = _krheritage_pages(client, kind_code)
+
     async def _page(page_no: int) -> ProviderPage:
         result = await provider_call_with_retry(
-            partial(
-                client.search.list,
-                page_size=_KRHERITAGE_PAGE_SIZE,
-                page=page_no,
-                ccba_kdcd=kind_code,
-            ),
+            partial(read_page, page_no),
             label=f"krheritage search.list kdcd={kind_code} p{page_no}",
             budget=call_budget,
             count_retries=True,
         )
-        if on_page is not None:
-            on_page(page_no, result)
+        if on_total is not None:
+            on_total(int(result.total))
         return ProviderPage(items=list(result.items), total_count=result.total)
 
     async for summary in aiter_paginated_items(
@@ -784,12 +791,9 @@ async def _fetch_krheritage_kind(
     cancelled: set[str] = set()
     not_visitable = 0
 
-    refuse_missing = _refuse_missing_krheritage_page(kind_code)
-
-    def _declare(page_no: int, result: Any) -> None:
+    def _declare(count: int) -> None:
         nonlocal total
-        refuse_missing(page_no, result)
-        total = max(total, int(result.total))
+        total = max(total, count)
 
     try:
         async with aclosing(
@@ -801,7 +805,7 @@ async def _fetch_krheritage_kind(
                     expected_calls=_KRHERITAGE_KIND_EXPECTED * (2 if with_images else 1),
                 ),
                 with_images=with_images,
-                on_page=_declare,
+                on_total=_declare,
                 on_cancelled=cancelled.add,
             )
         ) as details:
@@ -2742,21 +2746,15 @@ async def fetch_krheritage_designations(settings: KorTravelMapSettings) -> Async
     client = krheritage.HeritageClient(http_transport=provider_transport)
     budget = provider_call_retry_budget(settings, expected_calls=200)
 
-    checks = {kind: _refuse_missing_krheritage_page(kind) for kind in DESIGNATED_HERITAGE_KINDS}
+    pages = {kind: _krheritage_pages(client, kind) for kind in DESIGNATED_HERITAGE_KINDS}
 
     async def _page(kind_code: str, page_no: int) -> ProviderPage:
         result = await provider_call_with_retry(
-            partial(
-                client.search.list,
-                page_size=_KRHERITAGE_PAGE_SIZE,
-                page=page_no,
-                ccba_kdcd=kind_code,
-            ),
+            partial(pages[kind_code], page_no),
             label=f"krheritage designations kdcd={kind_code} p{page_no}",
             budget=budget,
             count_retries=True,
         )
-        checks[kind_code](page_no, result)
         return ProviderPage(items=list(result.items), total_count=result.total)
 
     try:
